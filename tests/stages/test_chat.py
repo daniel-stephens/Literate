@@ -88,18 +88,24 @@ def test_a_paper_on_screen_brings_no_answer_and_no_other_tool(
             by="review-agent",
         ),
     )
-    runtime = FakeRuntime(
-        [
-            FakeTurn.calls(ToolCall(id="c1", name="list_papers")),
-            FakeTurn.final({"reply": "ok"}),
-        ],
-        tracker,
-    )
+    seen: list[str] = []  # the messages of each turn, with what the tools returned
+
+    def turn(messages: Any) -> FakeTurn:
+        seen.append(json.dumps([m.model_dump(mode="json") for m in messages]))
+        if len(seen) > 1:
+            return FakeTurn.final({"reply": "ok"})
+        return FakeTurn.calls(
+            ToolCall(id="c1", name="list_papers"),
+            ToolCall(id="c2", name="read_paper_pages", arguments={"paper_id": "p1"}),
+        )
+
+    runtime = FakeRuntime(turn, tracker)
     assert chat_turn(flow, runtime, tracker, "What is Q1 here?", paper="p1").ok
     (task,) = runtime.tasks
     assert {t.name for t in task.tools} <= READ_TOOLS
     assert not any("answer" in name for name in READ_TOOLS)
-    assert "SECRET" not in json.dumps(task.model_dump(mode="json"))
+    assert "Alpha" in seen[1]  # the tools' results are in what is checked
+    assert "SECRET" not in seen[1] + json.dumps(task.model_dump(mode="json"))
 
 
 def test_an_unknown_paper_writes_nothing(flow: ProjectFlow, tracker: CostTracker) -> None:

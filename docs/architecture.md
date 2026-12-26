@@ -1040,8 +1040,8 @@ interleaves with the job's writes.
 Status still answers during a run (it takes the lock but not the busy check); if its machine
 repairs the metadata from a replay a moment older than the job's last transition, only the stage
 cache lags, and the next open repairs it from the log (`update_meta` never writes other fields back).
-`POST /projects/{slug}/chat` (body `text`, `runtime`, `model`) runs one `chat_turn` under the write lock
-and returns `ok`, `reply`, `proposed` (with the command), `stop_reason`, `reason` and `cost_usd`; a
+`POST /projects/{slug}/chat` (body `text`, `paper`, `runtime`, `model`) runs one `chat_turn` under the
+write lock (404 for a `paper` not in the library) and returns `ok`, `reply`, `proposed` (with the command), `stop_reason`, `reason` and `cost_usd`; a
 failed turn is 200 with `ok: false`. `create_api(..., runtime_factory=)` (`literate_server.api`) lets tests use the fake runtime.
 ## Web UI (`web/`, H1-5a)
 
