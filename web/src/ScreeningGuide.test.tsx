@@ -52,8 +52,8 @@ afterEach(() => vi.unstubAllGlobals());
 const GUIDE = "GET /projects/demo/screening/guide";
 const NOTES = "GET /projects/demo/screening/notes";
 
-function show(decided = 2, person = "dana") {
-  render(<ScreeningGuide slug="demo" person={person} titles={TITLES} criteria={CRITERIA} decided={decided} revision={0} />);
+function show(decided = 2) {
+  render(<ScreeningGuide slug="demo" person="dana" titles={TITLES} criteria={CRITERIA} decided={decided} revision={0} />);
   return screen.getByRole("region", { name: "Your screening guide" });
 }
 

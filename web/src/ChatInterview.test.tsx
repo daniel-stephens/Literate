@@ -1,6 +1,6 @@
 // The scoping interview in the chat (H9-1d5): the chat opens itself, the person agrees with a
 // restatement by a button, and messages show what they rest on.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CanWrite } from "./access";
@@ -243,6 +243,10 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
       </CanWrite.Provider>,
     );
     expect(await screen.findByText("A NIST report. Is that right?")).toBeInTheDocument();
+    // the yes needs the outline's answer (pending), asked for once the status has loaded: only
+    // after it has come is the button's absence worth anything
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/understanding"))).toBe(true));
+    await act(async () => {});
     expect(screen.queryByRole("button", { name: "Yes, that's right" })).not.toBeInTheDocument();
     unmount();
     server.confirm = 409;

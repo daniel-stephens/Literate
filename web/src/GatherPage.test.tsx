@@ -1101,7 +1101,7 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(screen.queryByText("No abstract")).not.toBeInTheDocument();
   });
 
-  it("uploads nothing without a name, dropped or chosen", async () => {
+  it("lets a read-only member upload nothing, dropped or chosen", async () => {
     const calls = server({
       status: { ...off("gather.upload", "not_started"), papers: 1 },
       draft: null,
