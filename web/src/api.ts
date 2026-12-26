@@ -1187,12 +1187,13 @@ export const api = {
       `/projects/${enc(slug)}/checkpoints/gather.search/approve-queries`,
       { by },
     ),
-  /** Upload one PDF; the server ingests it before answering. */
-  /** ``submit`` false leaves the upload step drafting: every file of a batch but the last (#232). */
-  upload: (slug: string, file: File, by: string, submit = true) =>
+  /** Upload one PDF; the server ingests it before answering. ``part`` places it in a batch (#232):
+   * ``"open"`` leaves the upload step drafting (every file but the last), ``"last"`` closes the
+   * batch, and the default is a file on its own. */
+  upload: (slug: string, file: File, by: string, part: "alone" | "open" | "last" = "alone") =>
     call<UploadResult>(
       "PUT",
-      `/projects/${enc(slug)}/files/${enc(file.name)}?by=${enc(by)}${submit ? "" : "&submit=false"}`,
+      `/projects/${enc(slug)}/files/${enc(file.name)}?by=${enc(by)}${part === "open" ? "&submit=false" : part === "last" ? "&batch=true" : ""}`,
       undefined,
       file,
     ),

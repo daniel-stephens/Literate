@@ -21,10 +21,9 @@ def test_a_batch_reopens_and_submits_the_upload_step_once(
     _to_upload(flow)
     client = backend.client()
 
-    def put(name: str, title: str, submit: bool | None = None) -> dict[str, object]:
+    def put(name: str, title: str, **flags: bool) -> dict[str, object]:
         params: dict[str, object] = {"by": HUMAN}
-        if submit is not None:
-            params["submit"] = str(submit).lower()
+        params |= {key: str(value).lower() for key, value in flags.items()}
         answer = client.put(
             f"/projects/demo/files/{name}",
             params=params,
@@ -42,9 +41,16 @@ def test_a_batch_reopens_and_submits_the_upload_step_once(
     two = put("c.pdf", "A Third Study Of Narratives", submit=False)
     assert (one["status"], two["status"]) == ("drafting", "drafting")
     assert one["submitted"] is False and two["submitted"] is False
-    last = put("d.pdf", "A Fourth Study Of Tables")
+    last = put("d.pdf", "A Fourth Study Of Tables", batch=True)
     assert last["status"] == "awaiting_review" and last["submitted"] is True
     assert last["library_size"] == 4
     events = ProjectFlow.open(tmp_path, "demo").store.read("events")[before:]
-    moves = [e.kind for e in events if e.kind.startswith("stage.")]
-    assert moves == ["stage.reopen", "stage.submit"]  # one of each for the whole batch
+    moves = [e for e in events if e.kind.startswith("stage.")]
+    assert [e.kind for e in moves] == ["stage.reopen", "stage.submit"]  # one of each for the batch
+    # the submit closing a batch says the library's size, not the last request's counts alone
+    assert moves[-1].data["summary"] == "4 papers in the library"
+    # a single upload still gives its own counts
+    put("e.pdf", "A Fifth Study Of Graphs")
+    single = ProjectFlow.open(tmp_path, "demo").store.read("events")
+    last = [e for e in single if e.kind == "stage.submit"][-1]
+    assert last.data["summary"] == "5 papers in the library: 1 added, 0 duplicates, 0 failed"

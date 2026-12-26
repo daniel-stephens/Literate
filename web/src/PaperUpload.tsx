@@ -29,20 +29,25 @@ function useUpload({ slug, person, onChanged, setError, onDone }: UploadHookProp
     const done: Item[] = [];
     try {
       let submitted = false;
+      let answer: UploadResult | null = null; // the last answer the server gave
       for (const [index, file] of files.entries()) {
         setProgress(`Uploading ${index + 1} of ${files.length}: ${file.name}`);
         const last = index === files.length - 1;
         try {
-          const result = await api.upload(slug, file, person.trim(), last);
+          const part = files.length === 1 ? "alone" : last ? "last" : "open";
+          const result = await api.upload(slug, file, person.trim(), part);
           done.push(...result.items);
+          answer = result;
           submitted = last;
         } catch (err) {
           done.push({ file: file.name, ok: false, paper_id: null, title: null, duplicate: false, error: (err as Error).message });
         }
       }
-      // the last request failed (a network error, a refusal): the files before it went in with the
-      // step left drafting, so it is submitted now, as each request used to
-      if (!submitted && done.some((item) => item.ok)) {
+      // the last request failed (a network error, a refusal) after an earlier one left the upload
+      // step drafting with papers in the library: it is submitted now, as each request used to.
+      // Only then: an upload made at another step (the Project page, the search) touched no step.
+      const leftOpen = answer !== null && answer.checkpoint === "gather.upload" && answer.status === "drafting" && answer.library_size > 0;
+      if (!submitted && leftOpen) {
         try {
           await api.submitLibrary(slug, person.trim());
         } catch (err) {

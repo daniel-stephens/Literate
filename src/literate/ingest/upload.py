@@ -134,12 +134,15 @@ def upload_data(
     *,
     after_job: Callable[[], None] | None = None,
     submit: bool = True,
+    closes_batch: bool = False,
 ) -> UploadReport:
     """Store ``(name, data)`` uploads and ingest them, as :func:`upload_files` does for paths.
 
     ``submit=False`` leaves ``gather.upload`` drafting after the upload instead of submitting it
     with the new summary: the page sends a batch one file per request with ``submit`` false for
     all but the last, so the batch reopens the checkpoint once and is submitted once (#232).
+    ``closes_batch`` marks that last one: its submit says the library's size, as its own counts
+    are only its file's.
 
     The ingest jobs run on a runner of their own; ``after_job`` goes to it (:class:`JobRunner`):
     the Django server closes the worker thread's database connection there.
@@ -195,14 +198,15 @@ def upload_data(
         added = sum(1 for i in items if i.ok and not i.duplicate)
         duplicates = sum(1 for i in items if i.duplicate)
         failed = sum(1 for i in items if not i.ok)
-        flow.submit(
-            CHECKPOINT,
-            summary=(
+        summary = (
+            library_summary(library)  # the batch's files were counted one request at a time
+            if closes_batch
+            else (
                 f"{library} papers in the library: {added} added, {duplicates} duplicates, "
                 f"{failed} failed"
-            ),
-            by=by,
+            )
         )
+        flow.submit(CHECKPOINT, summary=summary, by=by)
         submitted = True
     return UploadReport(items=tuple(items), library_size=library, submitted=submitted)
 

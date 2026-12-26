@@ -144,9 +144,9 @@ describe("Gather page", () => {
       "PUT /projects/demo/files/a.pdf": {
         items: [{ file: "a.pdf", ok: true, paper_id: "p-1", title: "First paper", duplicate: false, error: null }],
         library_size: 1,
-        submitted: true,
+        submitted: false,
         checkpoint: "gather.upload",
-        status: "awaiting_review",
+        status: "drafting", // sent with submit=false: the step is left drafting for the batch's last file
       },
       "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "1 papers in the library", status: "awaiting_review" },
     });
@@ -165,7 +165,7 @@ describe("Gather page", () => {
     // that a.pdf went into is submitted on its own afterwards
     expect(puts.map((c) => c.path)).toEqual([
       "/projects/demo/files/a.pdf?by=dana&submit=false",
-      "/projects/demo/files/b.pdf?by=dana",
+      "/projects/demo/files/b.pdf?by=dana&batch=true",
     ]);
     expect(calls.filter((c) => c.method === "POST" && c.path === "/projects/demo/checkpoints/gather.upload/submit")).toHaveLength(1);
     expect(puts[0].body).toBeInstanceOf(Blob);
@@ -296,6 +296,52 @@ describe("Gather page", () => {
     await openGather();
     const panel = await screen.findByRole("region", { name: "Gap analysis" });
     expect(await within(panel).findByRole("button", { name: "Run the gap analysis" })).toBeEnabled();
+  });
+
+  it("sends no extra submit when every file of a batch went in (#232)", async () => {
+    const project = {
+      status: { ...status("gather.upload", "not_started"), papers: 0 },
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [] as unknown[] },
+      library: [] as unknown[],
+    };
+    const item = (file: string) => ({ file, ok: true, paper_id: `p-${file}`, title: file, duplicate: false, error: null });
+    const calls = server(project, {
+      "PUT /projects/demo/files/a.pdf": { items: [item("a.pdf")], library_size: 1, submitted: false, checkpoint: "gather.upload", status: "drafting" },
+      "PUT /projects/demo/files/b.pdf": { items: [item("b.pdf")], library_size: 2, submitted: true, checkpoint: "gather.upload", status: "awaiting_review" },
+    });
+    await openGather();
+    await screen.findByText("No papers in the library yet.");
+    const files = ["a.pdf", "b.pdf"].map((n) => new File(["%PDF-1"], n, { type: "application/pdf" }));
+    await userEvent.upload(screen.getByLabelText("PDF files"), files);
+    expect(await screen.findByText("2 added")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/gather.upload/submit"))).toHaveLength(0);
+    expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toEqual([
+      "/projects/demo/files/a.pdf?by=dana&submit=false",
+      "/projects/demo/files/b.pdf?by=dana&batch=true",
+    ]);
+  });
+
+  it("submits nothing when the last file fails at a step that is not the upload step (#232)", async () => {
+    const project = {
+      status: { ...status("gather.search", "drafting"), papers: 1 },
+      draft: { slug: "demo", checkpoint: "gather.search", papers: [] as unknown[] },
+      library: [] as unknown[],
+    };
+    const calls = server(project, {
+      "PUT /projects/demo/files/a.pdf": {
+        items: [{ file: "a.pdf", ok: true, paper_id: "p-1", title: "First paper", duplicate: false, error: null }],
+        library_size: 2,
+        submitted: false,
+        checkpoint: "gather.search",
+        status: "drafting",
+      },
+    });
+    await openGather();
+    await userEvent.click(await screen.findByRole("tab", { name: /Upload/ }).catch(() => screen.getByRole("button", { name: /Upload/ })));
+    const files = ["a.pdf", "b.pdf"].map((n) => new File(["%PDF-1"], n, { type: "application/pdf" }));
+    await userEvent.upload(await screen.findByLabelText("PDF files"), files);
+    expect(await screen.findByText("1 added · 1 failed")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/gather.upload/submit"))).toHaveLength(0);
   });
 
   it("uploads papers from the Project page before Gather", async () => {
