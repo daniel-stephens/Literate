@@ -1147,6 +1147,18 @@ again** (a new fetch) and **Reload the app**. Everything outside that place stay
 including anything typed and not saved. Only a failed fetch is caught there; an error thrown by the
 page itself goes on to whatever is above it.
 
+### A folder per feature (`web/src/features/`, H14-2e, #861)
+
+A feature's pages and panels, their stylesheets, the modules only they use and their tests live
+in `web/src/features/<feature>/`. `synthesis` is the first (the Synthesis page, the synthesis
+plan, the certainty table, the report and its citations, the reporting details, the downloads and
+their viewers); the others follow one feature per PR: project, chat, appraisal, review, gather,
+filter (with full text) and scoping. What more than one feature uses stays where it is:
+`components/` (shared components) and `data/` (loading), and at the top `App.tsx`, `main.tsx`,
+`routes.ts`, `api.ts`, `access.ts`, `stages.ts` and the small modules every page reads
+(`reviewConfig.ts`, `CostEstimate.tsx`). A module moves with its feature only when no other
+feature imports it.
+
 ### Loading data (`web/src/data/useLoad.ts`, H14-2a)
 
 A component that shows something from the API loads it with `useLoad(key, load, { revision })` and
