@@ -132,6 +132,12 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   const [paper, answers] = [(await panes.nth(0).boundingBox())!, (await panes.nth(1).boundingBox())!];
   expect(answers.y).toBeGreaterThanOrEqual(paper.y + paper.height);
   expect(paper.width).toBeGreaterThan(400);
+  // the chat names the paper on screen, and follows the person to the next one (H5-12)
+  const chat = page.getByRole("complementary", { name: "Project chat" });
+  await expect(chat.locator(".chat-paper")).toContainText("Alpha");
+  await page.getByRole("button", { name: "Next →" }).click();
+  await expect(chat.locator(".chat-paper")).toContainText("Beta");
+  await page.getByRole("button", { name: "← Previous" }).click();
   await expect(progress).toContainText(/2 exact\s*0 close match\s*0 wrong page\s*0 not found\s*2 not reported\s*0 checked/);
   await expect(page.getByText("2 calibration papers not answered by the agent or not checked by you")).toBeVisible();
   // the summary table over the whole window (H9-1c): it really fills it, and Esc leaves it

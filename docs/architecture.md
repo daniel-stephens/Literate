@@ -538,11 +538,14 @@ false` when the runtime raised: its turns and tokens are lost, while its cost co
 
 ## Project chat (`literate.stages.chat`, H1-3)
 
-`chat_turn(flow, runtime, tracker, text)` appends the person's message to `chat.jsonl`, runs the chat
+`chat_turn(flow, runtime, tracker, text, paper=None)` appends the person's message to `chat.jsonl`, runs the chat
 agent once and appends its reply. The agent's context is `chat`, not a checkpoint: its allowlist
 (`CONTEXT_ALLOWLISTS["chat"]`) is the read tools only, and its events have `stage: chat`. Its system
 prompt holds the brief and where the project is (checkpoint and status); its messages are the last
-20 chat messages (agent replies as assistant turns, `system` messages marked) and the new one. Its
+20 chat messages (agent replies as assistant turns, `system` messages marked) and the new one.
+`paper` (also in the body of `POST /projects/{slug}/chat`) is the paper on the person's screen in the
+Review workspace: the prompt then names its id and title, never its answers, and an id that is not in
+the library is refused (404) before anything is written (H5-12). Its
 output (`chat_output_schema(checkpoint, status)`) is a `reply` and at most one `action`, built for
 the project's state so that only a command the CLI would accept can be proposed: `run` (with a
 request) for the current checkpoint when it has an agent and is not awaiting review or approved,

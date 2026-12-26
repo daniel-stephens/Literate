@@ -13,6 +13,7 @@ from starlette.testclient import TestClient
 
 from literate.api.config import CHECK_QUERY, check_all, check_connector
 from literate.connectors.base import ConnectorError, ConnectorUnavailableError, SearchPage
+from literate.core.models import PaperRecord
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from tests.api.backends import ApiBackend
@@ -89,6 +90,25 @@ def test_put_refuses_bad_values(client: TestClient) -> None:
     )
     assert agent.status_code == 409
     assert client.get("/projects/ghost/config").status_code == 404
+
+
+def test_chat_is_told_the_paper_on_screen(
+    backend: ApiBackend, client: TestClient, factory: Factory
+) -> None:
+    backend.open("demo").write_paper(PaperRecord(id="p1", title="Alpha", source="upload"))
+    body = {"text": "what does it say?", "paper": "p1"}
+    assert client.post("/projects/demo/chat", json=body).json()["ok"]
+    assert 'p1: "Alpha"' in factory.built[0].tasks[0].system
+
+
+@pytest.mark.parametrize(("paper", "code"), [("ghost", 404), ("../x", 422), ("a\x00", 422)])
+def test_chat_refuses_an_unknown_paper_before_anything_is_written(
+    client: TestClient, factory: Factory, paper: str, code: int
+) -> None:
+    refused = client.post("/projects/demo/chat", json={"text": "hi", "paper": paper})
+    assert refused.status_code == code, refused.text
+    assert client.get("/projects/demo/chat").json()["messages"] == []
+    assert factory.asked == []  # no runtime was built
 
 
 def test_chat_uses_the_review_config(client: TestClient, factory: Factory) -> None:

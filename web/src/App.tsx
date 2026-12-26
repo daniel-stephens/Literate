@@ -13,6 +13,7 @@ import ModelConnectionsButton from "./features/project/ModelConnections";
 import { legacyHashRoute, linkProps, navigate, parseRoute, useRoute, type Route } from "./routes";
 import type { Session } from "./SignIn";
 import { onDemand } from "./components/onDemand";
+import type { PaperOnScreen } from "./reviewView";
 import StageView from "./StageView";
 import { positionIn, stagesFor, summary, spentLabel } from "./stages";
 
@@ -49,6 +50,7 @@ export default function App({ session }: { session?: Session }) {
   const [attemptOf, setAttemptOf] = useState<Record<string, string>>({});
   const [statuses, setStatuses] = useState<Record<string, ProjectStatus | null>>({});
   const [error, setError] = useState<string | null>(null);
+  const [paper, setPaper] = useState<PaperOnScreen | null>(null); // on show in the Review workspace
   const [role, setRole] = useState<{ slug: string; role: Role | undefined } | null>(null);
 
   useEffect(() => {
@@ -168,10 +170,11 @@ export default function App({ session }: { session?: Session }) {
             view={viewing}
             onView={onView}
             onStray={onStray}
+            onPaper={setPaper}
             onRole={(found) => setRole((old) => (old?.slug === slug && old.role === found ? old : { slug, role: found }))}
           />
           <CanWrite.Provider value={!(role?.slug === slug && role.role === "read-only")}>
-            <ChatPanel key={`chat-${slug}`} slug={slug} viewing={viewing} person={person} />
+            <ChatPanel key={`chat-${slug}`} slug={slug} viewing={viewing} person={person} paper={paper} />
           </CanWrite.Provider>
         </div>
       ) : (

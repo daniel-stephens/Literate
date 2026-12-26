@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { Correction, Note, type AnswerInput } from "./EvidencePanel";
 import PaperSource from "../../PaperSource";
-import { CHECK_HELP, CHECK_WORDS, FAILED, type AnswerFact, type Cell, type CellRef, type ReviewRow } from "../../reviewView";
+import { CHECK_HELP, CHECK_WORDS, FAILED, type AnswerFact, type Cell, type CellRef, type PaperOnScreen, type ReviewRow } from "../../reviewView";
 
 interface Actions {
   slug: string;
@@ -23,8 +23,14 @@ interface Actions {
 export default function PaperReview({
   rows,
   onEditing,
+  onPaper,
   ...actions
-}: { rows: ReviewRow[]; onEditing?: (open: boolean) => void } & Actions) {
+}: {
+  rows: ReviewRow[];
+  onEditing?: (open: boolean) => void;
+  /** Told the paper on show, and null when none is any more. */
+  onPaper?: (paper: PaperOnScreen | null) => void;
+} & Actions) {
   // pinned once: a save must not move the person to whichever paper needs them next
   const [chosen, setChosen] = useState(() => (rows.find((r) => r.needsYou) ?? rows[0])?.paper.id ?? null);
   const [locked, setLocked] = useState(false); // an open edit holds the paper in place
@@ -33,6 +39,13 @@ export default function PaperReview({
     onEditing?.(locked || noteHeld);
   }, [locked, noteHeld, onEditing]);
   const row = rows.find((r) => r.paper.id === chosen) ?? rows[0]; // a paper no longer included
+  const id = row?.paper.id;
+  const title = row?.paper.title;
+  useEffect(() => {
+    if (id === undefined || title === undefined) return;
+    onPaper?.({ id, title });
+    return () => onPaper?.(null);
+  }, [id, title, onPaper]);
   if (!row) return null;
   const index = rows.indexOf(row);
   const held = locked || noteHeld || actions.busy; // a refused save must find its answer still on screen
