@@ -1196,8 +1196,10 @@ again when it closes. A frame is a Tab stop, and because keys pressed inside a f
 page, a box that holds one puts a `TabEdge` at each end: focus leaving the frame lands on the edge,
 which sends it round. The paper viewer uses all of these (#762): Tab goes into the PDF, the
 scrolling text of the Text tab is a stop of its own, and `web/e2e/scoping.e2e.ts` checks the move
-into the frame in a browser; the evidence panel and the appraisal judgement panel are dialogs to a
-screen reader as well and do not yet keep Tab inside.
+into the frame in a browser. The evidence panel and the appraisal judgement panel do too (#762):
+`useTabInside`, a `TabEdge` at each end (both can show the PDF), and `useFocusBackAcross(chain)`,
+which gives focus back to the cell that opened the first panel even after Next or Previous drew
+the panel anew (the panel carries `data-focus-chain`).
 
 `Tabs` (H14-1d) is a row of tabs over parts of one page, with `TabPanel` for each part: `<Tabs label
 prefix tabs selected onSelect>`. Left, Right, Home and End move between the tabs and select; the row

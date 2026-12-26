@@ -949,4 +949,29 @@ describe("Review page, paper by paper", () => {
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(localStorage.getItem("literate.review.layout")).toBe("table");
   });
+  it("keeps Tab inside the panel and gives focus back to the cell that opened it, also after a step (#762)", async () => {
+    showTable(); // the cells are buttons named for their question and paper there
+    server("awaiting_review", ANSWERED);
+    await open();
+    // clicking the cell focuses it before the panel opens, as a keyboard user's Enter would
+    await userEvent.click(await screen.findByRole("button", { name: /^Q1 for LongBench paper/ }));
+    let panel = await screen.findByRole("dialog");
+    // Tab, then Shift+Tab, further than the panel has controls: focus never reaches the page behind
+    for (const shift of [false, true]) {
+      for (let press = 0; press < 25; press += 1) {
+        await userEvent.tab({ shift });
+        expect(panel).toContainElement(document.activeElement as HTMLElement);
+      }
+    }
+    // focus fallen out (plain text clicked): the next Tab comes back into the panel
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.tab();
+    expect(panel).toContainElement(document.activeElement as HTMLElement);
+    // Next draws the panel anew; closing it still gives focus back to the first opener
+    await userEvent.click(within(panel).getByRole("button", { name: "Next →" }));
+    panel = await screen.findByRole("dialog");
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /^Q1 for LongBench paper/ })).toHaveFocus();
+  });
 });
