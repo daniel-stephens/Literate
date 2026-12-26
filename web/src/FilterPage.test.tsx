@@ -58,7 +58,7 @@ const SCREENED = {
 
 type Call = { method: string; path: string; body: unknown };
 
-function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}) {
+function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}, library: { id: string; title: string }[] = LIBRARY) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -69,9 +69,9 @@ function server(state: ProjectStatus["status"], draft: unknown, routes: Record<s
       const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
       if (method === "GET" && path === "/projects/demo") return json(status(state));
       if (method === "GET" && path === "/projects/demo/checkpoints/filter") return json(draft);
-      if (method === "GET" && path === "/projects/demo/papers") return json({ papers: LIBRARY });
+      if (method === "GET" && path === "/projects/demo/papers") return json({ papers: library });
       const paper = /^\/projects\/demo\/papers\/([^/]+)$/.exec(path);
-      if (method === "GET" && paper) return json({ ...LIBRARY.find((p) => p.id === paper[1]), abstract: `Abstract of ${paper[1]}` });
+      if (method === "GET" && paper) return json({ ...library.find((p) => p.id === paper[1]), abstract: `Abstract of ${paper[1]}` });
       if (path === "/config") return json({ runtimes: [], connectors: [], problems: [] });
       if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: null });
       if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
@@ -97,6 +97,35 @@ async function open(person = "dana") {
 }
 
 describe("Filter page", () => {
+  it("draws only the queue rows near its view in a long queue, with the open paper and the queue's size (H14-3b)", async () => {
+    const library = Array.from({ length: 2000 }, (_, i) => ({ id: `p-${i}`, title: `Paper ${String(i).padStart(4, "0")}` }));
+    const draft = {
+      ...SCREENED,
+      decisions: library.map((p) => agent(p.id, "include")),
+      human_decisions: [],
+      calibration: { sample: [], labelled: [], screened: library.map((p) => p.id), n: 0, agreement: null, kappa: null, disagreements: [] },
+      final: { include: 2000, exclude: 0, unsure: 0, by_people: 0 },
+      checks_due: [],
+    };
+    // the last paper waits for the person: "Needs you" shows it alone, open beside the queue
+    server("awaiting_review", { ...draft, checks_due: ["p-1999"] }, {}, library);
+    await open();
+    const queue = await screen.findByRole("region", { name: "Papers" });
+    const rows = () => within(queue).queryAllByRole("button", { name: /^Paper \d{4}/ });
+    await waitFor(() => expect(rows().map((b) => b.textContent)).toEqual([expect.stringMatching(/^Paper 1999/)]));
+    // all 2,000: a few dozen drawn from the top, room for the rest, and the open paper still drawn
+    await userEvent.click(within(queue).getByRole("button", { name: /^All/ }));
+    await waitFor(() => expect(rows().length).toBeGreaterThan(5));
+    expect(rows().length).toBeLessThan(100);
+    // what needs the person comes first, so the open paper is drawn at the top; the rest follow
+    expect(rows()[0]).toHaveTextContent(/^Paper 1999/);
+    expect(rows()[1]).toHaveTextContent(/^Paper 0000/);
+    expect(queue.querySelector("li[data-spacer]")).not.toBeNull();
+    // a screen reader hears the whole queue's size and each paper's place in it
+    expect(rows()[1].closest("li")).toHaveAttribute("aria-setsize", "2000");
+    expect(rows()[1].closest("li")).toHaveAttribute("aria-posinset", "2");
+  });
+
   it("replaces the terminal commands with the queue, what needs you first", async () => {
     server("awaiting_review", SCREENED);
     const queue = await open();

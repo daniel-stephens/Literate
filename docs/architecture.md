@@ -1253,6 +1253,22 @@ job runs; a read-only member reads "The draft is ready and waits for a decision.
 and Ask for changes stay. In every other state and stage the head is "Chat" with its hint. The
 styles are in `ChatPanel.css`.
 
+### Long lists: only the rows near the view (`web/src/components/visibleRows.ts`, H14-3b, #852)
+
+`useVisibleRows(count, { rowHeight, from, overscan, keep })` draws only the rows of a list near the
+view once it has more than `from` (120) rows; a shorter list is drawn whole. It finds the nearest
+ancestor that scrolls (`.stage-scroll`) or the window, measures on scroll and resize (once per
+frame), and learns the rows' height from the rows drawn. It returns `pieces`, in order: a row by
+its index, or room for the rows not drawn, which the list draws as an empty row of that height
+(`<tr data-spacer aria-hidden>` with one cell spanning the columns, or `<li data-spacer>`), so the
+page is as tall as the whole list. `keep` is a row drawn wherever the view is: the library table
+keeps the paper last opened, which the viewer gives focus back to, and the screening queue the paper
+open beside it. The scroller may be the list itself (the queue scrolls on its own); every scroll is
+caught on its way down, so it is followed whichever element scrolls. The rows' height is measured
+once: measured on every draw, rows of another height coming into view would change the room left
+for the others, move the scroll and draw other rows without end. Used by the library table and the
+screening queue; the answer grids follow.
+
 ### Chat panel, run button and live updates (H1-5b)
 
 `ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's

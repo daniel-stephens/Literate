@@ -4,7 +4,8 @@
 // labelled hides the agent's verdict, so the label is the person's own (rule 5). Approve and
 // Send back stay in the decision dock; this page says what still blocks approval.
 import { useCanAct, cannot } from "./access";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useVisibleRows } from "./components/visibleRows";
 import { api, type Paper, type ProjectStatus } from "./api";
 import { useLoad } from "./data/useLoad";
 import PaperViewer from "./PaperViewer";
@@ -551,44 +552,52 @@ export function Queue<C extends string = Chip, R extends Row = Row>({
   /** The keyboard line under the list; the title/abstract keys when not given. */
   keys?: ReactNode;
 }) {
+  // a queue of thousands of papers draws only the rows near its view (H14-3b); the paper open
+  // beside it stays drawn, so j and k and focus always have it
+  const { ref: listRef, pieces } = useVisibleRows(shown.length, { rowHeight: 62, keep: shown.findIndex((r) => r.paper.id === selected) });
   return (
     <section className="queue" aria-label="Papers">
       <Chips chips={chips} chosen={chip} count={(id) => rows.filter((r) => match(r, id)).length} onChoose={onChip} />
       {shown.length === 0 ? (
         <p className="quiet queue-empty">{chip === "needs" ? "Nothing waits for you." : "No papers here."}</p>
       ) : (
-        <ul className="queue-list">
-          {shown.map((r) => (
-            <li key={r.paper.id}>
-              <button
-                type="button"
-                className={`queue-row${r.paper.id === selected ? " chosen" : ""}`}
-                aria-current={r.paper.id === selected ? "true" : undefined}
-                onClick={() => onSelect(r.paper.id)}
-              >
-                <span className="queue-title">{r.paper.title}</span>
-                <span className="queue-meta">
-                  {r.paper.year && <span>{r.paper.year}</span>}
-                  {r.inSample && <span className="chip">Calibration</span>}
-                  {r.due && <span className="chip warn">Check due</span>}
-                  {r.disagrees && <span className="chip warn">Disagree</span>}
-                  {flags?.(r)}
-                </span>
-                <span className="queue-decisions">
-                  {r.agent && (
-                    <span className={`verdict ${blind(r) ? "hidden" : r.agent.decision}`} title="The agent's decision">
-                      {blind(r) ? "Agent: hidden" : `Agent: ${DECISION_WORDS[r.agent.decision]}`}
-                    </span>
-                  )}
-                  {r.person && (
-                    <span className={`verdict ${r.person.decision} mine`} title={`Decided by ${r.person.by}`}>
-                      You: {DECISION_WORDS[r.person.decision]}
-                    </span>
-                  )}
-                </span>
-              </button>
-            </li>
-          ))}
+        <ul className="queue-list" ref={listRef as RefObject<HTMLUListElement>}>
+          {pieces.map((piece) => {
+            if (!("row" in piece)) return <li key={piece.key} data-spacer="true" aria-hidden="true" style={{ height: piece.room, flex: "none" }} />;
+            const r = shown[piece.row];
+            return (
+              // the papers not drawn still count, for a screen reader: paper N of the whole queue
+              <li key={r.paper.id} aria-setsize={shown.length} aria-posinset={piece.row + 1}>
+                <button
+                  type="button"
+                  className={`queue-row${r.paper.id === selected ? " chosen" : ""}`}
+                  aria-current={r.paper.id === selected ? "true" : undefined}
+                  onClick={() => onSelect(r.paper.id)}
+                >
+                  <span className="queue-title">{r.paper.title}</span>
+                  <span className="queue-meta">
+                    {r.paper.year && <span>{r.paper.year}</span>}
+                    {r.inSample && <span className="chip">Calibration</span>}
+                    {r.due && <span className="chip warn">Check due</span>}
+                    {r.disagrees && <span className="chip warn">Disagree</span>}
+                    {flags?.(r)}
+                  </span>
+                  <span className="queue-decisions">
+                    {r.agent && (
+                      <span className={`verdict ${blind(r) ? "hidden" : r.agent.decision}`} title="The agent's decision">
+                        {blind(r) ? "Agent: hidden" : `Agent: ${DECISION_WORDS[r.agent.decision]}`}
+                      </span>
+                    )}
+                    {r.person && (
+                      <span className={`verdict ${r.person.decision} mine`} title={`Decided by ${r.person.by}`}>
+                        You: {DECISION_WORDS[r.person.decision]}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
       <p className="hint keys">
