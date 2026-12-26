@@ -113,7 +113,11 @@ def server_from_args(argv: Sequence[str] | None = None) -> Server:
     parser.add_argument("--schema", required=True, help="a JSON file with the output schema")
     parser.add_argument("--output", required=True, help="where the submitted output is written")
     parser.add_argument("--rules", help="a JSON file with output rules checked after the schema")
+    parser.add_argument(
+        "--withheld", help="a JSON file with the ids of papers whose text is not given"
+    )
     args = parser.parse_args(argv)
+    withheld = json.loads(Path(args.withheld).read_text(encoding="utf-8")) if args.withheld else ()
     project = Path(args.project)
     store = ProjectStore.open(project.parent, project.name)
     tools = StageTools(
@@ -123,6 +127,7 @@ def server_from_args(argv: Sequence[str] | None = None) -> Server:
             checkpoint=args.checkpoint,
             protocol_version=store.meta.protocol_version,
             by=args.by,
+            withheld=frozenset(withheld),
         ),
     )
     schema = json.loads(Path(args.schema).read_text(encoding="utf-8"))

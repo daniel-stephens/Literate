@@ -6,18 +6,23 @@ import json
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
+from mcp.shared.memory import create_connected_server_and_client_session
 from starlette.testclient import TestClient
 
 from literate.core.answers import AnswerError, blind_papers
 from literate.core.flow import ProjectFlow
 from literate.core.views import checkpoint_view
 from literate.runtime.base import ToolCall
+from literate.runtime.codex_adapter import CodexRuntime
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
+from literate.runtime.mcp_server import SUBMIT_TOOL, server_from_args
 from literate.stages.chat import chat_turn
 from tests.api.backends import ApiBackend
 from tests.api.test_run import Factory, client, factory  # noqa: F401  (fixtures)
+from tests.runtime.test_codex import Runner, _server_argv, _turn
 from tests.stages.test_review import HUMAN, _output, _review, _to_review, verify_all
 
 ANSWERS = [
@@ -95,6 +100,45 @@ def test_the_tools_withhold_a_blind_papers_text_and_say_so(flow: ProjectFlow) ->
     found = _read(flow, SEARCH)
     assert "not_searched" in found and '\\"paper_id\\": \\"p-long\\"' not in found
     assert "p-two" in found  # the same text in a paper outside the sample is found
+
+
+def test_the_codex_runtime_hands_the_withheld_papers_to_its_server(flow: ProjectFlow) -> None:
+    """Codex rebuilds the tools in another process (#934 R1-1): the text is withheld there too,
+    until the paper is answered."""
+
+    def ask() -> tuple[str, str, bool]:
+        """One chat turn; what the real server the command line names gave for each tool."""
+        given: list[str] = []
+        named: list[bool] = []
+
+        def act(argv: list[str]) -> tuple[int, str, str]:
+            server_argv = _server_argv(argv)
+            named.append("--withheld" in server_argv)
+            server = server_from_args(server_argv[3:])
+
+            async def drive() -> None:
+                async with create_connected_server_and_client_session(server) as session:
+                    for call in (PAGES_OF_P_LONG, SEARCH):
+                        result = await session.call_tool(call.name, call.arguments)
+                        given.append(result.model_dump_json())
+                    await session.call_tool(SUBMIT_TOOL, {"reply": "ok"})
+
+            anyio.run(drive)
+            return 0, _turn() + "\n", ""
+
+        tracker = CostTracker(flow.store, budget_usd=5.0)
+        runtime = CodexRuntime(tracker, runner=Runner(act))
+        reply = chat_turn(flow, runtime, tracker, "What does p-long report?", model="gpt-5-mini")
+        assert reply.ok, reply.reason
+        return given[0], given[1], named[0]
+
+    pages, found, named = ask()
+    assert named and "We introduce LongBench" not in pages and "calibration paper" in pages
+    assert "not_searched" in found and '\\"paper_id\\": \\"p-long\\"' not in found
+    flow.answer(ANSWERS, by=HUMAN)
+    pages, found, named = ask()
+    assert not named and "We introduce LongBench" in pages
+    assert "not_searched" not in found and '\\"paper_id\\": \\"p-long\\"' in found
 
 
 def test_an_answered_paper_is_read_as_any_other(flow: ProjectFlow) -> None:

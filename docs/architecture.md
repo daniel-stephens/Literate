@@ -2395,7 +2395,8 @@ SDK and CI does not install it. `LITERATE_RUNTIME=claude_agent_sdk` selects it.
 `approval_policy="never"`, `-m <model>`), configuring one MCP server, `literate`, whose command is
 this Python running `literate.runtime.mcp_server` for the executor's project, checkpoint and agent
 id. That server rebuilds the `StageTools` in its own process (so only a `StageTools` executor can be
-used; `StageTools.context` gives what it needs), records the `tool.call` events itself, and writes
+used; `StageTools.context` gives what it needs, its `withheld` papers in a JSON file named by
+`--withheld`, so the text the chat may not read is withheld there too), records the `tool.call` events itself, and writes
 the first valid submission to a temporary file, which the adapter reads and checks against the
 schema again. Usage is summed from the `turn.completed` events and charged by the price table; the
 `literate` server's `mcp_tool_call` items are the trace. Codex has no spending cap, so the budget is
