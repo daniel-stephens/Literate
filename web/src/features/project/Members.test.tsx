@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Members from "./Members";
-import type { Role } from "./access";
+import type { Role } from "../../access";
 
 type Row = { username: string; role: Role };
 type Call = { method: string; path: string; body: unknown };

@@ -1,11 +1,11 @@
-import { CanWrite } from "./access";
+import { CanWrite } from "../../access";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DatabaseConnection from "./DatabaseConnection";
 import LlmConnection from "./LlmConnection";
 import ProjectConfig from "./ProjectConfig";
-import type { ReviewConfig, ServerConfig } from "./api";
+import type { ReviewConfig, ServerConfig } from "../../api";
 
 const CONFIG: ServerConfig = {
   runtimes: [

@@ -851,14 +851,13 @@ The members routes (`literate_server.routes.members`, H12-2b): `GET /projects/{s
 member: the members, and the caller's own `role`), `PUT /projects/{slug}/members/{username}` (body
 `role`; adds or re-roles) and `DELETE` of the same path (owners only, by `OWNER_ONLY`). Removing or
 demoting a project's last owner with an active account answers 409; an unknown or inactive account
-404 on `PUT` (an inactive member can still be removed). The `role` beside `members`, and in
-`GET /projects/{slug}`, is always the caller's own role. `GET /users` gives
-the active accounts' usernames (no emails) for the web UI's picker, to anyone logged in.
-`GET /projects/{slug}` also gives the caller's `role`. The web UI (`web/src/Members.tsx`, opened
-by the Members button of the stage header) lists the members; an owner adds, re-roles and removes
-them. For a read-only member, `CanWrite` (`web/src/access.ts`) is false and every
-`useCanAct(person)` with it: approve, run, upload and the other writes are disabled and the chat has
-no message box.
+404 on `PUT` (an inactive member can still be removed). The `role` beside `members`, and in `GET
+/projects/{slug}`, is always the caller's own role. `GET /users` gives the active accounts'
+usernames (no emails) for the web UI's picker, to anyone logged in. `GET /projects/{slug}` also
+gives the caller's `role`. The web UI (`web/src/features/project/Members.tsx`, opened by the Members
+button of the stage header) lists the members; an owner adds, re-roles and removes them. For a
+read-only member, `CanWrite` (`web/src/access.ts`) is false and every `useCanAct(person)` with it:
+approve, run, upload and the other writes are disabled and the chat has no message box.
 
 ### Attempts (`literate_server.routes.attempts`, `Store.branch`, H13-4a)
 
@@ -887,7 +886,7 @@ project, then every attempt made from it or from one of its attempts, breadth fi
 of the family the caller is not a member of are left out (`root` is `null` when that is the first
 one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or `null`. `GET
 /api/projects` adds `attempt_of`: for each listed attempt, the slug of the project it came from
-(H13-4b). The web UI (`web/src/Attempts.tsx`, H13-4b): an "Attempts" button beside the open review's
+(H13-4b). The web UI (`web/src/features/project/Attempts.tsx`, H13-4b): an "Attempts" button beside the open review's
 name opens a dialog with the family, nested by parent, each with who made it, when and its stage;
 choosing one opens it. An owner or reviewer starts an attempt there (name and optional note) and
 lands in it; a read-only member sees no Start button. An attempt shows "attempt of <original>, from
@@ -964,18 +963,18 @@ removes it).
 
 A review's `config.yaml` names one by id (`connection`). Only an owner of the project may name a
 connection, and only one of their own (`routes.config.may_name`, 403/422); a reviewer saving the
-config may keep it. The review's LLM dialog (`web/src/LlmConnection.tsx`, H13-6c) lets an owner
-name one of their connections or clear it; while one is named it says runs use it and disables the
-provider and model fields, and a reviewer sees it and cannot save. When a run names no runtime or
-model, `runtime_chooser` asks the server's
-`connections.lookup.connection_for` for it: the row must still belong to an owner of the project,
-its address is checked again and its key decrypted (the only place a key is decrypted). It is built
-with the existing adapters (`literate.runtime.connection.ModelConnection.options`): `openai` and
-`anthropic` with the key and model, `openai-compatible` on `local` with its address. The tracker
-gets the connection's prices for its model. The cost estimate reads the row without its key:
-priced rows say `price_source: "connection"`, a row without prices `"unpriced"` (priced from the
-table or the fallback as a guess, `fits` only `maybe`), and a free one (zero prices, or an unpriced
-OpenAI-compatible server listed in `LITERATE_MODEL_HOSTS`) `"free"`.
+config may keep it. The review's LLM dialog (`web/src/features/project/LlmConnection.tsx`, H13-6c)
+lets an owner name one of their connections or clear it; while one is named it says runs use it and
+disables the provider and model fields, and a reviewer sees it and cannot save. When a run names no
+runtime or model, `runtime_chooser` asks the server's `connections.lookup.connection_for` for it:
+the row must still belong to an owner of the project, its address is checked again and its key
+decrypted (the only place a key is decrypted). It is built with the existing adapters
+(`literate.runtime.connection.ModelConnection.options`): `openai` and `anthropic` with the key and
+model, `openai-compatible` on `local` with its address. The tracker gets the connection's prices for
+its model. The cost estimate reads the row without its key: priced rows say `price_source:
+"connection"`, a row without prices `"unpriced"` (priced from the table or the fallback as a guess,
+`fits` only `maybe`), and a free one (zero prices, or an unpriced OpenAI-compatible server listed in
+`LITERATE_MODEL_HOSTS`) `"free"`.
 
 The base URL is user-supplied, so `connections.address.check_address` guards the server's network
 (`decisions/608.md`): link-local, multicast, reserved and unspecified addresses and the cloud
@@ -985,12 +984,12 @@ server's other user-supplied addresses (H13-6a2): a review's `local` `base_url` 
 …/config`, when it changes, and again when a run builds the runtime, through `runtime_chooser`'s
 `check_address`) and `POST /config/llm/check`'s `base_url`; both answer 422.
 
-The web's "Model connections" button (`web/src/ModelConnections.tsx`, H13-6c), in the header of
-every page for a logged-in person, opens a dialog over these routes: the list (provider, host,
-model, "key ending abcd" or "key saved", prices), add, edit and delete (after a second click). The
-key field is a password field, empty on edit (empty keeps the saved key; a checkbox removes the
-key of an OpenAI-compatible one) and cleared after each try; a refusal is shown in the server's
-words.
+The web's "Model connections" button (`web/src/features/project/ModelConnections.tsx`, H13-6c), in
+the header of every page for a logged-in person, opens a dialog over these routes: the list
+(provider, host, model, "key ending abcd" or "key saved", prices), add, edit and delete (after a
+second click). The key field is a password field, empty on edit (empty keeps the saved key; a
+checkbox removes the key of an OpenAI-compatible one) and cleared after each try; a refusal is shown
+in the server's words.
 
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 

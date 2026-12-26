@@ -1,9 +1,9 @@
-import { CanWrite } from "./access";
+import { CanWrite } from "../../access";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LlmConnection, { LlmPill } from "./LlmConnection";
-import type { LlmCheck, ModelConnection, ReviewConfig, ServerConfig } from "./api";
+import type { LlmCheck, ModelConnection, ReviewConfig, ServerConfig } from "../../api";
 import { clearLlmChecks } from "./llmStatus";
 
 const SERVER: ServerConfig = {

@@ -5,9 +5,9 @@
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { api, ApiError, type ModelConnection, type ModelConnectionIn } from "./api";
-import Dialog from "./components/Dialog";
-import { useLoad } from "./data/useLoad";
+import { api, ApiError, type ModelConnection, type ModelConnectionIn } from "../../api";
+import Dialog from "../../components/Dialog";
+import { useLoad } from "../../data/useLoad";
 
 export const KIND_NAMES: Record<ModelConnection["kind"], string> = {
   openai: "OpenAI",

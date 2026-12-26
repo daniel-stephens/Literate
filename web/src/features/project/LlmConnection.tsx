@@ -4,12 +4,12 @@
 // LlmPill is the same status, small, for the stage header; with a model connection named it says so
 // without the connection's name, and tests nothing.
 import { useEffect, useRef, useState } from "react";
-import { api, type ApiError, type LlmCheck, type ModelConnection, type ReviewConfig, type ServerConfig } from "./api";
-import { loadServerConfig } from "./data/serverConfig";
-import Dialog from "./components/Dialog";
+import { api, type ApiError, type LlmCheck, type ModelConnection, type ReviewConfig, type ServerConfig } from "../../api";
+import { loadServerConfig } from "../../data/serverConfig";
+import Dialog from "../../components/Dialog";
 import { checkNow, useLlmStatus } from "./llmStatus";
-import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "./reviewConfig";
-import { useCanAct, type Role, cannot } from "./access";
+import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "../../reviewConfig";
+import { useCanAct, type Role, cannot } from "../../access";
 
 const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
 const NO_TOOLS =

@@ -3,11 +3,11 @@
 // list, where databases are turned on or off and tested one at a time. The choice is saved on the
 // server for this review (config.yaml); searches and citation lookups use only these databases.
 import { useEffect, useRef, useState } from "react";
-import { api, type ConnectorCheck, type ReviewConfig, type ServerConfig } from "./api";
-import { loadServerConfig } from "./data/serverConfig";
-import Dialog from "./components/Dialog";
-import { DEFAULTS, announceConfig, connectorLabel, useReviewConfig } from "./reviewConfig";
-import { useCanAct, cannot } from "./access";
+import { api, type ConnectorCheck, type ReviewConfig, type ServerConfig } from "../../api";
+import { loadServerConfig } from "../../data/serverConfig";
+import Dialog from "../../components/Dialog";
+import { DEFAULTS, announceConfig, connectorLabel, useReviewConfig } from "../../reviewConfig";
+import { useCanAct, cannot } from "../../access";
 
 export default function DatabaseConnection({ slug, person }: { slug: string; person: string }) {
   const [server, setServer] = useState<ServerConfig | null>(null);
