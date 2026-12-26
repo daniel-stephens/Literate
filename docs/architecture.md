@@ -668,13 +668,13 @@ the same file cannot be imported twice. The records are merged through `dedupe` 
 within the file) and what was added; `identification()` counts each import run once, with the
 databases. A PDF uploaded later becomes the full text of the imported record without one that
 matches it (DOI first, else the one record with a matching title and year): an `ingest.attached`
-event (not `ingest.done`) names the `import_run_id`, so it is not counted as an upload. An
-upload that matches nothing counts under PRISMA 2020's other methods. `literate import` and
-`POST /projects/{slug}/imports` (the file as base64; `GET` lists the imports) call it, and the
+event (not `ingest.done`) names the `import_run_id`, so it is not counted as an upload. An upload
+that matches nothing counts under PRISMA 2020's other methods. `literate import` and `POST
+/projects/{slug}/imports` (the file as base64; `GET` lists the imports) call it, and the
 search-strategy appendix lists each import's source, platform, source type, query, date, limits,
-filters, file, SHA-256 and counts.
-On the web (H8-2b) the Gather page mounts `web/src/ImportExport.tsx`: the import form at
-`gather.upload` (the file read as base64 in the browser) and the list of past imports at every step.
+filters, file, SHA-256 and counts. On the web (H8-2b) the Gather page mounts
+`web/src/features/gather/ImportExport.tsx`: the import form at `gather.upload` (the file read as
+base64 in the browser) and the list of past imports at every step.
 
 ### Jobs by name (`literate.core.jobs`, `literate.api.jobs`, H10-5)
 

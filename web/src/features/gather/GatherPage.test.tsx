@@ -1,11 +1,11 @@
-import { asReadOnlyMember } from "./readOnlyMember.testing";
-import { loadServerConfig } from "./data/serverConfig";
+import { asReadOnlyMember } from "../../readOnlyMember.testing";
+import { loadServerConfig } from "../../data/serverConfig";
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { missingPlans } from "./GatherPage";
-import StageView from "./StageView";
-import type { ProjectStatus, QueryPlan, SnowballDraft } from "./api";
+import StageView from "../../StageView";
+import type { ProjectStatus, QueryPlan, SnowballDraft } from "../../api";
 
 function status(checkpoint: string, state: ProjectStatus["status"]): ProjectStatus {
   return {

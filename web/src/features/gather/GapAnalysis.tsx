@@ -3,11 +3,11 @@
 // (core/gaps.py, stages/gaps.py). Each gap is a suggestion: a person accepts or dismisses it.
 // Nothing here searches or changes the library.
 import { useState } from "react";
-import { api } from "./api";
-import { useLoad } from "./data/useLoad";
-import { useJob } from "./useJob";
-import { Working } from "./PaperUpload";
-import { useCanAct } from "./access";
+import { api } from "../../api";
+import { useLoad } from "../../data/useLoad";
+import { useJob } from "../../useJob";
+import { Working } from "../../PaperUpload";
+import { useCanAct } from "../../access";
 
 /** As ``GAP_KINDS`` of ``literate.core.gaps``. */
 const KINDS: Record<string, string> = {
