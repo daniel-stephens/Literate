@@ -1,3 +1,4 @@
+import { asReadOnlyMember } from "./readOnlyMember.testing";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -525,9 +526,10 @@ describe("Filter page", () => {
     expect(await screen.findByRole("region", { name: "Screening Unsure paper" })).toBeInTheDocument();
   });
 
-  it("records nothing without the person's name", async () => {
+  it("lets a read-only member record nothing", async () => {
     server("awaiting_review", SCREENED);
-    await open(" ");
+    asReadOnlyMember();
+    await open("rita");
     const panel = await screen.findByRole("region", { name: "Screening Unsure paper" });
     await userEvent.click(within(panel).getByRole("radio", { name: /Include/ }));
     await userEvent.type(within(panel).getByLabelText("Reason"), "fits");

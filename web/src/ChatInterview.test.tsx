@@ -1,6 +1,6 @@
 // The scoping interview in the chat (H9-1d5): the chat opens itself, the person agrees with a
 // restatement by a button, and messages show what they rest on.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CanWrite } from "./access";
@@ -234,11 +234,20 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     expect(await screen.findByRole("button", { name: "Yes, that's right" })).toBeInTheDocument();
   });
 
-  it("needs a name to say yes, and shows a refusal without losing the buttons", async () => {
+  it("offers a read-only member no yes, and shows a refusal without losing the buttons", async () => {
     server.history = [message("user", "For NIST."), message("agent", "A NIST report. Is that right?")];
     server.pending = true;
-    const { unmount } = render(<ChatPanel slug="demo" person="" />);
-    expect(await screen.findByRole("button", { name: "Yes, that's right" })).toBeDisabled();
+    const { unmount } = render(
+      <CanWrite.Provider value={false}>
+        <ChatPanel slug="demo" person="rita" />
+      </CanWrite.Provider>,
+    );
+    expect(await screen.findByText("A NIST report. Is that right?")).toBeInTheDocument();
+    // the yes needs the outline's answer (pending), asked for once the status has loaded: only
+    // after it has come is the button's absence worth anything
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/understanding"))).toBe(true));
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Yes, that's right" })).not.toBeInTheDocument();
     unmount();
     server.confirm = 409;
     render(<ChatPanel slug="demo" person="dana" />);
@@ -311,12 +320,8 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     expect(buttons[0].closest("li")).toHaveTextContent("A blog post.");
   });
 
-  it("offers no Edit without a name, to a read-only member, or once a draft awaits review", async () => {
+  it("offers no Edit to a read-only member, or once a draft awaits review", async () => {
     server.history = TALKED();
-    const { unmount } = render(<ChatPanel slug="demo" person="" />);
-    await screen.findByText("Main question?");
-    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
-    unmount();
     const readOnly = render(
       <CanWrite.Provider value={false}>
         <ChatPanel slug="demo" person="rita" />

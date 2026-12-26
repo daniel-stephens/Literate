@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -38,7 +39,7 @@ function server(routes: Record<string, unknown | (() => unknown)>) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-const show = (papers: number, person = "dana") => render(<GapAnalysis slug="demo" person={person} papers={papers} />);
+const show = (papers: number) => render(<GapAnalysis slug="demo" person="dana" papers={papers} />);
 const panel = () => screen.findByRole("region", { name: "Gap analysis" });
 
 describe("GapAnalysis (H13-2b)", () => {
@@ -69,15 +70,19 @@ describe("GapAnalysis (H13-2b)", () => {
     expect(await within(region).findByText("Work after 2024.", undefined, { timeout: 3000 })).toBeInTheDocument();
   });
 
-  it("needs a name to run, and shows why a run failed", async () => {
+  it("offers a read-only member no run, and shows why a run failed", async () => {
     server({
       "GET /projects/demo/gaps": { analysis: null },
       "POST /projects/demo/gaps/run": { job_id: "job-g" },
       "GET /projects/demo/jobs/job-g": { job_id: "job-g", state: "done", result: { ok: false, reason: "invalid_output: no gaps field" } },
     });
-    const unnamed = show(3, " ");
+    const readOnly = render(
+      <CanWrite.Provider value={false}>
+        <GapAnalysis slug="demo" person="rita" papers={3} />
+      </CanWrite.Provider>,
+    );
     expect(within(await panel()).getByRole("button", { name: "Run the gap analysis" })).toBeDisabled();
-    unnamed.unmount();
+    readOnly.unmount();
     show(3);
     const region = await panel();
     await userEvent.click(within(region).getByRole("button", { name: "Run the gap analysis" }));

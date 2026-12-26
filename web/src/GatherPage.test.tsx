@@ -1,3 +1,4 @@
+import { asReadOnlyMember } from "./readOnlyMember.testing";
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -252,12 +253,12 @@ describe("Gather page", () => {
     expect(next.closest("ol.gather")).toBeNull();
   });
 
-  it("offers Next only with a name", async () => {
+  it("offers a read-only member no Next", async () => {
     server({
-      status: status("gather.upload", "awaiting_review"),
+      status: { ...status("gather.upload", "awaiting_review"), role: "read-only" },
       draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
     });
-    await openGather(" ");
+    await openGather("rita");
     expect(await screen.findByRole("button", { name: /Next: search the databases/ })).toBeDisabled();
   });
 
@@ -320,16 +321,16 @@ describe("Gather page", () => {
   });
 
   it("says the role is read-only, not to upload, on the Project page", async () => {
-    server({ status: status("project", "not_started"), draft: null });
-    render(<StageView slug="demo" person=" " />);
+    server({ status: { ...status("project", "not_started"), role: "read-only" }, draft: null });
+    render(<StageView slug="demo" person="rita" />);
     expect(await screen.findByRole("heading", { name: /^Your papers/ })).toBeInTheDocument();
     expect(screen.getByText("Add PDFs").closest("label")).toHaveAttribute("title", "Your role in this review is read-only, so you cannot upload.");
     expect(screen.getByLabelText("PDF files")).toBeDisabled();
   });
 
   it("says the role is read-only, not to upload", async () => {
-    server({ status: status("gather.upload", "not_started"), draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
-    await openGather(" ");
+    server({ status: { ...status("gather.upload", "not_started"), role: "read-only" }, draft: { slug: "demo", checkpoint: "gather.upload", papers: [] } });
+    await openGather("rita");
     expect((await screen.findByText("Add PDFs")).closest("label")).toHaveAttribute("title", "Your role in this review is read-only, so you cannot upload.");
     expect(screen.getByLabelText("PDF files")).toBeDisabled();
   });
@@ -559,7 +560,7 @@ describe("Gather page", () => {
     for (const name of [/^Edit/, /^Remove/, "Add a query of your own"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   });
 
-  it("cancels an edit and needs a name to edit", async () => {
+  it("cancels an edit, and offers a read-only member no edit", async () => {
     const draft = { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null, plan: PLAN };
     server({ status: status("gather.search", "awaiting_review"), draft });
     const { unmount } = render(<StageView slug="demo" person="dana" />);
@@ -568,7 +569,8 @@ describe("Gather page", () => {
     expect(screen.queryByRole("textbox", { name: "OpenAlex query" })).not.toBeInTheDocument();
     expect(screen.getByText('"large language model" AND evaluation')).toBeInTheDocument();
     unmount();
-    await openGather(" ");
+    server({ status: { ...status("gather.search", "awaiting_review"), role: "read-only" }, draft });
+    await openGather("rita");
     expect(await screen.findByRole("button", { name: "Edit the OpenAlex query" })).toBeDisabled();
   });
 
@@ -610,12 +612,13 @@ describe("Gather page", () => {
     expect(screen.queryByText(/Back at Upload/)).not.toBeInTheDocument();
   });
 
-  it("goes back to an earlier stage from its page, and only with a name", async () => {
+  it("goes back to an earlier stage from its page, which a read-only member cannot", async () => {
     server({ status: status("gather.search", "not_started"), draft: null });
     const { unmount } = render(<StageView slug="demo" person="dana" view="scoping" onView={() => {}} />);
     expect(await screen.findByRole("button", { name: /Go back to Scoping/ })).toBeEnabled();
     unmount();
-    render(<StageView slug="demo" person=" " view="scoping" onView={() => {}} />);
+    server({ status: { ...status("gather.search", "not_started"), role: "read-only" }, draft: null });
+    render(<StageView slug="demo" person="rita" view="scoping" onView={() => {}} />);
     expect(await screen.findByRole("button", { name: /Go back to Scoping/ })).toBeDisabled();
   });
 
@@ -1098,13 +1101,14 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(screen.queryByText("No abstract")).not.toBeInTheDocument();
   });
 
-  it("uploads nothing without a name, dropped or chosen", async () => {
+  it("lets a read-only member upload nothing, dropped or chosen", async () => {
     const calls = server({
       status: { ...off("gather.upload", "not_started"), papers: 1 },
       draft: null,
       library: [{ id: "p-1", title: "Kept", year: 2020, pages: 3, has_pdf: true, has_text: true, source: "upload", found_via: "upload" }],
     });
-    await openGather("");
+    asReadOnlyMember();
+    await openGather("rita");
     const region = screen.getByRole("region", { name: "Your library" });
     await within(region).findByRole("table");
     expect(within(region).getByLabelText("PDF files")).toBeDisabled();

@@ -1,3 +1,4 @@
+import { asReadOnlyMember } from "./readOnlyMember.testing";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,8 +6,9 @@ import ReviewPage from "./ReviewPage";
 import StageView from "./StageView";
 import type { ProjectStatus } from "./api";
 
-function status(state: ProjectStatus["status"]): ProjectStatus {
+function status(state: ProjectStatus["status"], role?: ProjectStatus["role"]): ProjectStatus {
   return {
+    role,
     slug: "demo",
     name: "Demo review",
     review_type: "scoping",
@@ -74,7 +76,7 @@ const ANSWERED = {
 
 type Call = { method: string; path: string; body: unknown };
 
-function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}) {
+function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}, role?: ProjectStatus["role"]) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -83,7 +85,7 @@ function server(state: ProjectStatus["status"], draft: unknown, routes: Record<s
       const path = url.replace(/^\/api/, "");
       calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
-      if (method === "GET" && path === "/projects/demo") return json(status(state));
+      if (method === "GET" && path === "/projects/demo") return json(status(state, role));
       if (method === "GET" && path === "/projects/demo/checkpoints/review") return json(draft);
       if (method === "GET" && path === "/projects/demo/papers") return json({ papers: LIBRARY });
       const pages = /^\/projects\/demo\/papers\/([^/]+)\/pages$/.exec(path);
@@ -517,9 +519,10 @@ describe("Review page", () => {
     await waitFor(() => expect(calls.find((c) => c.path === "/projects/demo/checkpoints/review/submit")?.body).toEqual({ by: "dana" }));
   });
 
-  it("checks nothing without the person's name", async () => {
+  it("lets a read-only member check nothing", async () => {
     server("awaiting_review", ANSWERED);
-    await open(" ");
+    asReadOnlyMember();
+    await open("rita");
     const panel = await openCell(/^Q1 for Second paper/);
     expect(within(panel).getByRole("button", { name: /Verify/ })).toBeDisabled();
     expect(within(panel).getByRole("button", { name: "Correct" })).toBeDisabled();
@@ -845,14 +848,14 @@ describe("Review page, paper by paper", () => {
     expect(within(answer).getByText("LongBench")).toBeInTheDocument();
   });
 
-  it("changes nothing without a name, and offers no edits once approved", async () => {
-    server("awaiting_review", ANSWERED);
-    const { unmount } = render(<StageView slug="demo" person="" />);
+  it("lets a read-only member change nothing, and offers no edits once approved", async () => {
+    server("awaiting_review", ANSWERED, {}, "read-only");
+    const { unmount } = render(<StageView slug="demo" person="rita" />);
     await screen.findByRole("region", { name: "Answers" });
-    const nameless = within(await row("LongBench", /Which benchmark/));
-    expect(nameless.getByRole("button", { name: "Accept" })).toBeDisabled();
-    expect(nameless.getByRole("button", { name: "Edit" })).toBeDisabled();
-    expect(nameless.getByRole("button", { name: "Not reported" })).toBeDisabled();
+    const readOnly = within(await row("LongBench", /Which benchmark/));
+    expect(readOnly.getByRole("button", { name: "Accept" })).toBeDisabled();
+    expect(readOnly.getByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(readOnly.getByRole("button", { name: "Not reported" })).toBeDisabled();
     expect(await screen.findByRole("button", { name: "Use selected text as the quote" })).toBeDisabled();
     unmount();
     server("approved", ANSWERED);

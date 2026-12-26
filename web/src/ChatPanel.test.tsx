@@ -488,13 +488,19 @@ describe("ChatPanel", () => {
     expect(sent.at(-1)).toMatchObject({ method: "DELETE", url: "/api/projects/demo/attachments/notes.md?by=dana" });
   });
 
-  it("needs a name to attach, and offers it only beside the Scoping page", async () => {
+  it("offers a read-only member nothing to attach with, and others only beside the Scoping page", async () => {
     checkpoint = "scoping";
     stub(() => [200, {}]);
-    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person=" " />);
-    const button = await screen.findByRole("button", { name: "Attach documents" });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "Your role in this review is read-only, so you cannot attach documents.");
+    const { unmount } = render(
+      <CanWrite.Provider value={false}>
+        <ChatPanel slug="demo" viewing="scoping" person="rita" />
+      </CanWrite.Provider>,
+    );
+    expect(await screen.findByText(/you can read the chat but not write in it/)).toBeInTheDocument();
+    // the project's status has loaded (the hidden box's words depend on it): only then is the
+    // absence of the button worth anything
+    await screen.findByPlaceholderText("Say what this review should cover, or answer the agent");
+    expect(screen.queryByRole("button", { name: "Attach documents" })).not.toBeInTheDocument();
     unmount();
     render(<ChatPanel slug="demo" viewing="gather" person="dana" />);
     await openChat();
@@ -571,16 +577,15 @@ describe("ChatPanel", () => {
       }
       return base(url as string, init);
     });
-    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person="" />);
-    await userEvent.type(await screen.findByLabelText("Message"), "Add 2019");
-    expect(screen.getByRole("button", { name: "Ask for changes" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Ask for changes" })).toHaveAttribute(
-      "title",
-      "Your role in this review is read-only, so you cannot ask for changes.",
+    // a read-only member reads the chat and is offered no way to ask for changes
+    const { unmount } = render(
+      <CanWrite.Provider value={false}>
+        <ChatPanel slug="demo" viewing="scoping" person="rita" />
+      </CanWrite.Provider>,
     );
-    await userEvent.keyboard("{Enter}");
-    expect(screen.getByRole("alert")).toHaveTextContent("Your role in this review is read-only, so you cannot ask for changes to the draft.");
-    expect(revised).toEqual([]);
+    expect(await screen.findByText(/you can read the chat but not write in it/)).toBeInTheDocument();
+    await screen.findByPlaceholderText("What should change in the draft?"); // the status has loaded
+    expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
     unmount();
     render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
     expect(await screen.findByPlaceholderText("What should change in the draft?")).toBeInTheDocument();

@@ -6,7 +6,7 @@
 import "./ChatPanel.css";
 import { useContext, useEffect, useRef, useState } from "react";
 import "./ChatInterview.css";
-import { CanWrite, cannot, READ_ONLY } from "./access";
+import { CanWrite, READ_ONLY } from "./access";
 import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
 import { stageOf } from "./stages";
 import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "./api";
@@ -340,10 +340,6 @@ export default function ChatPanel({
   async function send(event?: React.FormEvent) {
     event?.preventDefault();
     if (sending || jobId !== null || text.trim() === "") return;
-    if (revisable && !named) {
-      setError(cannot("ask for changes to the draft"));
-      return;
-    }
     const message = text;
     setSending(true);
     setProposed(null);
@@ -581,8 +577,7 @@ export default function ChatPanel({
             <span className="confirm-buttons">
               <button
                 type="button"
-                disabled={!named || confirming}
-                title={named ? undefined : cannot("answer")}
+                disabled={confirming}
                 onClick={() => void confirm()}
               >
                 Yes, that&apos;s right
@@ -682,12 +677,8 @@ export default function ChatPanel({
                   type="button"
                   className="secondary attach"
                   aria-label="Attach documents"
-                  disabled={!named || attaching}
-                  title={
-                    named
-                      ? "Attach your own documents (PDF, Word, .txt, .md): the agent reads them when it drafts, chats or explores"
-                      : cannot("attach documents")
-                  }
+                  disabled={attaching}
+                  title="Attach your own documents (PDF, Word, .txt, .md): the agent reads them when it drafts, chats or explores"
                   onClick={() => picker.current?.click()}
                 >
                   {attaching ? "Attaching…" : <PaperclipIcon />}
@@ -723,8 +714,7 @@ export default function ChatPanel({
             <button
               type="submit"
               className={scoping && ready ? "secondary" : undefined}
-              disabled={sending || jobId !== null || text.trim() === "" || (revisable && !named)}
-              title={revisable && !named ? cannot("ask for changes") : undefined}
+              disabled={sending || jobId !== null || text.trim() === ""}
             >
               {sending
                 ? "Waiting for the reply…"

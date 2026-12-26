@@ -422,10 +422,10 @@ describe("StageView", () => {
     expect(approve?.body).toEqual({ by: "dana" });
   });
 
-  it("offers no decision without a person's id and none outside review", async () => {
-    const current = { status: status() };
+  it("offers a read-only member no decision, and no one a decision outside review", async () => {
+    const current = { status: status({ role: "read-only" }) };
     mockApi(scopingAwaitingReview(current));
-    const { unmount } = render(<StageView slug="demo" person="  " />);
+    const { unmount } = render(<StageView slug="demo" person="rita" />);
     expect(await screen.findByRole("button", { name: "Approve scoping" })).toBeDisabled();
     expect(screen.queryByText(/Enter your name/)).not.toBeInTheDocument(); // no one is asked for a name any more (#572)
     expect(screen.getByText("Your approval is recorded with your name.")).toBeInTheDocument();
