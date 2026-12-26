@@ -428,8 +428,9 @@ def test_the_filter_stage_logs_the_showing_of_a_verdict_it_writes(tmp_path: Path
 def test_a_verdict_on_an_undecided_paper_reads_the_decisions_once_and_nothing_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#822: the common case in a run (no person has decided the paper) costs one read of the
-    decisions and none of the events or protocol versions; a paper decided blind still logs."""
+    """#822, #847: the common case in a run (no person has decided the paper) reads only the
+    decisions appended since the last verdict, and none of the events or protocol versions, nor
+    the whole decisions log; a paper decided blind still logs."""
     from literate.core.dual import record_verdict
 
     flow = project(tmp_path)
@@ -446,10 +447,22 @@ def test_a_verdict_on_an_undecided_paper_reads_the_decisions_once_and_nothing_el
         reads.append(f"version:{kind}")
         return real_version(kind, number)  # type: ignore[arg-type]
 
+    real_since = store.read_decisions_since
+    new: list[int] = []
+
+    def counted_since(after: int) -> Any:
+        cursor, records = real_since(after)
+        new.append(len(records))
+        reads.append("since")
+        return cursor, records
+
     monkeypatch.setattr(store, "read", counted)
     monkeypatch.setattr(store, "read_version", counted_version)
+    monkeypatch.setattr(store, "read_decisions_since", counted_since)
     record_verdict(store, _verdict(flow, "p2", "include"))
-    assert reads == ["decisions"]
+    record_verdict(store, _verdict(flow, "p3", "include"))
+    assert reads == ["since", "since"]  # never the whole log
+    assert new[1] == 1  # the second verdict read only the one decision appended since the first
     reads.clear()
     record_verdict(store, _verdict(flow, "p1", "exclude"))  # decided blind: the full check
     assert "events" in reads
@@ -477,3 +490,15 @@ def test_a_verdict_after_a_criteria_change_reveals_nothing_decided_under_the_old
     flow.store.update_meta(protocol_version=2)  # as an amendment adopts it
     record_verdict(flow.store, _verdict(flow, "p1", "exclude"))
     assert _revealed(flow) == []
+
+
+def test_a_blind_decision_made_during_a_run_is_seen_by_the_next_verdict(tmp_path: Path) -> None:
+    """#847: the blind screens are kept per store but read again from the cursor each time, so a
+    person's blind decision recorded between two verdicts is never missed."""
+    from literate.core.dual import record_verdict
+
+    flow = project(tmp_path)
+    record_verdict(flow.store, _verdict(flow, "p1", "include"))  # the cache is read here
+    person_screens(flow, {"p2": "exclude"})  # the person decides p2 blind meanwhile
+    record_verdict(flow.store, _verdict(flow, "p2", "include"))
+    assert _revealed(flow) == [("p2", FILTER_AGENT, True)]

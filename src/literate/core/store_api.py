@@ -238,6 +238,17 @@ class Store(Protocol):
         """The number of the latest event recorded (0 when none): a cursor for "only new ones"."""
         ...
 
+    def read_decisions_since(self, after: int) -> tuple[int, list[Decision]]:
+        """The decisions appended after cursor ``after`` (0: from the start), in append order, and
+        the cursor to pass next time (#847). A cursor is the store's own (a byte offset of the
+        folder log, a ``seq`` in Postgres): only one this method returned is passed back. A record
+        still being written is not returned yet.
+
+        Raises:
+            CorruptProjectError: as :meth:`read` does for a record that cannot be read.
+        """
+        ...
+
     # ---- papers, page text, search runs, notes -------------------------------------------------
 
     def list_papers(self) -> list[str]:

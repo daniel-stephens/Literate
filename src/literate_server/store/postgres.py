@@ -473,6 +473,15 @@ class PostgresStore:
                 continue  # passed over, as the Store contract says
         return events
 
+    def read_decisions_since(self, after: int) -> tuple[int, list[Decision]]:
+        """The decisions with ``seq`` above ``after``, and the highest ``seq`` read (#847)."""
+        rows = m.DecisionLog.objects.filter(project_id=self._id, seq__gt=after).order_by("seq")
+        cursor, records = after, []
+        for seq, raw in rows.values_list("seq", "record"):
+            records.append(_valid(Decision, raw, f"decisions record {seq}"))
+            cursor = int(seq)
+        return cursor, records
+
     def last_event_number(self) -> int:
         """The highest event ``seq`` (0 for none)."""
         rows = m.EventLog.objects.filter(project_id=self._id)
