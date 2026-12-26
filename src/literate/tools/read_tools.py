@@ -21,6 +21,11 @@ PAGES_MAX_CHARS_DEFAULT = 40_000
 PAGES_MAX_CHARS_MAX = 200_000
 SEARCH_LIMIT_DEFAULT = 10
 SEARCH_LIMIT_MAX = 50
+WITHHELD = (
+    "a calibration paper no person has answered yet, so its text is not available here; say that "
+    "you can talk about it once it has been answered, and do not say what it reports"
+)
+"""Why the text of a paper in ``ToolContext.withheld`` is not given."""
 
 
 def read_brief(context: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -121,6 +126,8 @@ def read_paper_pages(context: ToolContext, arguments: dict[str, Any]) -> dict[st
     paper_id = arguments["paper_id"]
     if not store.has_paper(paper_id):
         raise ToolError(f"no paper {paper_id!r} in the library")
+    if paper_id in context.withheld:
+        raise ToolError(f"paper {paper_id!r}: {WITHHELD}")
     try:
         pages = store.read_pages(paper_id)
     except UnknownRecordError as exc:
@@ -178,6 +185,8 @@ def search_paper_text(context: ToolContext, arguments: dict[str, Any]) -> dict[s
         ids = sorted(set(ids))
     else:
         ids = store.list_papers()
+    withheld = [i for i in ids if i in context.withheld]
+    ids = [i for i in ids if i not in context.withheld]
     documents: list[Document] = []
     searched: list[str] = []
     for paper_id in ids:
@@ -201,16 +210,18 @@ def search_paper_text(context: ToolContext, arguments: dict[str, Any]) -> dict[s
             for h in hits
         ],
     }
+    if withheld:  # said, so an answer does not pass over them in silence
+        result["not_searched"] = {"paper_ids": withheld, "reason": WITHHELD}
     if not hits:
         if not _has_terms(arguments["query"]):
             result["note"] = "no searchable terms in the query"
-        elif not documents:
+        elif not documents and not withheld:
             result["note"] = (
                 "none of the given papers has extracted text yet"
                 if arguments.get("paper_ids") is not None
                 else "no paper has extracted text yet"
             )
-        else:
+        elif documents:
             result["note"] = "no page matches the query"
     return result
 

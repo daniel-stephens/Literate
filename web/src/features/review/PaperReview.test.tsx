@@ -31,6 +31,7 @@ const row = (id: string): ReviewRow => ({
   needsYou: false,
   failed: false,
   hasNote: false,
+  chatWithheld: false,
 });
 
 const ROWS = [row("a"), row("b")];

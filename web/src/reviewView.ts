@@ -47,6 +47,8 @@ export interface ReviewFacts {
   calibration: ReviewCalibration | null;
   /** "paper question" pairs whose agent answer a person must check. */
   checks_due: string[];
+  /** Calibration papers nobody has answered yet, which the chat does not discuss (H5-12b). */
+  chat_withheld: string[];
   notes: string[];
 }
 
@@ -70,6 +72,7 @@ export function reviewFacts(draft: Record<string, unknown> | null): ReviewFacts 
         }
       : null,
     checks_due: list<string>(draft?.checks_due),
+    chat_withheld: list<string>(draft?.chat_withheld),
     notes: list<string>(draft?.notes),
   };
 }
@@ -96,6 +99,8 @@ export interface ReviewRow {
   needsYou: boolean;
   failed: boolean;
   hasNote: boolean;
+  /** The chat does not discuss this paper yet (`ReviewFacts.chat_withheld`). */
+  chatWithheld: boolean;
 }
 
 /** One row per included paper, a cell per question: what needs the person first, then failed checks. */
@@ -107,6 +112,7 @@ export function reviewRows(papers: Paper[], facts: ReviewFacts): ReviewRow[] {
   const unchecked = new Set(facts.calibration?.unchecked ?? []);
   const again = new Set(facts.calibration?.again ?? []);
   const notes = new Set(facts.notes);
+  const withheld = new Set(facts.chat_withheld);
   const rows = facts.included.map((id): ReviewRow => {
     const cells = facts.questions.map((question): Cell => {
       const key = `${id} ${question.id}`;
@@ -130,6 +136,7 @@ export function reviewRows(papers: Paper[], facts: ReviewFacts): ReviewRow[] {
       needsYou: cells.some((c) => c.needsYou),
       failed: cells.some((c) => c.failed),
       hasNote: notes.has(id),
+      chatWithheld: withheld.has(id),
     };
   });
   return rows.sort(
@@ -144,6 +151,8 @@ export function reviewRows(papers: Paper[], facts: ReviewFacts): ReviewRow[] {
 export interface PaperOnScreen {
   id: string;
   title: string;
+  /** A calibration paper nobody has answered yet: the chat does not discuss it (rule 5). */
+  withheld: boolean;
 }
 
 export type ReviewChip = "needs" | "failed" | "calibration" | "all";

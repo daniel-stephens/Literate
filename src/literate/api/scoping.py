@@ -21,6 +21,7 @@ from literate.api import jobs
 from literate.api.context import ApiContext, InputError, RecordNotFoundError, refuse_nul
 from literate.api.projects import HumanAction, start_job
 from literate.core.amend import amend_protocol, amendments
+from literate.core.answers import blind_papers
 from literate.core.attachments import (
     MAX_ATTACHMENT_BYTES,
     add_attachment,
@@ -34,7 +35,7 @@ from literate.core.machine import TransitionError
 from literate.core.protocol import ProtocolError, protocol_from_yaml
 from literate.core.protocol_history import protocol_history
 from literate.core.store import UnknownRecordError
-from literate.stages.chat import MAX_MESSAGE, chat_turn
+from literate.stages.chat import MAX_MESSAGE, chat_turn, refuse_blind
 from literate.stages.criteria_trial import check_trial, latest_criteria_trial
 from literate.stages.interview import (
     EditError,
@@ -467,8 +468,8 @@ def detach(ctx: ApiContext, slug: str, name: str, by: str) -> dict[str, Any]:
 
 def chat(ctx: ApiContext, slug: str, body: ChatIn) -> dict[str, Any]:
     """``POST /chat``: one chat turn: the reply and any proposed command (a failed turn is
-    ``ok: false``). A ``paper`` not in the library is refused before anything is written or paid
-    for."""
+    ``ok: false``). A ``paper`` not in the library, or a calibration paper nobody has
+    answered yet, is refused before anything is written or paid for."""
     if not body.text.strip() or len(body.text) > MAX_MESSAGE:  # before a runtime is built
         raise InputError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
     refuse_nul(body.text, "a message")
@@ -476,6 +477,8 @@ def chat(ctx: ApiContext, slug: str, body: ChatIn) -> dict[str, Any]:
         project = ctx.flow(slug)
         if body.paper is not None and not project.store.has_paper(body.paper):
             raise RecordNotFoundError(f"no paper {body.paper!r} in {slug}")
+        if body.paper is not None:  # before a runtime is built
+            refuse_blind(body.paper, blind_papers(project.store))
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
         reply = chat_turn(project, runtime, tracker, body.text, paper=body.paper, model=model)
     return {

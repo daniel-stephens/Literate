@@ -16,6 +16,7 @@ from literate.core.amend import amendments
 from literate.core.answers import (
     adopted_questions,
     answer_checks_due,
+    blind_papers,
     final_answers,
     review_calibration_report,
 )
@@ -501,6 +502,7 @@ def _show_review(store: Store, out: View) -> None:
                 else ""
             ),
         )
+    out.data("chat_withheld", blind_papers(store))  # the page says why the chat is silent on them
     due = [f"{p} {q}" for p, q in answer_checks_due(store)]
     shown = ", ".join(due[:10]) + (", …" if len(due) > 10 else "")
     out.fact("checks_due", due, f"checks due: {len(due)} ({shown})" if due else "checks due: none")

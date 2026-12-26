@@ -41,11 +41,12 @@ export default function PaperReview({
   const row = rows.find((r) => r.paper.id === chosen) ?? rows[0]; // a paper no longer included
   const id = row?.paper.id;
   const title = row?.paper.title;
+  const withheld = row?.chatWithheld ?? false;
   useEffect(() => {
     if (id === undefined || title === undefined) return;
-    onPaper?.({ id, title });
+    onPaper?.({ id, title, withheld });
     return () => onPaper?.(null);
-  }, [id, title, onPaper]);
+  }, [id, title, withheld, onPaper]);
   if (!row) return null;
   const index = rows.indexOf(row);
   const held = locked || noteHeld || actions.busy; // a refused save must find its answer still on screen
