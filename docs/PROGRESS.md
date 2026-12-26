@@ -5,14 +5,14 @@ an end-of-run summary before stopping (AGENTS.md §9).
 
 ## Run summary, session 14f (2026-12-26, night, four lanes and an orchestrator)
 
-**Merged (33 PRs since #846).**
+**Merged (36 PRs since #838; #840, #800 and #846 merged just before the last summary was written and are recorded here).**
 - **H14-3b is done:** long lists draw only the rows near the view (#857, #884). H14-3a was #808.
 - **H14-2, the folder moves:** synthesis, project, filter and chat are in (#868, #871, #880, #874); gather and review with appraisal are approved; scoping is last.
 - **H14-4, wording and keyboard:** #851, #856, #859, #849 (the chat panel starts hidden on Filter and Review), #843, #854, #872.
 - **The mock-up's agent panel** (#839).
 - **A bug the demo's journey found:** the Filter header stayed "not started" after the agent screened, when events arrived faster than a status load took (#887, #889). The test was flaky, the bug was real.
-- **The pages lane's open PRs and items went to the quality lane** while it waited for approval: #799, #800, #802, #796, #772 with #801 (one PR, #888).
-- **Tech debt:** #841, #842, #844, #850, #853, #862 (2,000 verdicts in 0.2 s), #863, #865, #867, #876, #877, #881, #882, #885.
+- **The pages lane's open PRs and items went to the quality lane** while it waited for approval: #799, #800 (merged), #802, #796 (#886), and #772 with #801 (one PR, #888).
+- **Tech debt:** #840, #841, #842, #844, #850, #860, #862 (2,000 verdicts in 0.2 s), #863, #865, #867, #876, #877, #881, #882, #885.
 
 **Learned.** A flaky browser test can be a real bug under load: the trace showed the server was right and the page threw its answers away. Folder moves go one feature at a time, each once no open PR touches its files.
 

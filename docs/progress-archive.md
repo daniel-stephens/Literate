@@ -363,3 +363,6 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-26 02:52Z | #866 tech debt | #867 | 1 | Quality session. An amendment of a replaced protocol version is refused. | 21.50 |
 | 2026-12-26 02:57Z | #761 tech debt | #802 | 3 | Quality session. methods.md tells a guide adopted under earlier criteria from none ever adopted. Taken over from the pages lane. | 21.50 |
 | 2026-12-26 03:12Z | #858 H14-4c | #859 | 1 | UI session. A reloaded page opens the chat at its latest message. | 21.50 |
+| 2026-12-26 01:06Z | #822 tech debt | #840 | 1 | Quality session. A verdict on an undecided paper reads only the decisions log: 2,000 verdicts 55 s to 11 s. Recorded late. | 21.50 |
+| 2026-12-26 01:09Z | #770 tech debt | #800 | 2 | Quality session. A test that a late check leaves another answer's panel alone. Taken over from the pages lane. Recorded late. | 21.50 |
+| 2026-12-26 01:17Z | progress | #846 | 1 | Lead. Progress for the evening of 2026-12-25; the owner's decisions; the $100 cap. Recorded late. | 21.50 |
