@@ -1,0 +1,13 @@
+# A loader fixture, not a real review: the PDFs are made by tests/test_eval_headtohead.py
+# (tests/ingest/pdfgen.make_pdf) from each title and "Study text of <file stem>.".
+source: A made-up review for the head-to-head eval's tests.
+licence: CC0-1.0 (written for this repository)
+papers:
+  - {key: alpha, title: "Alpha: sleep and memory in adults", doi: null, file: alpha.pdf, decision: include, reason: null,
+     sha256: 13c67771f3f3af92fdc660c19f8b14afb21ff39b21bde7f0dec93ae26d7050a0}
+  - {key: beta, title: "Beta: sleep loss and recall", doi: 10.1000/beta, file: beta.pdf, decision: include, reason: null,
+     sha256: 716a4a845ed511a8419e0358961124d420ec05fc128aaef1895eac97d5b1a7fd}
+  - {key: gamma, title: "Gamma: memory in mice", doi: null, file: gamma.pdf, decision: exclude, reason: Population,
+     sha256: 73ac61890cf38db5562100cb28a32b006bedc6be93d96ec33f1be871b2831824}
+  - {key: delta, title: "Delta: sleep in teenagers, an essay", doi: null, file: delta.pdf, decision: exclude, reason: Study design,
+     sha256: 5fd681c1c4bbf81ae2c7a6ee6cce49d570b218cc94442c7c9113d2d8d75caf76}
