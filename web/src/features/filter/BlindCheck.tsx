@@ -4,11 +4,11 @@
 // chooses: another learning round, going ahead with a reason the checklist reports, or deciding the
 // rest themselves (DECISIONS 2026-11-18).
 import { useState } from "react";
-import { api } from "./api";
+import { api } from "../../api";
 import { kappaWords, type BlindCheckFact, type CheckResult } from "./filterView";
-import { useJob } from "./useJob";
-import { Working } from "./PaperUpload";
-import { useCanAct, READ_ONLY } from "./access";
+import { useJob } from "../../useJob";
+import { Working } from "../../PaperUpload";
+import { useCanAct, READ_ONLY } from "../../access";
 
 const THRESHOLD = 0.7; // core/holdout.py KAPPA_THRESHOLD
 const MAX_REASON = 1000; // core/holdout.py MAX_REASON

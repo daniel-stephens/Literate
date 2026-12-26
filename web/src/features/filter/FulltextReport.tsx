@@ -2,7 +2,7 @@
 // decision. An exclusion names exactly one reason, a protocol criterion or "other" in words
 // (PRISMA 2020 item 16b); a report marked not retrieved is never assessed, so it has no form.
 import { useState, type ReactNode } from "react";
-import { cannot } from "./access";
+import { cannot } from "../../access";
 import { HiddenVerdict } from "./DualScreening";
 import { DECISION_WORDS, VERDICT_WORDS, type Criterion, type DecisionValue } from "./filterView";
 import { OTHER, type FulltextRow } from "./fulltextView";

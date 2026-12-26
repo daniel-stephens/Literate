@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FulltextReport, ProjectStatus } from "./api";
+import type { FulltextReport, ProjectStatus } from "../../api";
 import { FilterSteps } from "./FulltextPage";
 import { fulltextBlockers, fulltextRows } from "./fulltextView";
 

@@ -1,10 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DualPhase, FulltextReport, ProjectStatus } from "./api";
+import type { DualPhase, FulltextReport, ProjectStatus } from "../../api";
 import { dualBlockers } from "./DualScreening";
 import { FilterSteps } from "./FulltextPage";
-import StageView from "./StageView";
+import StageView from "../../StageView";
 
 // Independent blind screening on the Filter page (H8-4b): no one-click agreement, the verdict
 // hidden until the person decides and shown after, and the Disagreements panel.

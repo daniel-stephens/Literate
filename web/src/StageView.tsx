@@ -44,7 +44,7 @@ import {
 // Each stage's page is loaded the first time it is looked at (H14-3a): the Project and Scoping
 // pages, where a review starts, come with the app.
 const GatherPage = onDemand(() => import("./GatherPage"));
-const FilterSteps = onDemand(async () => ({ default: (await import("./FulltextPage")).FilterSteps }));
+const FilterSteps = onDemand(async () => ({ default: (await import("./features/filter/FulltextPage")).FilterSteps }));
 const ReviewPage = onDemand(() => import("./ReviewPage"));
 const AppraisalPage = onDemand(() => import("./AppraisalPage"));
 const SynthesisPage = onDemand(() => import("./features/synthesis/SynthesisPage"));

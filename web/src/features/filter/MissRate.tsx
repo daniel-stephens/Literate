@@ -3,9 +3,9 @@
 // and the server estimates from the misses how many relevant papers the screening excluded
 // (core/miss_rate.py). Nothing here blocks approval.
 import { useState } from "react";
-import { api } from "./api";
+import { api } from "../../api";
 import type { MissRateFact } from "./filterView";
-import { useCanAct } from "./access";
+import { useCanAct } from "../../access";
 
 const DEFAULT_SAMPLE = 30; // core/miss_rate.py DEFAULT_SAMPLE
 const MAX_SAMPLE = 500; // core/miss_rate.py MAX_SAMPLE

@@ -6,12 +6,12 @@
 // The model is the review's own, one of the server's providers, or (for an owner) one of their
 // own model connections. A refusal (too few decided papers, not your connection) is the server's.
 import { useCallback, useEffect, useState } from "react";
-import { api, type ModelCheck as Check, type ModelCheckRequest, type ModelConnection, type ServerConfig } from "./api";
-import { loadServerConfig } from "./data/serverConfig";
-import { useCanAct } from "./access";
-import { CostEstimate, usd } from "./CostEstimate";
-import { RUNTIME_LABEL } from "./reviewConfig";
-import { useJob } from "./useJob";
+import { api, type ModelCheck as Check, type ModelCheckRequest, type ModelConnection, type ServerConfig } from "../../api";
+import { loadServerConfig } from "../../data/serverConfig";
+import { useCanAct } from "../../access";
+import { CostEstimate, usd } from "../../CostEstimate";
+import { RUNTIME_LABEL } from "../../reviewConfig";
+import { useJob } from "../../useJob";
 
 const MIN_SIZE = 10; // core/model_check.py MIN_DECIDED
 const MAX_SIZE = 50; // core/model_check.py MAX_SIZE
