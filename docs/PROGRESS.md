@@ -5,7 +5,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 
 ## The demo rehearsal (2026-12-26, after the freeze)
 
-One live `make eval` on `main` (49a700d2), the owner's rehearsal run: it reached **done** on the nine benchmark papers with every metric at 1.0 (quotes checked, filter agreement and kappa, answers filled), no unfound quote and no unquoted claim, in 352 s for **$0.10**. Result: `eval/results/2026-12-26-rehearsal-2026-12-26.json`. Run-wide spend is about **$21.60** of the $100 cap. Before it, #919 (a message right after Start scoping reaches the interview), #921 (the paper list in one query) and #920 (the finished interview folded in the chat) merged; #514 was already fixed by #774. `main` is frozen: fixes only until the demo.
+One live `make eval` on `main` (49a700d2), the owner's rehearsal run: it reached **done** on the nine benchmark papers with every metric at 1.0 (quotes checked, filter agreement and kappa, answers filled), no unfound quote and no unquoted claim, in 352 s for **$0.10**. This is one run on nine papers, against provisional labels and a provisional fixed protocol (as the result file says), so it shows the pipeline runs end to end on real model output, not the agents' accuracy: the run of 2026-12-25 on the same papers had agreement 0.78 and kappa 0.44. Result: `eval/results/2026-12-26-rehearsal-2026-12-26.json`. Run-wide spend is about **$21.60** of the $100 cap. Before it, #919 (a message right after Start scoping reaches the interview), #921 (the paper list in one query) and #920 (the finished interview folded in the chat) merged; #514 was already fixed by #774. `main` is frozen: fixes only until the demo.
 
 ## Run summary, session 14g (2026-12-26, morning)
 
