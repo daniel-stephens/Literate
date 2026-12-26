@@ -65,6 +65,21 @@ export function piecesOf(range: RowRange, count: number, height: number, keep = 
   return pieces;
 }
 
+/** The height of a row, with the gap after it, from the rows drawn in `list`: from the first row
+ * to the last of the window's own run of rows. A kept row drawn away from the window is a run of
+ * its own, with room between, and is not counted with it. Null when it cannot be told yet. */
+function rowHeightOf(list: HTMLElement): number | null {
+  const runs: Element[][] = [[]];
+  for (const child of Array.from(list.children)) {
+    if ((child as HTMLElement).dataset.spacer) runs.push([]);
+    else runs[runs.length - 1].push(child);
+  }
+  const rows = runs.reduce((longest, run) => (run.length > longest.length ? run : longest), [] as Element[]);
+  if (rows.length < 2) return null;
+  const span = rows[rows.length - 1].getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top;
+  return span > 0 ? span / rows.length : null;
+}
+
 export interface VisibleRows {
   /** Put on the element that holds the rows (a `tbody`, a `ul`). */
   ref: RefObject<HTMLElement | null>;
@@ -109,13 +124,10 @@ export function useVisibleRows(count: number, { rowHeight = 44, from = 120, over
   useLayoutEffect(() => {
     const list = ref.current;
     if (list === null || !windowed || measured.current) return;
-    // from the first row drawn to the last, so the gaps between rows are counted too
-    const rows = Array.from(list.children).filter((row) => !(row as HTMLElement).dataset.spacer);
-    if (rows.length < 2) return;
-    const span = rows[rows.length - 1].getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top;
-    if (span <= 0) return;
+    const measuredHeight = rowHeightOf(list);
+    if (measuredHeight === null) return;
     measured.current = true;
-    setHeight(span / rows.length);
+    setHeight(measuredHeight);
   }, [range, windowed]);
 
   useEffect(() => {

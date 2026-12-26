@@ -93,6 +93,20 @@ describe("useVisibleRows (H14-3b)", () => {
     expect(drawn().at(-1)).toBe(514);
   });
 
+  it("measures the rows' height from the window's rows, not from a kept row drawn away from them", () => {
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(400);
+    vi.spyOn(HTMLUListElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ top: 0 }) as DOMRect);
+    // each row is 40px, laid out where it would be: a kept row at 1500 sits 60,000px down
+    vi.spyOn(HTMLLIElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLLIElement) {
+      const at = Number(this.textContent?.slice(4) ?? 0) * 40;
+      return { top: at, bottom: at + 40, height: 40 } as DOMRect;
+    });
+    render(<List count={2000} keep={1500} />);
+    // measured over the window's rows: 40px, so the room before the kept row is 1500 rows of it
+    const spacers = Array.from(document.querySelectorAll<HTMLElement>("[data-spacer]"));
+    expect(spacers.map((s) => s.style.height)).toEqual([`${(1500 - 15) * 40}px`, `${(2000 - 1501) * 40}px`]);
+  });
+
   it("keeps the kept row drawn wherever the view is", () => {
     vi.spyOn(window, "innerHeight", "get").mockReturnValue(400);
     vi.spyOn(HTMLUListElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ top: 0 }) as DOMRect);

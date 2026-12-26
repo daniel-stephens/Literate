@@ -566,7 +566,8 @@ export function Queue<C extends string = Chip, R extends Row = Row>({
             if (!("row" in piece)) return <li key={piece.key} data-spacer="true" aria-hidden="true" style={{ height: piece.room, flex: "none" }} />;
             const r = shown[piece.row];
             return (
-              <li key={r.paper.id}>
+              // the papers not drawn still count, for a screen reader: paper N of the whole queue
+              <li key={r.paper.id} aria-setsize={shown.length} aria-posinset={piece.row + 1}>
                 <button
                   type="button"
                   className={`queue-row${r.paper.id === selected ? " chosen" : ""}`}

@@ -440,7 +440,7 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
         <p className="quiet">No title matches.</p>
       ) : (
         <div className="workspace-table">
-          <table className="data library-table">
+          <table className="data library-table" aria-rowcount={shown.length + 1}>
             <thead>
               <tr>
                 {header("title", "Title")}
@@ -460,7 +460,8 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
                 }
                 const paper = shown[piece.row];
                 return (
-                  <tr key={paper.id}>
+                  // the rows not drawn still count, for a screen reader: row N of the whole list
+                  <tr key={paper.id} aria-rowindex={piece.row + 2}>
                     <td>
                       <button
                         type="button"

@@ -97,7 +97,7 @@ async function open(person = "dana") {
 }
 
 describe("Filter page", () => {
-  it("draws only the queue rows near its view in a long queue, and keeps the open paper drawn (H14-3b)", async () => {
+  it("draws only the queue rows near its view in a long queue, with the open paper and the queue's size (H14-3b)", async () => {
     const library = Array.from({ length: 2000 }, (_, i) => ({ id: `p-${i}`, title: `Paper ${String(i).padStart(4, "0")}` }));
     const draft = {
       ...SCREENED,
@@ -107,13 +107,23 @@ describe("Filter page", () => {
       final: { include: 2000, exclude: 0, unsure: 0, by_people: 0 },
       checks_due: [],
     };
-    server("awaiting_review", draft, {}, library);
+    // the last paper waits for the person: "Needs you" shows it alone, open beside the queue
+    server("awaiting_review", { ...draft, checks_due: ["p-1999"] }, {}, library);
     await open();
     const queue = await screen.findByRole("region", { name: "Papers" });
     const rows = () => within(queue).queryAllByRole("button", { name: /^Paper \d{4}/ });
+    await waitFor(() => expect(rows().map((b) => b.textContent)).toEqual([expect.stringMatching(/^Paper 1999/)]));
+    // all 2,000: a few dozen drawn from the top, room for the rest, and the open paper still drawn
+    await userEvent.click(within(queue).getByRole("button", { name: /^All/ }));
     await waitFor(() => expect(rows().length).toBeGreaterThan(5));
     expect(rows().length).toBeLessThan(100);
+    // what needs the person comes first, so the open paper is drawn at the top; the rest follow
+    expect(rows()[0]).toHaveTextContent(/^Paper 1999/);
+    expect(rows()[1]).toHaveTextContent(/^Paper 0000/);
     expect(queue.querySelector("li[data-spacer]")).not.toBeNull();
+    // a screen reader hears the whole queue's size and each paper's place in it
+    expect(rows()[1].closest("li")).toHaveAttribute("aria-setsize", "2000");
+    expect(rows()[1].closest("li")).toHaveAttribute("aria-posinset", "2");
   });
 
   it("replaces the terminal commands with the queue, what needs you first", async () => {
