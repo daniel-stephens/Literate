@@ -1,4 +1,4 @@
-/* The agent panel (web/src/ChatPanel.tsx): on Scoping with a draft to check, as in the Ink mock-up. */
+/* The agent panel (ChatPanel.tsx): on Scoping with a draft to check, as in the Ink mock-up. */
 
 /* the head names the agent and says what it does in this state */
 .chat.checking .chat-head { align-items: center; gap: 0.7rem; }
