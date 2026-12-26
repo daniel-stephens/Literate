@@ -329,8 +329,10 @@ describe("ChatPanel", () => {
     });
     const tall = vi.spyOn(HTMLOListElement.prototype, "scrollHeight", "get").mockReturnValue(900);
     render(<ChatPanel slug="demo" viewing="gather" />);
+    // the history is read and in state before the stage's answer comes: the case the fix is for
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes("/chat"))).toBe(true));
     await act(async () => {});
+    expect(screen.queryByText("Latest.")).not.toBeInTheDocument(); // no list drawn yet
     release();
     const list = await screen.findByText("Latest.");
     expect(list.closest("ol")!.scrollTop).toBe(900);
