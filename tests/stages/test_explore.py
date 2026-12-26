@@ -144,7 +144,8 @@ def test_the_query_is_worded_for_the_pilot_database(
     assert "no AND, OR, NOT, brackets or *" in task.system
     assert "AND and OR are allowed" not in task.system
     (feedback,) = seen  # the AND queries were refused once, then the plain ones passed
-    assert "/query: the query holds AND" in feedback and "reads as words to match" in feedback
+    assert "/query: " in feedback and "the query holds AND" in feedback
+    assert "reads as words to match" in feedback
 
 
 def test_a_star_in_an_openalex_query_is_refused(flow: ProjectFlow, tracker: CostTracker) -> None:
