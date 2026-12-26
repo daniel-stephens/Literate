@@ -3,6 +3,33 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 14e (2026-12-25 evening, a new orchestrator)
+
+**The owner made this session the orchestrator.** It gives the lanes their work and reports to the owner. "Upcoming changes backlog" handed over.
+
+**The owner's decisions.**
+- Every backlog item is finished before the demo on 2026-12-27; nothing is added after it. The folder moves (H14-2) and H14-3b are in.
+- The chat panel starts hidden on Filter and Review.
+- One live run on `main` on 2026-12-26, after the freeze, to rehearse the demo (about $1 to $2).
+- AGENTS.md §5 says that the cost tracker enforces only a run's own budget (#805 R1-1).
+
+**Merged (16 PRs since #798).**
+- **The Ink mock-up:** Scoping with a draft to check (#835).
+- **Page code on demand:** each stage's code is fetched the first time the stage is opened (#808, H14-3a).
+- **#395 and #415 are done:** MMAT end to end (#806), the earlier judgement beside a new draft (#812, #821), a study with no page text named with what to do (#814), the full-text blind record (#810), and a verdict written after the blind decision logged as shown (#809).
+- **Tech debt:** #811, #820, #827, #831, #833, #837, #838.
+
+**Moved.** The pages lane is paused by the owner. Its #799, #800 and #802 went to the quality lane, and #772 and #796 follow once #799 lands.
+
+**Open.** UI: #839 (the mock-up's agent panel), #842, #843, #793, the chat panel default, H14-4, #807, H14-3b, the folder moves, H14-3c. Quality: #799, #800, #802, #840, #841, #844.
+
+**needs-human.**
+- #703: the screening rule's gain is within the run-to-run spread. Repeats cost about $15 to $20.
+- Two-person blind screening (#562).
+- The five gaps left out of the mock-up work.
+
+**Cost.** About **$21.50** of the $50 cap. No live call in this period.
+
 ## Run summary, session 14d (2026-12-25 afternoon, four lanes and an orchestrator)
 
 **Merged (25 PRs since the last table row, #748).**
@@ -612,21 +639,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-25 17:57Z | #791 fix | #792 | 1 | Pages session. Fix main: the registration form's on-record check reads the not-registered field. | 21.50 |
-| 2026-12-25 18:13Z | #781 H14-2 | #783 | 1 | UI session. The Full text page loads with useLoad. | 21.50 |
-| 2026-12-25 18:16Z | #787 H14-2 | #788 | 2 | UI session. The Review page loads with useLoad. | 21.50 |
-| 2026-12-25 18:17Z | #784 H14-2 | #786 | 1 | UI session. The Appraisal page loads with useLoad. | 21.50 |
-| 2026-12-25 18:21Z | #397 tech debt | #767 | 3 | Quality session. One index of the library per batch of uploads. | 21.50 |
-| 2026-12-25 18:26Z | #395 tech debt | #785 | 1 | Quality session. A missing criterion of the chosen categories gets a correction turn. | 21.50 |
-| 2026-12-25 18:40Z | #763 H14-1d | #777 | 2 | UI session. The Scoping page's parts as tabs: Protocol, Directions, Sources. H14-1 is done. | 21.50 |
-| 2026-12-25 18:41Z | #773 demo walk | #774 | 4 | Pages session. Approval readiness counts open blind-screening work; studies by title; the protocol page's back link. Approved in round 3; round 4 was a second review of the approved PR, before the merge. | 21.50 |
-| 2026-12-25 18:49Z | #197 tech debt | #789 | 1 | UI session. One request for the server's config per page. | 21.50 |
-| 2026-12-25 18:51Z | #546 log-in limits | #709 | 2 | Quality session. Log-in limits per username and address, with a bounded total per username. Merged on the owner's yes. | 21.50 |
-| 2026-12-25 18:54Z | #790 H14-2 | #794 | 1 | UI session. The Gather page loads with useLoad. | 21.50 |
-| 2026-12-25 18:55Z | #415 tech debt | #782 | 3 | Quality session. A two-reviewer review's agreement figures in methods.md are the Disagreements panel's. | 21.50 |
-| 2026-12-25 19:00Z | #804 chore | #805 | 1 | Lead. The run's live spending cap is $50, raised from $25 by the owner. | 21.50 |
-| 2026-12-25 19:07Z | #634 tech debt | #797 | 2 | UI session. One class for an attempt card's indent; no folder id on the stage page. | 21.50 |
-| 2026-12-25 19:32Z | #762 tech debt | #798 | 2 | UI session. The paper viewer keeps Tab inside and gives focus back; shared focus hooks. | 21.50 |
+| 2026-12-25 22:12Z | #572 tech debt | #811 | 3 | UI session. Read-only members are told their role, not to enter a name. Landed by the Lead. | 21.50 |
+| 2026-12-25 22:12Z | #191 tech debt | #820 | 2 | UI session. LLM connection nits. Landed by the Lead. | 21.50 |
+| 2026-12-25 22:29Z | #803 H14-3a | #808 | 2 | UI session. Each stage's page code is fetched the first time it is opened. Landed by the Lead. | 21.50 |
+| 2026-12-25 22:33Z | #819 tech debt | #810 | 2 | Quality session. The full-text phase's blind record in screening.csv (#415). | 21.50 |
+| 2026-12-25 22:35Z | #816 tech debt | #812 | 2 | Quality session. The appraisal view gives a person's earlier judgement beside a new draft (#395). | 21.50 |
+| 2026-12-25 22:35Z | progress | #825 | 1 | Lead. Progress for the afternoon of 2026-12-25; H14-1 done. | 21.50 |
+| 2026-12-25 22:42Z | #817 tech debt | #814 | 2 | Quality session. A study with no page text is named with what to do (#395). | 21.50 |
+| 2026-12-25 22:42Z | #832 tech debt | #833 | 1 | Lead. A direction cards test that timed out now and then waits 3 seconds. | 21.50 |
+| 2026-12-25 22:47Z | #826 tech debt | #827 | 1 | Quality session. The family route's local dict no longer hides parents(). | 21.50 |
+| 2026-12-25 23:14Z | #834 H14-1e | #835 | 1 | UI session. Scoping with a draft to check, as in the Ink mock-up (work area). | 21.50 |
+| 2026-12-26 00:19Z | #818 tech debt | #809 | 3 | Quality session. A verdict written after the blind decision is logged as shown (#415). | 21.50 |
+| 2026-12-26 00:19Z | #419 tech debt | #837 | 1 | Quality session. The scoping refusals say there is no synthesis plan. | 21.50 |
+| 2026-12-26 00:22Z | #830 tech debt | #831 | 1 | UI session. A failed log-out's message does not clip the app; the log-in page scrolls. Landed by the Lead. | 21.50 |
+| 2026-12-26 00:40Z | #824 tech debt | #821 | 3 | UI session. The earlier judgement beside the agent's new draft on the Appraisal page. Landed by the Lead. | 21.50 |
+| 2026-12-26 00:40Z | #740 tech debt | #838 | 1 | Quality session. Tests for two branches of the late job end. | 21.50 |
 
 ## Lead notes
 
