@@ -330,3 +330,39 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-25 19:07Z | #634 tech debt | #797 | 2 | UI session. One class for an attempt card's indent; no folder id on the stage page. | 21.50 |
 | 2026-12-25 19:32Z | #762 tech debt | #798 | 2 | UI session. The paper viewer keeps Tab inside and gives focus back; shared focus hooks. | 21.50 |
 | 2026-12-25 19:36Z | #815 tech debt | #806 | 1 | Quality session. MMAT end to end on the fake runtime (#395). | 21.50 |
+| 2026-12-25 22:12Z | #572 tech debt | #811 | 3 | UI session. Read-only members are told their role, not to enter a name. Landed by the Lead. | 21.50 |
+| 2026-12-25 22:12Z | #191 tech debt | #820 | 2 | UI session. LLM connection nits. Landed by the Lead. | 21.50 |
+| 2026-12-25 22:29Z | #803 H14-3a | #808 | 2 | UI session. Each stage's page code is fetched the first time it is opened. Landed by the Lead. | 21.50 |
+| 2026-12-25 22:33Z | #819 tech debt | #810 | 2 | Quality session. The full-text phase's blind record in screening.csv (#415). | 21.50 |
+| 2026-12-25 22:35Z | #816 tech debt | #812 | 2 | Quality session. The appraisal view gives a person's earlier judgement beside a new draft (#395). | 21.50 |
+| 2026-12-25 22:35Z | progress | #825 | 1 | Lead. Progress for the afternoon of 2026-12-25; H14-1 done. | 21.50 |
+| 2026-12-25 22:42Z | #817 tech debt | #814 | 2 | Quality session. A study with no page text is named with what to do (#395). | 21.50 |
+| 2026-12-25 22:42Z | #832 tech debt | #833 | 1 | Lead. A direction cards test that timed out now and then waits 3 seconds. | 21.50 |
+| 2026-12-25 22:47Z | #826 tech debt | #827 | 1 | Quality session. The family route's local dict no longer hides parents(). | 21.50 |
+| 2026-12-25 23:14Z | #834 H14-1e | #835 | 1 | UI session. Scoping with a draft to check, as in the Ink mock-up (work area). | 21.50 |
+| 2026-12-26 00:19Z | #818 tech debt | #809 | 3 | Quality session. A verdict written after the blind decision is logged as shown (#415). | 21.50 |
+| 2026-12-26 00:19Z | #419 tech debt | #837 | 1 | Quality session. The scoping refusals say there is no synthesis plan. | 21.50 |
+| 2026-12-26 00:22Z | #830 tech debt | #831 | 1 | UI session. A failed log-out's message does not clip the app; the log-in page scrolls. Landed by the Lead. | 21.50 |
+| 2026-12-26 00:40Z | #824 tech debt | #821 | 3 | UI session. The earlier judgement beside the agent's new draft on the Appraisal page. Landed by the Lead. | 21.50 |
+| 2026-12-26 00:40Z | #740 tech debt | #838 | 1 | Quality session. Tests for two branches of the late job end. | 21.50 |
+| 2026-12-26 01:21Z | #836 H14-1f | #839 | 2 | UI session. The Scoping agent panel as in the Ink mock-up: a heading with a status line, a green "draft is ready" strip, the person's messages in soft teal. | 21.50 |
+| 2026-12-26 01:29Z | #795 bug | #799 | 2 | Quality session. A relink never separates linked reports unless asked; reports can be taken out of a study. Taken over from the pages lane. | 21.50 |
+| 2026-12-26 01:37Z | #813 tech debt | #843 | 2 | UI session. Tab after typing a page number takes focus into the PDF at that page. | 21.50 |
+| 2026-12-26 01:37Z | #845 H14-1g | #849 | 1 | UI session. The chat panel starts hidden on Filter and Review (the owner's choice). | 21.50 |
+| 2026-12-26 01:45Z | #644 tech debt | #841 | 2 | Quality session. The model check scores a custom model on the original labelled papers alone once ten are labelled. | 21.50 |
+| 2026-12-26 01:48Z | #823 tech debt | #842 | 2 | UI session. Chat messages that could never show are removed; read-only tests use a read-only member. | 21.50 |
+| 2026-12-26 01:49Z | #793 tech debt | #850 | 1 | UI session. A notice goes as soon as the review has moved on. | 21.50 |
+| 2026-12-26 02:12Z | #615 tech debt | #844 | 1 | Quality session. The LLM pill says a named model connection runs. | 21.50 |
+| 2026-12-26 02:14Z | #848 H14-4a | #851 | 1 | UI session. Wording over the demo's pages: one decision on Gather, the cost in cents, the chat's hint, log in first. | 21.50 |
+| 2026-12-26 02:16Z | #855 H14-4b | #856 | 1 | UI session. The decision bar is drawn over the answer grids' sticky cells. | 21.50 |
+| 2026-12-26 02:24Z | #639 tech debt | #863 | 1 | Quality session. mypy 2.5.0; the rpds-py pin lifted. | 21.50 |
+| 2026-12-26 02:26Z | #807 tech debt | #854 | 2 | UI session. Try again fetches a page's code again; focus stays in the page. | 21.50 |
+| 2026-12-26 02:32Z | #853 tech debt | #860 | 1 | Quality session. The Full text link form offers a linked report not at full text. | 21.50 |
+| 2026-12-26 02:45Z | #847 tech debt | #862 | 1 | Quality session. A verdict reads only the decisions appended since the last one: 2,000 verdicts take 0.2 s. | 21.50 |
+| 2026-12-26 02:47Z | #864 tech debt | #865 | 1 | Quality session. The backlog test follows dependencies transitively. | 21.50 |
+| 2026-12-26 02:52Z | #866 tech debt | #867 | 1 | Quality session. An amendment of a replaced protocol version is refused. | 21.50 |
+| 2026-12-26 02:57Z | #761 tech debt | #802 | 3 | Quality session. methods.md tells a guide adopted under earlier criteria from none ever adopted. Taken over from the pages lane. | 21.50 |
+| 2026-12-26 03:12Z | #858 H14-4c | #859 | 1 | UI session. A reloaded page opens the chat at its latest message. | 21.50 |
+| 2026-12-26 01:06Z | #822 tech debt | #840 | 1 | Quality session. A verdict on an undecided paper reads only the decisions log: 2,000 verdicts 55 s to 11 s. Recorded late. | 21.50 |
+| 2026-12-26 01:09Z | #770 tech debt | #800 | 2 | Quality session. A test that a late check leaves another answer's panel alone. Taken over from the pages lane. Recorded late. | 21.50 |
+| 2026-12-26 01:17Z | progress | #846 | 1 | Lead. Progress for the evening of 2026-12-25; the owner's decisions; the $100 cap. Recorded late. | 21.50 |

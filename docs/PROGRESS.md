@@ -3,6 +3,25 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, session 14f (2026-12-26, night, four lanes and an orchestrator)
+
+**Merged (36 PRs since #838; #840, #800 and #846 merged just before the last summary was written and are recorded here).**
+- **H14-3b is done:** long lists draw only the rows near the view (#857, #884). H14-3a was #808.
+- **H14-2, the folder moves:** synthesis, project, filter and chat are in (#868, #871, #880, #874); gather and review with appraisal are approved; scoping is last.
+- **H14-4, wording and keyboard:** #851, #856, #859, #849 (the chat panel starts hidden on Filter and Review), #843, #854, #872.
+- **The mock-up's agent panel** (#839).
+- **A bug the demo's journey found:** the Filter header stayed "not started" after the agent screened, when events arrived faster than a status load took (#887, #889). The test was flaky, the bug was real.
+- **The pages lane's open PRs and items went to the quality lane** while it waited for approval: #799, #800 (merged), #802, #796 (#886), and #772 with #801 (one PR, #888).
+- **Tech debt:** #840, #841, #842, #844, #850, #860, #862 (2,000 verdicts in 0.2 s), #863, #865, #867, #876, #877, #881, #882, #885.
+
+**Learned.** A flaky browser test can be a real bug under load: the trace showed the server was right and the page threw its answers away. Folder moves go one feature at a time, each once no open PR touches its files.
+
+**Open.** UI: #892 and #894 (moves, approved), the status pill in words, then the scoping move. Quality: H14-3c (bursts of events coalesced into one reload) and #890. Pages and eval lanes: waiting for the owner's approval in their windows; the eval lane has #703's repeat runs, #716 and #559.
+
+**needs-human.** Approve what the pages and eval lanes are waiting on. Two-person blind screening (#562). The five gaps left out of the mock-up work.
+
+**Cost.** About **$21.50** of the $100 cap. No live call in this period. The rehearsal run on `main` (about $1 to $2) comes after the last merge.
+
 ## Run summary, session 14e (2026-12-25 evening, a new orchestrator)
 
 **The owner made this session the orchestrator.** It gives the lanes their work and reports to the owner. "Upcoming changes backlog" handed over.
@@ -640,21 +659,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-25 22:12Z | #572 tech debt | #811 | 3 | UI session. Read-only members are told their role, not to enter a name. Landed by the Lead. | 21.50 |
-| 2026-12-25 22:12Z | #191 tech debt | #820 | 2 | UI session. LLM connection nits. Landed by the Lead. | 21.50 |
-| 2026-12-25 22:29Z | #803 H14-3a | #808 | 2 | UI session. Each stage's page code is fetched the first time it is opened. Landed by the Lead. | 21.50 |
-| 2026-12-25 22:33Z | #819 tech debt | #810 | 2 | Quality session. The full-text phase's blind record in screening.csv (#415). | 21.50 |
-| 2026-12-25 22:35Z | #816 tech debt | #812 | 2 | Quality session. The appraisal view gives a person's earlier judgement beside a new draft (#395). | 21.50 |
-| 2026-12-25 22:35Z | progress | #825 | 1 | Lead. Progress for the afternoon of 2026-12-25; H14-1 done. | 21.50 |
-| 2026-12-25 22:42Z | #817 tech debt | #814 | 2 | Quality session. A study with no page text is named with what to do (#395). | 21.50 |
-| 2026-12-25 22:42Z | #832 tech debt | #833 | 1 | Lead. A direction cards test that timed out now and then waits 3 seconds. | 21.50 |
-| 2026-12-25 22:47Z | #826 tech debt | #827 | 1 | Quality session. The family route's local dict no longer hides parents(). | 21.50 |
-| 2026-12-25 23:14Z | #834 H14-1e | #835 | 1 | UI session. Scoping with a draft to check, as in the Ink mock-up (work area). | 21.50 |
-| 2026-12-26 00:19Z | #818 tech debt | #809 | 3 | Quality session. A verdict written after the blind decision is logged as shown (#415). | 21.50 |
-| 2026-12-26 00:19Z | #419 tech debt | #837 | 1 | Quality session. The scoping refusals say there is no synthesis plan. | 21.50 |
-| 2026-12-26 00:22Z | #830 tech debt | #831 | 1 | UI session. A failed log-out's message does not clip the app; the log-in page scrolls. Landed by the Lead. | 21.50 |
-| 2026-12-26 00:40Z | #824 tech debt | #821 | 3 | UI session. The earlier judgement beside the agent's new draft on the Appraisal page. Landed by the Lead. | 21.50 |
-| 2026-12-26 00:40Z | #740 tech debt | #838 | 1 | Quality session. Tests for two branches of the late job end. | 21.50 |
+| 2026-12-26 03:16Z | #861 H14-2e | #868 | 1 | UI session. A folder per feature: synthesis. | 21.50 |
+| 2026-12-26 03:20Z | #869 H14-2e | #871 | 1 | UI session. A folder per feature: project. | 21.50 |
+| 2026-12-26 03:39Z | #852 H14-3b | #857 | 2 | UI session. Only the rows near the view drawn in the library table and the screening queue. | 21.50 |
+| 2026-12-26 03:55Z | #762 tech debt | #872 | 2 | Quality session. The evidence and appraisal panels keep Tab inside and give focus back. | 21.50 |
+| 2026-12-26 03:56Z | #875 tech debt | #876 | 1 | Quality session. The Gather page uses the shared server-config request. | 21.50 |
+| 2026-12-26 04:01Z | #879 H14-2e | #880 | 1 | UI session. A folder per feature: filter, with full text. | 21.50 |
+| 2026-12-26 04:25Z | #873 H14-2e | #874 | 2 | UI session. A folder per feature: chat. | 21.50 |
+| 2026-12-26 04:27Z | #324 tech debt | #877 | 2 | Quality session. The Amend form sends its base version and offers Start again after a refusal. | 21.50 |
+| 2026-12-26 04:38Z | #418 tech debt | #885 | 1 | Quality session. The page's report headings are the report writer's. | 21.50 |
+| 2026-12-26 04:44Z | #232 tech debt | #881 | 2 | Quality session. A batch of PDFs reopens and submits the upload step once. | 21.50 |
+| 2026-12-26 04:47Z | #796 tech debt | #886 | 1 | Quality session. The Disagreements panel leaves out a report settled by its study's link. | 21.50 |
+| 2026-12-26 04:55Z | #883 H14-3b | #884 | 2 | UI session. Only the rows near the view drawn in the Review and Appraisal grids. H14-3b is done. | 21.50 |
+| 2026-12-26 05:13Z | #780 tech debt | #882 | 3 | Quality session. Synthesis tests; the reporting form keeps focus after a save. | 21.50 |
+| 2026-12-26 05:17Z | #772 #801 tech debt | #888 | 2 | Quality session. A relinked study's appraisals are left behind and it is appraised again; a person's judgement comes back as earlier. | 21.50 |
+| 2026-12-26 05:23Z | #887 bug | #889 | 2 | Lead. Filter no longer stays "not started" after the agent screened: a status load is kept unless a newer one was shown. Built by a helper agent. | 21.50 |
 
 ## Lead notes
 
