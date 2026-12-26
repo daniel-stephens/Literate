@@ -31,7 +31,9 @@ export function tabStops(box: HTMLElement): HTMLElement[] {
  * from the first to the last, from something inside that is not a stop to the stop beside it, and
  * from outside back in. With no stops, focus goes to `fallback` (the heading). Other keys are left. */
 export function keepTabInside(event: KeyboardEvent, box: HTMLElement, fallback?: HTMLElement | null): void {
-  if (event.key !== "Tab") return;
+  // a control inside that already moved focus itself (the paper viewer's Page field, #813) has
+  // the last word: this listener runs after it, when focus may already be on its new place
+  if (event.key !== "Tab" || event.defaultPrevented) return;
   const stops = tabStops(box);
   const at = document.activeElement;
   const inside = at instanceof HTMLElement && box.contains(at);

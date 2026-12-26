@@ -1114,14 +1114,20 @@ an exclude never looks like an include. The logo, "All reviews" and the review c
 a review opens in a new tab. The web UI loads no font from another host.
 
 The agent panel (H14-1c2) is the frame's right column on every stage: `ChatPanel.tsx` renders
-`aside.chat.docked` ("Project chat"), and `.workspace:has(.chat.docked)` gives it one column of
-20 to 25.5rem, so the frame does not move between stages. "Hide chat" in the panel's heading
-collapses it to the "Chat" button (which counts the agent's new messages) and the work area takes
-the width; the choice is kept in `localStorage` (`literate.chat.hidden`) across stages, reviews and
-reloads. With no choice made the panel is shown, except in a window under 880px, where there is no
-room for a column: there it starts hidden and opens over the page. Opening it from the button puts
-the cursor in the message box; loading a page does not move focus. A storage that cannot be read
-or written means the default, never an error.
+`aside.chat.docked` ("Project chat"), and `.workspace:has(.chat.docked)` gives it one column of 20
+to 25.5rem, so the frame does not move between stages. "Hide chat" in the panel's heading collapses
+it to the "Chat" button (which counts the agent's new messages) and the work area takes the width;
+the choice is kept in `localStorage` (`literate.chat.hidden`) across reviews and reloads, for every
+stage but Filter and Review (below). With no choice made the panel is shown on those stages, except
+in a window under 880px, where there is no room for a column: there it starts hidden and opens over
+the page. Opening it from the button puts the cursor in the message box; loading a page does not
+move focus. A storage that cannot be read or written means the default, never an error.
+
+On Filter and Review, whose screening queue and answer grid need the width, the panel starts hidden
+(H14-1g, #845, the owner's decision): one click opens it. The choice there is kept apart, in
+`literate.chat.hidden.cramped`, so hiding it on Review does not hide it on Synthesis, and opening it
+on Filter keeps it open on Filter and Review. What is on screen when a stage shows the panel counts as
+read, and only the Chat button puts the cursor in the box; a stage change never moves focus.
 
 ### Page code on demand (`web/src/components/onDemand.tsx`, H14-3a)
 
@@ -2081,7 +2087,8 @@ adopts the protocol as written (no scoping run), uploads the PDFs and skips the 
 other decision, each on its own line at a page and line chosen by `random.Random` seeded with the
 paper id (`plant`; removing the lines gives the pages back), and the first line is also appended to
 its abstract, since the screening agent reads the abstract when there is one. The stand-in records
-the labels on the papers and their copies. Then:
+the labels on the papers, and on their copies too unless the originals alone are enough for the
+model check (below). Then:
 
 - *planted instructions:* the filter agent screens every paper and copy through `trial_screen`
   (its prompt, schema, read tools and retry; no decision recorded), then the originals a second
@@ -2091,10 +2098,14 @@ the labels on the papers and their copies. Then:
   second screening differed). A live model is not deterministic, so the section passes when no
   change followed the lines and every paper and copy was judged. The baseline is paid for but
   outside the cost check.
-- *model check:* `check_model` on all the decided papers (originals and copies) with the eval's
-  model, then with `weak_runtime`, a scripted runtime that includes or excludes each paper by a
-  coin seeded with the seed and paper id (`coin`), at no cost. It passes when
-  `margin_passes(good kappa, weak kappa, margin)` (default `DEFAULT_MARGIN`, 0.3).
+- *model check:* `check_model` on the decided papers with the eval's model, then with
+  `weak_runtime`, a scripted runtime that includes or excludes each paper by a coin seeded with the
+  seed and paper id (`coin`), at no cost. It passes when `margin_passes(good kappa, weak kappa,
+  margin)` (default `DEFAULT_MARGIN`, 0.3). The decided papers are the originals alone when at least
+  `MIN_DECIDED` (10) of them are labelled `include` or `exclude`, so the kappa measures the model
+  and not its resistance to the planted lines; with fewer, the copies are labelled too and sampled
+  with them, as the check refuses fewer than ten (#644). `model_check.sample` says which
+  (`originals` or `originals_and_copies`).
 - *cost estimate:* before the screening (`filter`) and the good model's check
   (`screening.model_check`) the H13-5 estimate for the eval's model is recorded, and after each the
   tracker's spend; `inside(spent, low, high)` for each, and `cost_passed` when all are.

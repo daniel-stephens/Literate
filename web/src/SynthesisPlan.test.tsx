@@ -1,4 +1,5 @@
 // The synthesis plan and certainty panels of a systematic review's Synthesis page (H8-6b, #386).
+import { CanWrite } from "./access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -176,9 +177,13 @@ describe("Synthesis plan (systematic)", () => {
     expect(screen.getByRole("form", { name: "Edit the plan" })).toBeInTheDocument();
   });
 
-  it("approval needs a person's name", async () => {
+  it("offers a read-only member no approval", async () => {
     const calls = server({ view: view({ latest: { version: 1, plan: PLAN } }) });
-    render(<Page person="" />);
+    render(
+      <CanWrite.Provider value={false}>
+        <Page />
+      </CanWrite.Provider>,
+    );
     expect(await screen.findByRole("button", { name: "Approve plan v1" })).toBeDisabled();
     expect(screen.getByText(/read-only\. Approving a plan records who/)).toBeInTheDocument();
     expect(sent(calls, "POST", "/projects/demo/synthesis-plan/approve")).toHaveLength(0);
@@ -319,12 +324,18 @@ describe("Certainty (adapted from GRADE)", () => {
     expect(sent(calls, "POST", "/projects/demo/certainty/override")[0].body).toMatchObject({ outcome: "O1", level: null });
   });
 
-  it("an override with no name is not sent", async () => {
+  it("a read-only member cannot override a rating, and is told it is their role (#823)", async () => {
     const calls = server({ view: rated([row("O1")]) });
-    render(<Page person="" />);
+    render(
+      <CanWrite.Provider value={false}>
+        <Page />
+      </CanWrite.Provider>,
+    );
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     await userEvent.type(within(defects).getByLabelText("Reason for Defects"), "why");
     expect(within(defects).getByRole("button", { name: "Override" })).toBeDisabled();
+    // a reason is typed, so it is not the reason that is missing
+    expect(within(defects).getByText("Your role in this review is read-only, so you cannot override a rating.")).toBeInTheDocument();
     expect(sent(calls, "POST", "/projects/demo/certainty/override")).toHaveLength(0);
   });
 

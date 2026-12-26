@@ -31,6 +31,8 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   const panel = useRef<HTMLElement>(null);
   // an abstract being typed: Escape and a click outside do not close the viewer and lose it
   const typing = useRef(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const toFrame = useRef(false); // Tab was pressed on a new page number: focus the frame once it is drawn
   // the abstract being typed lives here, so it survives a look at the PDF or Text tab
   const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => {
@@ -89,12 +91,23 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
 
   /** Show page ``text`` (kept within the paper's pages); the field shows where the viewer is. */
   function goTo(text: string) {
-    const wanted = Math.round(Number(text));
-    const last = paper.pages ?? Number.POSITIVE_INFINITY;
-    const next = Number.isFinite(wanted) && wanted >= 1 ? Math.min(wanted, last) : page;
+    const next = pageOf(text);
     setPage(next);
     setPageText(String(next));
   }
+
+  /** The page ``text`` asks for, kept within the paper's pages; the page shown when it names none. */
+  function pageOf(text: string): number {
+    const wanted = Math.round(Number(text));
+    const last = paper.pages ?? Number.POSITIVE_INFINITY;
+    return Number.isFinite(wanted) && wanted >= 1 ? Math.min(wanted, last) : page;
+  }
+
+  useEffect(() => {
+    if (!toFrame.current) return;
+    toFrame.current = false;
+    frame.current?.focus();
+  }, [page]);
 
   const tabs: { id: Tab; label: string }[] = [
     ...(paper.has_pdf ? [{ id: "pdf" as const, label: "PDF" }] : []),
@@ -188,6 +201,14 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
                 onBlur={() => goTo(pageText)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") goTo(pageText);
+                  // Tab goes into the PDF. A new page replaces the frame, so the browser's own move
+                  // would land on a frame that is gone: change the page first, then give the new
+                  // frame focus (#813).
+                  if (e.key === "Tab" && !e.shiftKey && tab === "pdf" && pageOf(pageText) !== page) {
+                    e.preventDefault();
+                    toFrame.current = true;
+                    goTo(pageText);
+                  }
                 }}
               />
               {paper.pages ? <span className="hint">of {paper.pages}</span> : null}
@@ -207,6 +228,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
         >
           {tab === "pdf" && (
             <iframe
+              ref={frame}
               key={page}
               title={`PDF of ${paper.title}`}
               className="viewer-pdf"

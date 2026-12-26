@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -154,9 +155,13 @@ describe("ProjectConfig", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("refuses an amount above the ceiling or below what was spent, and needs a name", async () => {
+  it("refuses an amount above the ceiling or below what was spent, and a read-only member's save", async () => {
     stub(CONFIG);
-    const { rerender } = render(<ProjectConfig slug="demo" person="dana" spent={3} />);
+    const { rerender } = render(
+      <CanWrite.Provider value={true}>
+        <ProjectConfig slug="demo" person="dana" spent={3} />
+      </CanWrite.Provider>,
+    );
     await userEvent.click(await screen.findByRole("button", { name: "Change budget…" }));
     const dialog = screen.getByRole("dialog");
     const amount = within(dialog).getByLabelText("Budget (USD)");
@@ -172,7 +177,11 @@ describe("ProjectConfig", () => {
     await userEvent.clear(amount);
     await userEvent.type(amount, "5");
     expect(save).toBeEnabled();
-    rerender(<ProjectConfig slug="demo" person="" spent={3} />);
+    rerender(
+      <CanWrite.Provider value={false}>
+        <ProjectConfig slug="demo" person="dana" spent={3} />
+      </CanWrite.Provider>,
+    );
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByText("Your role in this review is read-only, so you cannot change the budget.")).toBeInTheDocument();
   });

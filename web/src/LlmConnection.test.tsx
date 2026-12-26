@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -349,9 +350,9 @@ describe("LlmConnection", () => {
     expect(within(dialog).getByRole("option", { name: /Anthropic API \(not available here\)/ })).toBeInTheDocument();
   });
 
-  it("closes the modal on Escape and needs a name to save", async () => {
+  it("closes the modal on Escape, and offers a read-only member no save", async () => {
     stub(DEFAULT_CONFIG, () => answer());
-    render(<LlmConnection slug="demo" person="" />);
+    render(<CanWrite.Provider value={false}><LlmConnection slug="demo" person="dana" /></CanWrite.Provider>);
     await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
@@ -431,6 +432,20 @@ describe("LlmPill", () => {
     const onOpen = vi.fn();
     render(<LlmPill slug="demo" onOpen={onOpen} />);
     const pill = await screen.findByRole("button", { name: "LLM connection: Active, llama3.1" });
+    await userEvent.click(pill);
+    expect(onOpen).toHaveBeenCalled();
+  });
+
+  it("says a named model connection runs, and tests no provider and model (#615)", async () => {
+    const checks = vi.fn(() => answer({ runtime: "local", model: "llama3.1", model_listed: true }));
+    stub({ ...DEFAULT_CONFIG, runtime: "local", model: "llama3.1", connection: 7 }, checks);
+    const onOpen = vi.fn();
+    render(<LlmPill slug="demo" onOpen={onOpen} />);
+    const pill = await screen.findByRole("button", { name: "LLM connection: runs on a model connection" });
+    expect(pill).toHaveTextContent("LLM · model connection");
+    expect(pill).not.toHaveTextContent("llama3.1");
+    expect(pill.className).toBe("llm-pill");  // no verdict colour
+    expect(checks).not.toHaveBeenCalled();
     await userEvent.click(pill);
     expect(onOpen).toHaveBeenCalled();
   });
