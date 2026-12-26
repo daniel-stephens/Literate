@@ -1019,4 +1019,17 @@ describe("Review page, paper by paper", () => {
       expect(panel).toContainElement(document.activeElement as HTMLElement);
     }
   });
+
+  it("gives focus back to the first opener after Verify moved on to the next answer (#762)", async () => {
+    showTable();
+    server("awaiting_review", ANSWERED, { "POST /projects/demo/answers/verify": { recorded: {} } });
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: /^Q2 for LongBench paper/ }));
+    const first = await screen.findByRole("dialog");
+    await userEvent.click(within(first).getByRole("button", { name: /^Verify/ })); // records, then moves on
+    await waitFor(() => expect(screen.getByRole("dialog")).not.toBe(first));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /^Q2 for LongBench paper/ })).toHaveFocus();
+  });
 });
