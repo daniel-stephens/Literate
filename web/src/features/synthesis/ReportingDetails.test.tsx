@@ -49,12 +49,15 @@ describe("ReportingDetails", () => {
     await userEvent.click(line);
     expect(screen.getByLabelText("Funding")).toBeVisible();
     await userEvent.type(screen.getByLabelText("Funding"), "NIST internal");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const save = screen.getByRole("button", { name: "Save" });
+    await userEvent.click(save);
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
-    // on record now: the form stands open, with no line to fold it behind
-    await waitFor(() => expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument());
+    // saved: the form stays as it was drawn, open behind its line, so keyboard focus is not lost
+    // by a remount (#780); on the next load it shows open, with no line
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBe(save));
     expect(screen.getByLabelText("Funding")).toHaveValue("NIST internal");
     expect(screen.getByLabelText("Funding")).toBeVisible();
+    expect(save).toHaveFocus();
   });
 
   it("does not fold a recorded statement that the review is not registered", async () => {

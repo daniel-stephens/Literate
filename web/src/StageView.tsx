@@ -499,10 +499,10 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             />
           )}
 
-          {/* after sign-off the done view keeps the signed-off report and its downloads */}
           {/* once the review is complete the downloads are what the person came for: they go first */}
           {viewing === "done" && <ReportsPanel slug={slug} revision={revision} />}
 
+          {/* after sign-off the done view keeps the signed-off report (and its downloads, above) */}
           {(viewing === "synthesis" || viewing === "done") && stageIndex(checkpoint) >= stageIndex("synthesis") && (
             <SynthesisPage
               slug={slug}

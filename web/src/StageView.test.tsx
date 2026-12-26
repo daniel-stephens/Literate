@@ -190,7 +190,8 @@ describe("StageView", () => {
     await screen.findByRole("article", { name: "Report v1" });
     await screen.findByRole("link", { name: "report.md" }); // only there once the reports load has landed
     expect(calls.some((c) => c.path.endsWith("/checkpoints/done"))).toBe(false);
-    // once the review is complete the downloads come before the report and the synthesis plan
+    // once the review is complete the downloads come before the report (this fixture is a scoping
+    // review, which has no synthesis plan)
     const downloads = screen.getByRole("region", { name: "Downloads" });
     const report = screen.getByRole("article", { name: "Report v1" });
     expect(downloads.compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
