@@ -1,5 +1,5 @@
 import { CanWrite } from "../../access";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AmendProtocol, { amendedMessage } from "./AmendProtocol";
@@ -168,5 +168,61 @@ describe("AmendProtocol", () => {
     await userEvent.click(screen.getByRole("button", { name: "Amend the protocol" }));
     view.rerender(<AmendProtocol slug="demo" person="dana" text={TEXT} version={4} revision={0} onDone={() => {}} />);
     expect(screen.getByText(/The protocol was amended while you were editing/)).toBeInTheDocument();
+  });
+});
+
+describe("overlapping reads of the amendments (#903)", () => {
+  /** Hold the history reads; the n-th answers with the n-th of `answers` (reasons, or a status code). */
+  function hold(answers: (string[] | number)[]) {
+    const held: (() => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            const given = answers[held.length];
+            held.push(() =>
+              resolve(
+                typeof given === "number"
+                  ? new Response(JSON.stringify({ detail: "the server is busy" }), { status: given })
+                  : new Response(JSON.stringify({ amendments: given.map((reason, i) => ({ ...AMENDMENT, version: i + 1, reason })) })),
+              ),
+            );
+          }),
+      ),
+    );
+    return held;
+  }
+  const props = { slug: "demo", person: "dana", text: TEXT, onDone: () => {} };
+
+  it("shows a history that comes while a later read runs, and not one that comes after a later answer", async () => {
+    const held = hold([["first"], ["first", "second"], ["first", "second", "fourth"], ["first", "second", "third"]]);
+    const { rerender } = render(<AmendProtocol {...props} revision={0} />);
+    rerender(<AmendProtocol {...props} revision={1} />); // a run's event: a second read starts
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => held[0]()); // the first answers while the second still runs
+    expect(await screen.findByText(/: first/)).toBeInTheDocument();
+    await act(async () => held[1]());
+    expect(await screen.findByText(/: second/)).toBeInTheDocument();
+    rerender(<AmendProtocol {...props} revision={2} />);
+    rerender(<AmendProtocol {...props} revision={3} />);
+    await waitFor(() => expect(held).toHaveLength(4));
+    await act(async () => held[3]()); // the later read answers first
+    expect(await screen.findByText(/: third/)).toBeInTheDocument();
+    await act(async () => held[2]()); // the earlier one comes after it: not shown
+    expect(screen.queryByText(/: fourth/)).not.toBeInTheDocument();
+  });
+
+  it("says nothing of a read that failed while a later one still runs", async () => {
+    const held = hold([503, ["first"]]);
+    const { rerender } = render(<AmendProtocol {...props} revision={0} />);
+    rerender(<AmendProtocol {...props} revision={1} />);
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => held[0]()); // fails while the second still runs
+    await act(async () => {});
+    expect(screen.queryByText(/Could not load the amendments/)).not.toBeInTheDocument();
+    await act(async () => held[1]());
+    expect(await screen.findByText(/: first/)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the amendments/)).not.toBeInTheDocument();
   });
 });
