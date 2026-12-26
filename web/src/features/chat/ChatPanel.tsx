@@ -6,11 +6,11 @@
 import "./ChatPanel.css";
 import { useContext, useEffect, useRef, useState } from "react";
 import "./ChatInterview.css";
-import { CanWrite, READ_ONLY } from "./access";
-import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
-import { stageOf } from "./stages";
-import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "./api";
-import { useProjectEvents } from "./events";
+import { CanWrite, READ_ONLY } from "../../access";
+import { RUNTIME_LABEL, useReviewConfig } from "../../reviewConfig";
+import { stageOf } from "../../stages";
+import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "../../api";
+import { useProjectEvents } from "../../events";
 
 const POLL_MS = 1000;
 /** The person's yes to a restatement, and how a note about an edited answer begins: neither is an

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CanWrite, type Role } from "./access";
 import { api, type ProjectStatus } from "./api";
 import Attempts, { AttemptOf, familyOrder } from "./features/project/Attempts";
-import ChatPanel from "./ChatPanel";
+import ChatPanel from "./features/chat/ChatPanel";
 import { DataUseLink } from "./DataUse";
 import FeedbackButton from "./Feedback";
 import ModelConnectionsButton from "./features/project/ModelConnections";
