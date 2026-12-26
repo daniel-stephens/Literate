@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageProgress, { progressCheckpoint, progressLine } from "./StageProgress";
 import type { StageProgressFact } from "./api";
@@ -131,5 +131,36 @@ describe("the progress bar of a stage page (H13-3b)", () => {
     await Promise.resolve();
     expect(asked).toEqual([]);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("overlapping reads of the bar (#890)", () => {
+  it("shows an answer that comes while a later read runs, and not one that comes after a later answer", async () => {
+    const held: { done: number; answer: () => void }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            const done = [5, 9, 20, 15][held.length];
+            held.push({ done, answer: () => resolve(new Response(JSON.stringify({ progress: fact({ done }) }))) });
+          }),
+      ),
+    );
+    const props = { slug: "demo", stage: "filter", checkpoint: "filter", checkpoints: SCOPING };
+    const { rerender } = render(<StageProgress {...props} revision={0} />);
+    rerender(<StageProgress {...props} revision={1} />); // a run's event: a second read starts
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => held[0].answer()); // the first answers while the second still runs
+    expect(await screen.findByText("5 of 40 papers screened · 35 left")).toBeInTheDocument();
+    await act(async () => held[1].answer());
+    expect(await screen.findByText("9 of 40 papers screened · 31 left")).toBeInTheDocument();
+    rerender(<StageProgress {...props} revision={2} />);
+    rerender(<StageProgress {...props} revision={3} />);
+    await waitFor(() => expect(held).toHaveLength(4));
+    await act(async () => held[3].answer()); // the later read answers first: 15 done
+    expect(await screen.findByText("15 of 40 papers screened · 25 left")).toBeInTheDocument();
+    await act(async () => held[2].answer()); // the earlier one, with 20, comes after it: not shown
+    expect(screen.getByText("15 of 40 papers screened · 25 left")).toBeInTheDocument();
   });
 });

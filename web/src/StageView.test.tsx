@@ -1243,4 +1243,46 @@ describe("StageView", () => {
       await waitFor(() => expect(screen.queryByText(said)).not.toBeInTheDocument());
     });
   });
+
+describe("overlapping reads of a past stage (#890)", () => {
+  it("shows an answer that comes while a later read runs, and not one that comes after a later answer", async () => {
+    const two = "You, blind to the agent; disagreements adjudicated";
+    const held: (() => void)[] = [];
+    const reviewers = [1, 2, 2, 1];
+    mockApi((_method, path) => {
+      if (path === "/projects/demo") return [200, status({ status: "not_started" })];
+      return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: null }];
+    });
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (url !== "/api/projects/demo/checkpoints/project") return answer(url, init);
+      const value = reviewers[held.length];
+      return new Promise<Response>((resolve) =>
+        held.push(() =>
+          resolve(
+            new Response(JSON.stringify({ slug: "demo", checkpoint: "project", review_type: "scoping", settings: { reviewers: value } })),
+          ),
+        ),
+      );
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Project" }));
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => FakeEventSource.emit("stage.approve")); // a second read starts while the first runs
+    await waitFor(() => expect(held).toHaveLength(2), { timeout: 3000 });
+    await act(async () => held[0]()); // the first answers while the second still runs
+    expect(await screen.findByText("One person")).toBeInTheDocument();
+    await act(async () => held[1]());
+    expect(await screen.findByText(two)).toBeInTheDocument();
+    act(() => FakeEventSource.emit("stage.approve"));
+    await waitFor(() => expect(held).toHaveLength(3), { timeout: 3000 });
+    act(() => FakeEventSource.emit("stage.approve"));
+    await waitFor(() => expect(held).toHaveLength(4), { timeout: 3000 });
+    await act(async () => held[3]()); // the later read answers first: one person
+    expect(await screen.findByText("One person")).toBeInTheDocument();
+    await act(async () => held[2]()); // the earlier one comes after it: not shown
+    expect(screen.getByText("One person")).toBeInTheDocument();
+    expect(screen.queryByText(two)).toBeNull();
+  });
+});
 });

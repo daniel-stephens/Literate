@@ -9,6 +9,7 @@ import "./ChatInterview.css";
 import { CanWrite, READ_ONLY } from "../../access";
 import { RUNTIME_LABEL, useReviewConfig } from "../../reviewConfig";
 import { stageOf } from "../../stages";
+import { useLoadOrder } from "../../data/useLoadOrder";
 import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "../../api";
 import { useProjectEvents } from "../../events";
 
@@ -67,6 +68,8 @@ export default function ChatPanel({
   const [sending, setSending] = useState(false);
   const [revision, setRevision] = useState(0);
   const [place, setPlace] = useState<{ checkpoint: string; status: Status } | null>(null);
+  const placeLoads = useLoadOrder();
+  const historyLoads = useLoadOrder();
   const [jobId, setJobId] = useState<string | null>(null);
   const [exploring, setExploring] = useState(false); // the job running is an explore, not a draft
   const [revising, setRevising] = useState(false); // the job running revises a draft awaiting review
@@ -111,19 +114,21 @@ export default function ChatPanel({
   const checking = revisable && onScoping;
 
   useEffect(() => {
-    let current = true;
+    // a newer read does not drop these, so a run's events cannot keep them old (#890)
+    const placeLoad = placeLoads.start(slug);
+    const historyLoad = historyLoads.start(slug);
     api
       .status(slug)
       .then((loaded) => {
-        if (current) setPlace({ checkpoint: loaded.checkpoint, status: loaded.status });
+        if (placeLoad.take()) setPlace({ checkpoint: loaded.checkpoint, status: loaded.status });
       })
       .catch((err: Error) => {
-        if (current) setError(err.message);
+        if (placeLoad.take()) setError(err.message);
       });
     api
       .chatHistory(slug)
       .then((data) => {
-        if (!current) return;
+        if (!historyLoad.take()) return;
         setMessages(data.messages);
         // history from before the page opened, or read while showing, is not new
         if (!loadedOnce.current || showingNow.current) setSeen(data.messages.length);
@@ -131,12 +136,9 @@ export default function ChatPanel({
         setLoaded(true);
       })
       .catch((err: Error) => {
-        if (current) setError(err.message);
+        if (historyLoad.take()) setError(err.message);
       });
-    return () => {
-      current = false;
-    };
-  }, [slug, revision]);
+  }, [slug, revision, placeLoads, historyLoads]);
 
   // agent.run is the last thing a chat turn records, so the reply is there when it arrives;
   // "open" covers anything recorded before the stream started
