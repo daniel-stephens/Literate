@@ -105,10 +105,15 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const notice = said?.text ?? null;
   const [loads, setLoads] = useState(0); // loads of the status that have completed
   const counts = useRef({ seq: 0, loads: 0 });
-  const setNotice = useCallback((text: string | null) => {
+  // Where the notice's action took the review ("checkpoint status"): given by the action's own
+  // answer where it has one (approve, send back, approve the queries), else read from the first
+  // load of the status after the notice was said (#793).
+  const [arrived, setArrived] = useState<{ seq: number; place: string } | null>(null);
+  const setNotice = useCallback((text: string | null, to?: { checkpoint: string; status: string }) => {
     if (text === null) return setSaid(null);
     counts.current.seq += 1;
     setSaid({ text, seq: counts.current.seq, from: counts.current.loads });
+    setArrived(to ? { seq: counts.current.seq, place: `${to.checkpoint} ${to.status}` } : null);
   }, []);
   // edits of the query plan are open on the Gather page and not saved (#243)
   const [unsavedQueries, setUnsavedQueries] = useState<QueryEdits>(false);
@@ -220,19 +225,16 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     return () => clearTimeout(timer);
   }, [saidSeq, setNotice]);
 
-  // A notice belongs to the place (checkpoint and status) its action took the review to: the place
-  // shown by the first load of the status that completes after it was said, which is the same
-  // place when the action moved nothing. Any later change of place puts it out of date and it
-  // goes, without waiting for the timer above: the agent starts drafting, the searches finish and
-  // the review is back where it was, another stage begins.
+  // A notice belongs to the place (checkpoint and status) its action took the review to: the one
+  // its answer gave, or else the place shown by the first load of the status that completes after
+  // it was said, which is the same place when the action moved nothing. Once a load after the
+  // notice shows another place, it is out of date and goes, without waiting for the timer above:
+  // the agent starts drafting, the searches finish and the review is back where it was, another
+  // stage begins, or the review moved again before the page had loaded at all.
   const place = status === null ? null : `${status.checkpoint} ${status.status}`;
-  const [arrived, setArrived] = useState<{ seq: number; place: string } | null>(null);
-  if (said !== null && place !== null) {
-    if (arrived?.seq !== said.seq) {
-      if (loads > said.from) setArrived({ seq: said.seq, place });
-    } else if (place !== arrived.place) {
-      setSaid(null);
-    }
+  if (said !== null && place !== null && loads > said.from) {
+    if (arrived?.seq !== said.seq) setArrived({ seq: said.seq, place });
+    else if (place !== arrived.place) setSaid(null);
   }
 
   async function act<T>(action: () => Promise<T>, after?: (result: T) => void, failed?: (message: string) => void) {
@@ -722,7 +724,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                       onClick={() =>
                         void act(
                           () => api.approveQueries(slug, person.trim()),
-                          (done) => setNotice(`Queries of plan v${done.approved_plan} approved. Run them on the Gather page.`),
+                          (done) => setNotice(`Queries of plan v${done.approved_plan} approved. Run them on the Gather page.`, done),
                         )
                       }
                     >
@@ -742,6 +744,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                               done.done || done.checkpoint === "done"
                                 ? "Approved. The review is complete."
                                 : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
+                              done,
                             );
                           },
                           (message) => setRefusal({ checkpoint, message }),
@@ -779,9 +782,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                     onClick={() =>
                       void act(
                         () => api.sendBack(slug, checkpoint, person.trim(), note),
-                        () => {
+                        (sent) => {
                           setNote("");
-                          setNotice("Sent back. The agent has your note.");
+                          setNotice("Sent back. The agent has your note.", { checkpoint, status: sent.status });
                         },
                       )
                     }
