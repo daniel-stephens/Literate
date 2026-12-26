@@ -7,6 +7,7 @@ import { CanWrite, type Role, READ_ONLY } from "./access";
 import AmendProtocol from "./AmendProtocol";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
+import { useLoadOrder } from "./data/useLoadOrder";
 import DatabaseConnection from "./features/project/DatabaseConnection";
 import Tabs, { panelId, TabPanel, tabId } from "./components/Tabs";
 import CriteriaTrial from "./CriteriaTrial";
@@ -100,12 +101,14 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   // a refused approval of a screening step, which its Disagreements panel explains (H8-4)
   const [refusal, setRefusal] = useState<{ checkpoint: string; message: string } | null>(null);
   // What an action just did ("Approved. Scoping is next."). Each notice has an identity (`seq`), so
-  // the same words said twice are two notices, and remembers how many loads of the status had
-  // completed when it was said (`from`).
+  // the same words said twice are two notices, and remembers the number of the latest load of the
+  // status started when it was said (`from`): only a load started after it can judge it (#887).
   const [said, setSaid] = useState<{ text: string; seq: number; from: number } | null>(null);
   const notice = said?.text ?? null;
-  const [loads, setLoads] = useState(0); // loads of the status that have completed
-  const counts = useRef({ seq: 0, loads: 0 });
+  // the loads of the status, numbered as they start (#887), and the number of the one shown
+  const statusLoads = useLoadOrder();
+  const [shownLoad, setShownLoad] = useState(0);
+  const counts = useRef({ seq: 0 });
   // Where the notice's action took the review ("checkpoint status"): given by the action's own
   // answer where it has one (approve, send back, approve the queries), else read from the first
   // load of the status after the notice was said (#793).
@@ -113,9 +116,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const setNotice = useCallback((text: string | null, to?: { checkpoint: string; status: string }) => {
     if (text === null) return setSaid(null);
     counts.current.seq += 1;
-    setSaid({ text, seq: counts.current.seq, from: counts.current.loads });
+    setSaid({ text, seq: counts.current.seq, from: statusLoads.started() });
     setArrived(to ? { seq: counts.current.seq, place: `${to.checkpoint} ${to.status}` } : null);
-  }, []);
+  }, [statusLoads]);
   // edits of the query plan are open on the Gather page and not saved (#243)
   const [unsavedQueries, setUnsavedQueries] = useState<QueryEdits>(false);
   const [reviewUnsaved, setReviewUnsaved] = useState(false); // unsaved work on the Review page (#316)
@@ -137,30 +140,10 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   // anything recorded by the agent, the CLI or another tab reloads the view
   useProjectEvents(slug, () => setRevision((n) => n + 1));
 
-  // The loads of the status for this project, numbered as they start. A load that completes is
-  // shown unless a later one has been shown already: a newer load starting does not drop it, so
-  // events that arrive faster than a load completes (an agent run's, on a busy server) cannot keep
-  // the page on a status from before them (#887). Another project, or leaving, drops every load.
-  const statusLoads = useRef<{ slug: string; started: number; shown: number } | null>(null);
   useEffect(() => {
-    const mine = { slug, started: 0, shown: 0 };
-    statusLoads.current = mine;
-    return () => {
-      if (statusLoads.current === mine) statusLoads.current = null;
-    };
-  }, [slug]);
-
-  useEffect(() => {
-    const mine = statusLoads.current;
-    if (mine === null) return;
-    mine.started += 1;
-    const seq = mine.started;
-    /** Still this project, and no later load has been shown: then this answer is shown. */
-    const take = () => {
-      if (statusLoads.current !== mine || seq <= mine.shown) return false;
-      mine.shown = seq;
-      return true;
-    };
+    // a load that completes is shown unless a later one has been (useLoadOrder): a newer load
+    // starting does not drop it, so a run's events cannot keep the page on an old status (#887)
+    const { seq, take } = statusLoads.start(slug);
     api
       .status(slug)
       .then(async (loaded) => {
@@ -168,8 +151,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
         const shown = loaded.checkpoint === "done" ? null : await api.draft(slug, loaded.checkpoint);
         if (!take()) return;
         setStatus(loaded);
-        counts.current.loads += 1;
-        setLoads(counts.current.loads);
+        setShownLoad(seq);
         setDraft(shown);
         setError(null); // a load that works clears a load that failed; a run's failure stays
         // nothing left to edit or write: the draft left review, an agent took over, scoping is over
@@ -184,7 +166,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
       .catch((err: Error) => {
         if (take()) setError(err.message);
       });
-  }, [slug, revision]);
+  }, [slug, revision, statusLoads]);
 
   const role = status?.role;
   useEffect(() => onRole?.(role), [role, onRole]);
@@ -252,7 +234,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   // the agent starts drafting, the searches finish and the review is back where it was, another
   // stage begins, or the review moved again before the page had loaded at all.
   const place = status === null ? null : `${status.checkpoint} ${status.status}`;
-  if (said !== null && place !== null && loads > said.from) {
+  if (said !== null && place !== null && shownLoad > said.from) {
     if (arrived?.seq !== said.seq) setArrived({ seq: said.seq, place });
     else if (place !== arrived.place) setSaid(null);
   }

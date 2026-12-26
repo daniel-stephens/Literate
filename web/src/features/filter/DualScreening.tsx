@@ -5,6 +5,7 @@
 // disagreements with both sides' reasons, and the phase's agreement, Cohen's kappa, prevalence of
 // includes and the agent's recall, all from the agent's decision as it stood before the reveal.
 import { useEffect, useState } from "react";
+import { useLoadOrder } from "../../data/useLoadOrder";
 import { ApiError, api, type DualDisagreement, type DualPhase, type DualState } from "../../api";
 import { DECISION_WORDS, kappaWords, type Criterion, type DecisionValue } from "./filterView";
 import { OTHER } from "./fulltextView";
@@ -16,30 +17,30 @@ const FULLTEXT = "filter.fulltext";
 /** `GET /dual` for the project, reloaded with ``revision``, and why it failed. The state is null
  * until loaded, or from a server without the route (a 404: the review is treated as
  * single-reviewer, and the server still refuses what a blind review may not do). Any other
- * failure is reported, and the last state loaded stays. */
+ * failure is reported, and the last state loaded stays. A load that answers while a later one runs
+ * is shown (#887). */
 export function useDual(slug: string, revision: number): [DualState | null, string | null] {
   const [state, setState] = useState<DualState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const order = useLoadOrder();
   useEffect(() => {
-    let live = true;
+    // an answer is shown unless a later load's has been, even while a later one runs (#887)
+    const { take } = order.start(slug);
     api
       .dual(slug)
       .then((loaded) => {
-        if (!live) return;
+        if (!take()) return;
         setState(loaded && typeof loaded.dual === "boolean" ? loaded : null);
         setError(null);
       })
       .catch((err: Error) => {
-        if (!live) return;
+        if (!take()) return;
         if (err instanceof ApiError && err.status === 404) {
           setState(null);
           setError(null);
         } else setError(`Blind screening could not be loaded: ${err.message}`);
       });
-    return () => {
-      live = false;
-    };
-  }, [slug, revision]);
+  }, [slug, revision, order]);
   return [state, error];
 }
 

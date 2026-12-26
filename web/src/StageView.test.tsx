@@ -1058,22 +1058,35 @@ describe("StageView", () => {
   });
 
   describe("loads of the status that overlap (#887)", () => {
-    // Each load reads the status, then the checkpoint's draft. Here every draft read waits until
-    // the test lets it answer, so a load is still running when the next event starts another one.
-    function overlapping() {
-      let now = status({ status: "not_started" });
+    // Each load reads the status, then the checkpoint's draft. Once held, every draft read waits
+    // until the test lets it answer, so a load is still running when the next one starts.
+    function overlapping(first: ProjectStatus) {
+      let now = first;
       const held: (() => void)[] = [];
+      const heldPaths: string[] = [];
       let hold = false;
       calls = [];
       vi.stubGlobal(
         "fetch",
-        vi.fn(async (url: string) => {
+        vi.fn(async (url: string, init?: RequestInit) => {
+          const method = init?.method ?? "GET";
           const path = url.replace(/^\/api/, "");
-          calls.push({ method: "GET", path, body: undefined });
+          calls.push({ method, path, body: undefined });
+          if (method === "POST" && path.endsWith("/approve")) {
+            now = status({ checkpoint: "scoping", status: "not_started" });
+            const answer = { approved: "project", checkpoint: "scoping", status: "not_started", done: false, brief_version: null };
+            return new Response(JSON.stringify(answer));
+          }
           if (path === "/projects/demo") return new Response(JSON.stringify(now));
-          if (path === "/projects/demo/checkpoints/scoping") {
-            const answer = () => new Response(JSON.stringify({ slug: "demo", checkpoint: "scoping", version: null }));
+          const draft = path.match(/^\/projects\/demo\/checkpoints\/([a-z.]+)$/);
+          if (draft) {
+            const body =
+              draft[1] === "project"
+                ? { slug: "demo", checkpoint: "project", name: "Demo review", review_type: "scoping", settings: {} }
+                : { slug: "demo", checkpoint: draft[1], version: null };
+            const answer = () => new Response(JSON.stringify(body));
             if (!hold) return answer();
+            heldPaths.push(path);
             return new Promise<Response>((resolve) => held.push(() => resolve(answer())));
           }
           return new Response(JSON.stringify({}));
@@ -1083,29 +1096,36 @@ describe("StageView", () => {
         set: (next: ProjectStatus) => (now = next),
         hold: () => (hold = true),
         held,
+        heldPaths,
+        /** Let every held read of ``path`` answer. */
+        release: (path: string) =>
+          heldPaths.forEach((p, i) => {
+            if (p === path) held[i]();
+          }),
       };
     }
 
     it("shows a load that completes while a later one is still running", async () => {
-      const api = overlapping();
+      const api = overlapping(status({ status: "not_started" }));
       render(<StageView slug="demo" person="dana" />);
       await screen.findByText("scoping · not started");
       api.hold();
       api.set(status({ status: "awaiting_review" })); // the agent submitted
       act(() => FakeEventSource.emit("stage.submit"));
       await waitFor(() => expect(api.held).toHaveLength(1));
-      act(() => FakeEventSource.emit("job.done")); // the next event, before the first load ends
+      api.set(status({ status: "drafting" })); // and the next move, before the first load ends
+      act(() => FakeEventSource.emit("stage.start_drafting"));
       await waitFor(() => expect(api.held).toHaveLength(2));
       act(() => api.held[0]()); // the first of the two loads completes; the second still runs
       // before #887 the first load was dropped when the second started, and the page stayed on
       // "not started" for as long as events kept coming faster than a load completed
       expect(await screen.findByText("scoping · awaiting review")).toBeInTheDocument();
       act(() => api.held[1]());
-      await waitFor(() => expect(screen.getByText("scoping · awaiting review")).toBeInTheDocument());
+      expect(await screen.findByText("scoping · drafting")).toBeInTheDocument();
     });
 
     it("ignores a load that completes after a later one has been shown", async () => {
-      const api = overlapping();
+      const api = overlapping(status({ status: "not_started" }));
       render(<StageView slug="demo" person="dana" />);
       await screen.findByText("scoping · not started");
       api.hold();
@@ -1122,6 +1142,35 @@ describe("StageView", () => {
       });
       expect(screen.getByText("scoping · awaiting review")).toBeInTheDocument();
       expect(screen.queryByText("scoping · not started")).not.toBeInTheDocument();
+    });
+
+    it("keeps an action's notice when a load started before the action completes after it", async () => {
+      const api = overlapping(status({ checkpoint: "project" }));
+      render(<StageView slug="demo" person="dana" />);
+      const approve = await screen.findByRole("button", { name: "Start scoping" });
+      api.hold();
+      act(() => FakeEventSource.emit("brief.updated")); // a load that reads the review before the approval
+      await waitFor(() => expect(api.heldPaths).toContain("/projects/demo/checkpoints/project"));
+      await userEvent.click(approve);
+      const said = "Approved. Scoping is next.";
+      expect(await screen.findByText(said)).toBeInTheDocument();
+      // the approval's own reload, held too
+      await waitFor(() => expect(api.heldPaths).toContain("/projects/demo/checkpoints/scoping"));
+      act(() => api.release("/projects/demo/checkpoints/project")); // the old load completes
+      await act(async () => {
+        await Promise.resolve();
+      });
+      // it started before the notice was said, so it cannot judge it (R1-1 of #889)
+      expect(screen.getByText(said)).toBeInTheDocument();
+      act(() => api.release("/projects/demo/checkpoints/scoping"));
+      await screen.findByText("scoping · not started"); // where the approval took the review
+      expect(screen.getByText(said)).toBeInTheDocument();
+      api.set(status({ checkpoint: "scoping", status: "drafting" })); // the review moves on
+      act(() => FakeEventSource.emit("stage.start_drafting"));
+      await waitFor(() => expect(api.heldPaths.length).toBeGreaterThan(2));
+      act(() => api.release("/projects/demo/checkpoints/scoping"));
+      await screen.findByText("scoping · drafting");
+      await waitFor(() => expect(screen.queryByText(said)).not.toBeInTheDocument());
     });
   });
 });

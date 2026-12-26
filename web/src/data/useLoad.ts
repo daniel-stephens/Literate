@@ -3,6 +3,7 @@
 // failure in the API's words. No library and no cache (decisions/694.md).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useProjectEvents } from "../events";
+import { useLoadOrder } from "./useLoadOrder";
 
 /** What a component gets from `useLoad`. */
 export interface Loaded<T> {
@@ -46,29 +47,11 @@ export function useLoad<T>(
     latest.current = load;
   });
 
-  // The loads for this key, numbered as they start. An answer is taken unless a later load has
-  // answered already: a newer load starting does not drop it, so reloads that come faster than a
-  // load answers (a run's events, on a busy server) cannot keep the old data on screen (#887). A
-  // new key, or leaving, drops every load.
-  const loads = useRef<{ key: string | null; started: number; shown: number } | null>(null);
+  // an answer is shown unless a later load's has been, even while a later one runs (#887)
+  const order = useLoadOrder();
   useEffect(() => {
-    const mine = { key, started: 0, shown: 0 };
-    loads.current = mine;
-    return () => {
-      if (loads.current === mine) loads.current = null;
-    };
-  }, [key]);
-
-  useEffect(() => {
-    const mine = loads.current;
-    if (key === null || mine === null) return;
-    mine.started += 1;
-    const seq = mine.started;
-    const take = () => {
-      if (loads.current !== mine || seq <= mine.shown) return false;
-      mine.shown = seq;
-      return true;
-    };
+    const { take } = order.start(key); // a new key, null included, drops the old key's loads
+    if (key === null) return;
     new Promise<T>((resolve) => resolve(latest.current())).then(
       (data) => {
         if (take()) setAnswer({ key, revision, tick, data, error: null });
@@ -79,7 +62,7 @@ export function useLoad<T>(
         setAnswer((old) => ({ key, revision, tick, data: old.key === key ? old.data : null, error }));
       },
     );
-  }, [key, revision, tick]);
+  }, [key, revision, tick, order]);
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
   const mine = key !== null && answer.key === key; // the answer on hand is for this key
