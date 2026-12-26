@@ -363,7 +363,7 @@ function gatherStep(status: ProjectStatus): NextStep {
       return awaiting && status.papers > 0
         ? {
             title: "Check the library, then go on",
-            body: "Next: screen the papers, below, approves it with your name and moves on to screening. Drop more PDFs on the library to add papers.",
+            body: "Press Next: screen the papers, below, to approve it with your name and move on to screening. Drop more PDFs on the library to add papers.",
             tone: "you",
           }
         : {
@@ -382,7 +382,7 @@ function gatherStep(status: ProjectStatus): NextStep {
     return awaiting
       ? {
           title: "Check the library, then go on",
-          body: "Next: search the databases, below, approves it with your name and the agent drafts a query for each database. Upload more in the Library panel to add papers.",
+          body: "Press Next: search the databases, below, to approve it with your name; the agent then drafts a query for each database. Upload more in the Library panel to add papers.",
           tone: "you",
         }
       : {

@@ -218,7 +218,7 @@ describe("Gather page", () => {
     await openGather();
     expect(await screen.findByText(/Approves the library of 2 papers/)).toBeInTheDocument();
     // one way to approve, its own Next, with searching on too (H14-4)
-    expect(screen.getByText(/approves it with your name and the agent drafts a query for each database/)).toBeInTheDocument();
+    expect(screen.getByText(/to approve it with your name; the agent then drafts a query for each database/)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Your decision" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Next: search the databases/ }));
     expect(await screen.findByText(/unexpected POST \/projects\/demo\/checkpoints\/gather.upload\/approve/)).toBeInTheDocument();
@@ -1332,7 +1332,7 @@ describe("Gather page with searching switched off (H2-16b)", () => {
       draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
     });
     await openGather();
-    expect(await screen.findByText(/approves it with your name and moves on to screening/)).toBeInTheDocument();
+    expect(await screen.findByText(/to approve it with your name and move on to screening/)).toBeInTheDocument();
     // one way to approve the library: its own Next, not a second bar under the page (H14-4)
     expect(screen.getByRole("button", { name: /Next: screen the papers/ })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Your decision" })).not.toBeInTheDocument();
