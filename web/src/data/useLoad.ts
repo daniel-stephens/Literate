@@ -76,8 +76,9 @@ export function useLoad<T>(
 }
 
 /**
- * `useLoad` for something of one review (`name` says what, e.g. `"reports"`), loaded again when
- * the review records an event `options.on` answers true for: one of the kinds in `WATCHED`
+ * `useLoad` for something of one review (`name` says what, e.g. `"reports"`), loaded again, once
+ * per burst of events (`useProjectBursts`, up to 1 s later), when the burst holds an event
+ * `options.on` answers true for: one of the kinds in `WATCHED`
  * (`events.ts`), such as `"agent.run"` or `"stage.approve"`, or `"open"` when the stream
  * (re)connects. It listens on the review's one
  * shared stream (`events.ts`).
