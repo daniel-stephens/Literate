@@ -17,11 +17,24 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   // the paper viewer is a modal panel with a frame in it (#762): Tab goes into the PDF, not past
   // it, and closing gives focus back to the paper that was opened
   const opened = library.locator("button.paper-link").first();
+  // the fixtures have one page each: the viewer is told this paper has two, so a page can change
+  await page.route(/\/api\/projects\/[^/]+\/papers\/[^/?]+$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const answer = await route.fetch();
+    await route.fulfill({ response: answer, json: { ...(await answer.json()), pages: 2 } });
+  });
   await opened.click();
   const viewer = page.getByRole("dialog").filter({ has: page.getByRole("tab", { name: "PDF" }) });
   await viewer.getByLabel("Page").focus();
   await page.keyboard.press("Tab");
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
+  // a page number typed first replaces the frame: focus is in the new one, not lost or sent on (#813)
+  await expect(viewer.getByText("of 2", { exact: true })).toBeVisible(); // the routed answer has come
+  await viewer.getByLabel("Page").fill("2");
+  await page.keyboard.press("Tab");
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
+  expect(await page.evaluate(() => (document.activeElement as HTMLIFrameElement).src)).toMatch(/#page=2$/);
+  await page.unroute(/\/api\/projects\/[^/]+\/papers\/[^/?]+$/);
   await viewer.getByRole("button", { name: "Close" }).click();
   await expect(viewer).toHaveCount(0);
   await expect(opened).toBeFocused();

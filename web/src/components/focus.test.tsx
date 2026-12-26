@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useEffect, useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
 import Dialog from "./Dialog";
-import { onTop, useFocusBack, useTabInside } from "./focus";
+import { keepTabInside, onTop, useFocusBack, useTabInside } from "./focus";
 
 /** A side panel with markup of its own, as the paper viewer has. */
 function Panel({ name, onClose }: { name: string; onClose: () => void }) {
@@ -52,6 +52,22 @@ function Page() {
 }
 
 describe("keeping focus inside what is open (#762)", () => {
+  it("leaves a Tab alone that a control inside has already handled (#813)", () => {
+    const box = document.createElement("div");
+    box.innerHTML = '<button type="button">First</button><button type="button">Last</button>';
+    document.body.append(box);
+    const [first, last] = [...box.querySelectorAll("button")];
+    last.focus();
+    const handled = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+    handled.preventDefault();
+    keepTabInside(handled, box);
+    expect(last).toHaveFocus(); // not sent round to the first
+    const plain = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+    keepTabInside(plain, box);
+    expect(first).toHaveFocus();
+    box.remove();
+  });
+
   it("closes only the panel on top on Escape, then the dialog under it on the next", async () => {
     render(<Page />);
     await userEvent.click(screen.getByRole("button", { name: "Open the dialog" }));

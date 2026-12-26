@@ -127,6 +127,24 @@ describe("PaperViewer", () => {
     expect(screen.getByRole("button", { name: "Behind" })).not.toHaveFocus();
   });
 
+  it("puts focus in the new page's PDF when a page number is typed and Tab pressed (#813)", async () => {
+    render(<PaperViewer slug="demo" paper={UPLOAD} inLibrary onClose={() => {}} />);
+    const field = screen.getByLabelText("Page");
+    const before = screen.getByTitle(`PDF of ${UPLOAD.title}`);
+    await userEvent.clear(field);
+    await userEvent.type(field, "2");
+    await userEvent.tab();
+    const after = screen.getByTitle(`PDF of ${UPLOAD.title}`);
+    expect(after).not.toBe(before); // a new frame, at the new page
+    expect(after.getAttribute("src")).toMatch(/#page=2$/);
+    expect(after).toHaveFocus();
+    // the same page again: nothing is replaced, and Tab is left to the browser
+    field.focus();
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    field.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
+  });
+
   it("makes the scrolling text a stop of its own on the Text tab (#762)", async () => {
     render(<PaperViewer slug="demo" paper={UPLOAD} inLibrary onClose={() => {}} />);
     const viewer = screen.getByRole("dialog", { name: UPLOAD.title });
