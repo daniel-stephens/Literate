@@ -1,0 +1,61 @@
+{
+  "slug": "rehearsal-2026-12-26",
+  "question": "How are large language models evaluated on multi-step reasoning and investigation over long documents or narratives?",
+  "papers": 9,
+  "labels": 9,
+  "labels_provisional": true,
+  "reached": "done",
+  "stopped": null,
+  "quote_check_rate": 1.0,
+  "quote_checks": {
+    "exact": 23,
+    "fuzzy": 25,
+    "wrong_page": 0,
+    "not_found": 0
+  },
+  "filter_agreement": 1.0,
+  "filter_kappa": 1.0,
+  "filter_compared": 9,
+  "answers_filled": 1.0,
+  "cost_by_stage": {
+    "scoping": 0.003987,
+    "filter": 0.025849,
+    "review": 0.063676,
+    "synthesis": 0.007253
+  },
+  "total_cost_usd": 0.100765,
+  "wall_seconds": {
+    "scoping": 33.39,
+    "gather.upload": 16.893,
+    "gather.search": 0.0,
+    "gather.snowball": 0.0,
+    "filter": 88.596,
+    "review": 108.364,
+    "synthesis": 104.3
+  },
+  "total_wall_seconds": 351.544,
+  "stand_in": "eval-provisional",
+  "protocol": "fixed:eval/protocol.yaml (provisional)",
+  "drafted_criteria": [
+    "I1: Studies that focus on evaluation methods for large language models.",
+    "I2: Studies that involve multi-step reasoning tasks in the context of natural language processing.",
+    "I3: Empirical studies published after 2015.",
+    "E1: Studies of systems other than large language models.",
+    "E2: Studies consisting of opinion pieces, editorials and narratives.",
+    "E3: Studies available only in languages other than English."
+  ],
+  "claims": {
+    "quotes": 48,
+    "quotes_not_found": 0,
+    "unfound_quote_rate": 0.0,
+    "max_unfound_quote_rate": 0.1,
+    "unfound_quotes_passed": true,
+    "claims": 45,
+    "claims_unquoted": 0,
+    "unquoted_claim_rate": 0.0,
+    "max_unquoted_claim_rate": 0.05,
+    "unquoted_claims_passed": true,
+    "claims_reason": null
+  },
+  "note": null
+}
