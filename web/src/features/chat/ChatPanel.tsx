@@ -115,8 +115,10 @@ export default function ChatPanel({
   const scopingDone =
     place !== null &&
     (stageIndex(place.checkpoint) > stageIndex("scoping") || (place.checkpoint === "scoping" && place.status === "approved"));
-  const interviewLast = messages.length > 0 && messages[messages.length - 1].stage === "scoping";
-  const closing = scopingDone && interviewLast && jobId === null;
+  // once scoping is approved its interview is folded under one line, the later messages after it
+  const interview = messages.map((m, i) => ({ m, i })).filter(({ m }) => m.stage === "scoping");
+  const later = messages.map((m, i) => ({ m, i })).filter(({ m }) => m.stage !== "scoping");
+  const folded = scopingDone && interview.length > 0;
   // on Scoping with a draft to check: the state the Ink mock-up's agent panel was signed off in
   const checking = revisable && onScoping;
 
@@ -219,7 +221,7 @@ export default function ChatPanel({
     if (showing && list.current && !empty) list.current.scrollTop = list.current.scrollHeight;
     // the list is drawn only once the review's stage is known, which may come after the
     // messages: scroll then too, or a reloaded page opens the chat at its first message (#858)
-  }, [showing, messages.length, jobId, askToConfirm, drawn, closing]);
+  }, [showing, messages.length, jobId, askToConfirm, drawn, folded]);
 
   // the person's own documents, shown and attached where scoping happens
   useEffect(() => {
@@ -470,56 +472,8 @@ export default function ChatPanel({
     );
   }
 
-  return (
-    <aside
-      className={checking ? "chat docked checking" : "chat docked"}
-      aria-label="Project chat"
-    >
-      <header className="chat-head">
-        {checking ? (
-          <>
-            <span className="logo" aria-hidden="true">
-              L
-            </span>
-            <div>
-              <h2>Scoping agent</h2>
-              <p className="lead agent-state">{canWrite ? "Revises the draft when you ask" : "Revises the draft when asked"}</p>
-            </div>
-          </>
-        ) : (
-          <div>
-            <h2>Chat</h2>
-            <p className="lead">{lead}</p>
-          </div>
-        )}
-        <button type="button" className="icon" aria-label="Hide chat" title="Hide chat" onClick={hide}>
-          ×
-        </button>
-      </header>
-      <ol className="messages" ref={list}>
-        {messages.length === 0 && jobId === null && (
-          <li className="message empty">
-            {scoping ? (
-              <>
-                <span className="hello">
-                  Tell me what this review should cover: the question, the kinds of papers, and any limits
-                  such as years or language. I&apos;ll draft a protocol for you to approve.
-                </span>
-                <span className="hint">Start from an example, or write your own.</span>
-                <span className="examples" aria-label="Examples">
-                  {EXAMPLES.map((example) => (
-                    <button key={example} type="button" className="example" onClick={() => setText(example)}>
-                      {example}
-                    </button>
-                  ))}
-                </span>
-              </>
-            ) : (
-              "No messages yet. Ask where the review is, or what to do next."
-            )}
-          </li>
-        )}
-        {messages.map((m, i) => (
+  /** One message of the list, folded interview or not. */
+  const messageItem = (m: ChatMessage, i: number) => (
           <li key={i} className={`message ${m.role}`}>
             <span className="who" title={m.time ? new Date(m.time).toLocaleString() : undefined}>
               {ROLE_LABEL[m.role]}
@@ -586,12 +540,72 @@ export default function ChatPanel({
               </p>
             )}
           </li>
-        ))}
-        {closing && (
-          <li className="message agent">
-            <span className="who">Literate</span>
-            <p>Scoping is approved. Ask about the review here.</p>
+  );
+
+  return (
+    <aside
+      className={checking ? "chat docked checking" : "chat docked"}
+      aria-label="Project chat"
+    >
+      <header className="chat-head">
+        {checking ? (
+          <>
+            <span className="logo" aria-hidden="true">
+              L
+            </span>
+            <div>
+              <h2>Scoping agent</h2>
+              <p className="lead agent-state">{canWrite ? "Revises the draft when you ask" : "Revises the draft when asked"}</p>
+            </div>
+          </>
+        ) : (
+          <div>
+            <h2>Chat</h2>
+            <p className="lead">{lead}</p>
+          </div>
+        )}
+        <button type="button" className="icon" aria-label="Hide chat" title="Hide chat" onClick={hide}>
+          ×
+        </button>
+      </header>
+      <ol className="messages" ref={list}>
+        {messages.length === 0 && jobId === null && (
+          <li className="message empty">
+            {scoping ? (
+              <>
+                <span className="hello">
+                  Tell me what this review should cover: the question, the kinds of papers, and any limits
+                  such as years or language. I&apos;ll draft a protocol for you to approve.
+                </span>
+                <span className="hint">Start from an example, or write your own.</span>
+                <span className="examples" aria-label="Examples">
+                  {EXAMPLES.map((example) => (
+                    <button key={example} type="button" className="example" onClick={() => setText(example)}>
+                      {example}
+                    </button>
+                  ))}
+                </span>
+              </>
+            ) : (
+              "No messages yet. Ask where the review is, or what to do next."
+            )}
           </li>
+        )}
+        {folded ? (
+          <>
+            {/* the finished interview, folded: it no longer reads as the agent still asking (#907) */}
+            <li className="message interview-fold">
+              <details>
+                <summary>
+                  The scoping interview <span className="hint">({interview.length} {interview.length === 1 ? "message" : "messages"})</span>
+                </summary>
+                <ol className="messages-folded">{interview.map(({ m, i }) => messageItem(m, i))}</ol>
+              </details>
+            </li>
+            {later.map(({ m, i }) => messageItem(m, i))}
+          </>
+        ) : (
+          messages.map((m, i) => messageItem(m, i))
         )}
         {askToConfirm && (
           <li className="message confirm">
