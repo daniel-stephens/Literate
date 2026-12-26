@@ -439,7 +439,7 @@ def test_the_registration_sentence_tells_unsaid_from_not_registered(store: Proje
 
 
 def test_a_guide_adopted_before_a_criteria_amendment_is_not_called_never_adopted(
-    store: ProjectStore, tmp_path: Path
+    store: ProjectStore,
 ) -> None:
     """#761: with the criteria amended after the adoption, no guide is in force, but one was
     adopted: methods.md must not say none was, as the checklist's item 8 says one was."""
