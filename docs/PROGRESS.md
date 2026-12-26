@@ -28,7 +28,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 - Two-person blind screening (#562).
 - The five gaps left out of the mock-up work.
 
-**Cost.** About **$21.50** of the $50 cap. No live call in this period.
+**Cost.** About **$21.50** of the cap, which the owner raised to **$100** on 2026-12-26. No live call in this period. The owner approved the repeat runs that settle #703 (about $15 to $20).
 
 ## Run summary, session 14d (2026-12-25 afternoon, four lanes and an orchestrator)
 

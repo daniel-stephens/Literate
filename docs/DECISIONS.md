@@ -406,3 +406,4 @@ overturn any entry marked `assumed`.
 | 2026-12-25 | Every backlog item is finished before the demo on 2026-12-27, the folder moves (H14-2) and H14-3b included; nothing is added after it | The owner's choice, asked whether to leave the folder moves and H14-3b until after the demo | owner |
 | 2026-12-25 | The chat panel starts hidden on Filter and Review, and open on the other stages; the person's own choice is kept | Both pages are wide tables, and the panel takes about a third of the width | owner |
 | 2026-12-25 | One live run on `main` on 2026-12-26, after the freeze, rehearses the demo (about $1 to $2) | Real model output finds breaks the fake runtime cannot | owner |
+| 2026-12-26 | The run-wide cap for live LLM calls is $100, raised from $50; the repeat runs that settle #703 (about $15 to $20) are approved. The per-run default of `LITERATE_BUDGET_USD` stays $25 | The owner: "do whatever it takes. Do not spend more than $100" | owner |
