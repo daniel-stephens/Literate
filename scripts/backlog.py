@@ -93,6 +93,39 @@ def ready(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def stuck(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The ``todo`` items that cannot start however the work in progress goes (#780), in file
+    order: one with a ``blocked`` dependency anywhere down its chain, or one that is not ready
+    and whose chain reaches no ``open`` item and no ``todo`` item that is ready."""
+    by_id = {i["id"]: i for i in items}
+    can_start = {i["id"] for i in ready(items)}
+
+    def chain(item: dict[str, Any]) -> list[dict[str, Any]]:
+        """Every dependency of ``item``, followed transitively, each once."""
+        found: dict[str, dict[str, Any]] = {}
+        todo = list(item.get("depends_on", []))
+        while todo:
+            dep = todo.pop()
+            if dep in found or dep not in by_id:
+                continue
+            found[dep] = by_id[dep]
+            todo.extend(by_id[dep].get("depends_on", []))
+        return list(found.values())
+
+    out = []
+    for item in items:
+        if item["status"] != "todo":
+            continue
+        deps = chain(item)
+        blocked = any(d["status"] == "blocked" for d in deps)
+        moving = item["id"] in can_start or any(
+            d["status"] == "open" or d["id"] in can_start for d in deps
+        )
+        if blocked or not moving:
+            out.append(item)
+    return out
+
+
 def set_status(path: Path, item_id: str, status: str, issue: int | None, pr: int | None) -> None:
     """Change one item's status (and issue or PR number) in place, keeping the file's layout.
 

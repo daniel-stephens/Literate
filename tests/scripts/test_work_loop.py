@@ -141,12 +141,29 @@ def test_check_rejects_a_broken_backlog(items: list[Any], message: str) -> None:
 def test_the_repository_backlog_is_valid_and_has_work_to_start() -> None:
     items = backlog.load(ROOT / "docs" / "backlog.yaml")
     assert {i["milestone"] for i in items} == {"H9", "H10", "H11", "H12", "H13", "H14"}
-    # work to start, or every todo item waits on one in progress (open): none is stuck
-    in_progress = {i["id"] for i in items if i["status"] == "open"}
-    waiting = [i for i in items if i["status"] == "todo"]
-    assert backlog.ready(items) or all(
-        any(d in in_progress for d in i.get("depends_on", [])) for i in waiting
-    )
+    # every todo item can start, or waits down its chain on work in progress: none is stuck
+    # (dependencies followed transitively, and a blocked one counts as stuck: #780)
+    assert backlog.stuck(items) == []
+
+
+def test_stuck_follows_dependencies_down_the_chain_and_stops_at_a_blocked_one() -> None:
+    def item(id_: str, status: str, *deps: str) -> dict[str, Any]:
+        return {"id": id_, "status": status, "depends_on": list(deps)}
+
+    def names(items: list[dict[str, Any]]) -> list[str]:
+        return [i["id"] for i in backlog.stuck(items)]
+
+    # c waits on b, which waits on a, in progress: c is not stuck though a is not a direct dependency
+    assert names([item("a", "open"), item("b", "todo", "a"), item("c", "todo", "b")]) == []
+    # b's dependencies are done, so b is ready, and c waits on it
+    assert names([item("a", "done"), item("b", "todo", "a"), item("c", "todo", "b")]) == []
+    # a blocked item anywhere down the chain: both waiting items are stuck
+    chain = [item("a", "blocked"), item("b", "todo", "a"), item("c", "todo", "b")]
+    assert names(chain) == ["b", "c"]
+    # nothing open and nothing ready down the chain: stuck
+    assert names([item("a", "todo", "b"), item("b", "todo", "a")]) == ["a", "b"]
+    # a ready item itself is never stuck
+    assert names([item("a", "done"), item("b", "todo", "a")]) == []
 
 
 def test_set_changes_one_item_and_keeps_the_file_valid(tmp_path: Path) -> None:
