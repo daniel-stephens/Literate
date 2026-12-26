@@ -21,24 +21,29 @@ const POLL_FAILURES = 5; // consecutive failed polls before the job is given up 
 
 /** Where the person's choice to hide the panel is kept ("1" hidden, "0" shown). */
 const HIDDEN_KEY = "literate.chat.hidden";
+/** The stages whose work area needs the width (the screening queue, the answer grid): there the
+ * panel starts hidden, and the person's choice is kept apart from the other stages' (the owner,
+ * 2026-12-25). */
+const CRAMPED = new Set(["filter", "review"]);
+const CRAMPED_KEY = "literate.chat.hidden.cramped";
 /** Under this width the panel opens over the page, so it starts hidden (index.css). */
 const NARROW = "(max-width: 880px)";
 
 /** Whether the panel starts hidden: the person's last choice, or with none made, only in a narrow
  * window. A storage that cannot be read (private mode) means no choice, never an error. */
-function startsHidden(): boolean {
+function startsHidden(cramped: boolean): boolean {
   try {
-    const kept = window.localStorage.getItem(HIDDEN_KEY);
+    const kept = window.localStorage.getItem(cramped ? CRAMPED_KEY : HIDDEN_KEY);
     if (kept !== null) return kept === "1";
   } catch {
     // no choice can be read: the default below
   }
-  return typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches;
+  return cramped || (typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches);
 }
 
-function keepHidden(hidden: boolean): void {
+function keepHidden(cramped: boolean, hidden: boolean): void {
   try {
-    window.localStorage.setItem(HIDDEN_KEY, hidden ? "1" : "0");
+    window.localStorage.setItem(cramped ? CRAMPED_KEY : HIDDEN_KEY, hidden ? "1" : "0");
   } catch {
     // the choice lasts for this page only
   }
@@ -66,7 +71,8 @@ export default function ChatPanel({
   const [exploring, setExploring] = useState(false); // the job running is an explore, not a draft
   const [revising, setRevising] = useState(false); // the job running revises a draft awaiting review
   const [ready, setReady] = useState(false); // the interview says it has enough to draft
-  const [hidden, setHidden] = useState(startsHidden);
+  // the person's choice for the stages that need the width, and for the others
+  const [choice, setChoice] = useState(() => ({ cramped: startsHidden(true), other: startsHidden(false) }));
   const [opened, setOpened] = useState(false); // brought back with the Chat button: the cursor goes to the box
   const [seen, setSeen] = useState(0); // messages already read while the panel was shown
   // the agent restated the last answer and holds its next question for the person's yes (H9-1d)
@@ -93,6 +99,9 @@ export default function ChatPanel({
   // "done" before the review is complete is the stage the review is at, as on the page (StageView)
   const asked = viewing === "done" && place?.checkpoint !== "done" ? null : viewing;
   const shown = asked ?? (place ? stageOf(place.checkpoint) : null);
+  const cramped = shown !== null && CRAMPED.has(shown);
+  const hidden = cramped ? choice.cramped : choice.other;
+  const setHidden = (value: boolean) => setChoice((now) => (cramped ? { ...now, cramped: value } : { ...now, other: value }));
   const onScoping = place !== null && shown === "scoping";
   const scoping =
     place?.checkpoint === "scoping" && place.status !== "awaiting_review" && place.status !== "approved";
@@ -185,6 +194,11 @@ export default function ChatPanel({
     scoping && pending && canWrite && !sending && jobId === null && messages[messages.length - 1]?.role === "agent";
 
   const showing = !hidden;
+  // The panel is also shown and hidden by moving between stages (Filter and Review start it
+  // hidden): what is on screen is read, and the cursor goes to the box only when the Chat button
+  // brought the panel back, not when a stage did.
+  if (showing && seen !== messages.length) setSeen(messages.length);
+  if (hidden && opened) setOpened(false);
   useEffect(() => {
     showingNow.current = showing;
     const empty = messages.length === 0 && jobId === null; // the welcome reads from the top
@@ -313,13 +327,13 @@ export default function ChatPanel({
 
   function hide() {
     setHidden(true);
-    keepHidden(true);
+    keepHidden(cramped, true);
     setSeen(messages.length);
   }
 
   function show() {
     setHidden(false);
-    keepHidden(false);
+    keepHidden(cramped, false);
     setOpened(true);
   }
 
