@@ -1113,7 +1113,7 @@ export const api = {
   approve: (slug: string, checkpoint: string, by: string) =>
     call<Approved>("POST", `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/approve`, { by }),
   sendBack: (slug: string, checkpoint: string, by: string, note: string) =>
-    call<{ status: Status }>(
+    call<{ checkpoint: string; status: Status }>(
       "POST",
       `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/send-back`,
       { by, note },

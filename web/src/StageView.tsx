@@ -784,7 +784,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                         () => api.sendBack(slug, checkpoint, person.trim(), note),
                         (sent) => {
                           setNote("");
-                          setNotice("Sent back. The agent has your note.", { checkpoint, status: sent.status });
+                          setNotice("Sent back. The agent has your note.", sent);
                         },
                       )
                     }

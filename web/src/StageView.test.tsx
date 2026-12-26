@@ -746,6 +746,25 @@ describe("StageView", () => {
     await waitFor(() => expect(screen.queryByText("Approved. Scoping is next.")).not.toBeInTheDocument(), { timeout: 2000 });
   });
 
+  it("drops a send-back's notice when the agent is already drafting again before the page loads (#793)", async () => {
+    let now = status({ checkpoint: "scoping", status: "awaiting_review" });
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
+    mockApi((_method, path) => {
+      if (path.endsWith("/send-back")) {
+        now = status({ checkpoint: "scoping", status: "drafting" }); // the agent took the note at once
+        return [200, { checkpoint: "scoping", status: "sent_back" }];
+      }
+      if (path === "/projects/demo") return [200, now];
+      if (path === "/projects/demo/checkpoints/scoping") return [200, shown];
+      return [200, {}];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.type(await screen.findByLabelText("Note for the agent"), "Narrow the years");
+    await userEvent.click(screen.getByRole("button", { name: "Send back" }));
+    await screen.findByText("scoping · drafting");
+    await waitFor(() => expect(screen.queryByText("Sent back. The agent has your note.")).not.toBeInTheDocument(), { timeout: 2000 });
+  });
+
   it("drops a notice when the review comes back to the status it was at (sent back, then drafted again)", async () => {
     // scoping awaiting review → (sent back) sent_back → (the agent's next draft) awaiting review
     let now = status({ checkpoint: "scoping", status: "awaiting_review" });
