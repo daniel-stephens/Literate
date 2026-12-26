@@ -161,4 +161,12 @@ describe("AmendProtocol", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("v3 is in force now"); // the server refused it
     expect((posts[0] as { base_version?: number }).base_version).toBe(2);
   });
+
+  it("is stale when the version moved on, though the text came back the same (#324)", async () => {
+    stub([]);
+    const view = render(<AmendProtocol slug="demo" person="dana" text={TEXT} version={2} revision={0} onDone={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Amend the protocol" }));
+    view.rerender(<AmendProtocol slug="demo" person="dana" text={TEXT} version={4} revision={0} onDone={() => {}} />);
+    expect(screen.getByText(/The protocol was amended while you were editing/)).toBeInTheDocument();
+  });
 });

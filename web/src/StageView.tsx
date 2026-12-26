@@ -566,6 +566,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                     protocol={adopted.protocol}
                     version={adopted.version}
                     checkFailed={adoptedUnchecked}
+                    onRefused={() => setRevision((n) => n + 1)}
                     revision={revision}
                     onDone={(message) => {
                       setNotice(message);

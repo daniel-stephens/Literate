@@ -2,7 +2,7 @@
 // protocol in force, says why, and it becomes the next adopted version. Records whose criteria or
 // question did not change carry over; a change to an approved stage returns the review there.
 import { useEffect, useState } from "react";
-import { api, type Amendment } from "./api";
+import { api, ApiError, type Amendment } from "./api";
 import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft } from "./protocolEdits";
 import { stageLabel } from "./stages";
@@ -22,6 +22,9 @@ interface Props {
   version?: number | null;
   /** The page's last re-read of the adopted protocol failed: ``text`` may not be current. */
   checkFailed?: boolean;
+  /** The server refused the amendment as made from a replaced version (409): the page reads the
+   * adopted protocol again, so the edit shows as stale and can start again from it (#324). */
+  onRefused?: () => void;
   /** The amendment is saved: reload and say what happened. */
   onDone: (message: string) => void;
 }
@@ -42,7 +45,7 @@ export function amendedMessage(a: Amendment): string {
   return `${saved} The change touches ${stageLabel(a.went_back_to)}, so the review is back there for your check; unchanged work is kept.`;
 }
 
-export default function AmendProtocol({ slug, person, text, protocol, revision, version, checkFailed, onDone }: Props) {
+export default function AmendProtocol({ slug, person, text, protocol, revision, version, checkFailed, onRefused, onDone }: Props) {
   const [editing, setEditing] = useState(false);
   /** The adopted protocol the open edit started from: another amendment changes ``text``. */
   const [base, setBase] = useState<string | null>(null);
@@ -74,7 +77,9 @@ export default function AmendProtocol({ slug, person, text, protocol, revision, 
 
   // the protocol was amended elsewhere (another tab, the CLI) while this edit was open: saving
   // the old text would quietly undo that amendment
-  const stale = editing && base !== null && base !== text;
+  // the server compares versions, so a text amended and then amended back is stale too
+  const stale =
+    editing && ((base !== null && base !== text) || (baseVersion != null && version != null && baseVersion !== version));
   const start = fromDraft(protocol);
   // a new key remounts the form, so "Start again" really starts from the current version
   const [opened, setOpened] = useState(0);
@@ -100,6 +105,7 @@ export default function AmendProtocol({ slug, person, text, protocol, revision, 
       onDone(amendedMessage(amendment));
     } catch (err) {
       setError((err as Error).message); // the API's own message
+      if (err instanceof ApiError && err.status === 409) onRefused?.(); // read the current version
     } finally {
       setBusy(false);
     }

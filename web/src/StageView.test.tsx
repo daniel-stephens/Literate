@@ -937,6 +937,45 @@ describe("StageView", () => {
     await waitFor(() => expect(screen.queryByText(/Could not check the current version/)).toBeNull());
   });
 
+  it("after a refused save reads the protocol again, so the edit can start again from the current version (#324)", async () => {
+    const later = status({ checkpoint: "gather.upload", status: "drafting", protocol_version: 1 });
+    const adopted = { version: 1, text: PROTOCOL, fails: false };
+    mockApi((method, path) => {
+      if (method === "GET" && path === "/projects/demo") return [200, later];
+      if (method === "GET" && path === "/projects/demo/checkpoints/scoping")
+        return adopted.fails
+          ? [500, { detail: "the server is restarting" }]
+          : [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: adopted.version, text: adopted.text }];
+      if (method === "GET" && path === "/projects/demo/protocol/amendments") return [200, { amendments: [] }];
+      if (method === "POST" && path === "/projects/demo/protocol/amendments")
+        return [409, { detail: "this amendment was written against protocol v1, but v2 is in force now" }];
+      if (method === "GET" && path === "/projects/demo/checkpoints/gather.upload")
+        return [200, { slug: "demo", checkpoint: "gather.upload", papers: [] }];
+      return [404, { detail: `unexpected ${method} ${path}` }];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Scoping" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Amend the protocol" }));
+    // amended elsewhere while the page could not read it: the hint, in the form hidden behind Gather
+    await userEvent.click(screen.getByRole("button", { name: "Gather" }));
+    adopted.fails = true;
+    act(() => FakeEventSource.emit("protocol.amended"));
+    await waitFor(() => expect(screen.getByText(/Could not check the current version/)).toBeInTheDocument());
+    adopted.version = 2; // amended elsewhere; the page still cannot read it
+    adopted.text = PROTOCOL + "# amended elsewhere\n";
+    await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
+    await userEvent.type(screen.getByLabelText("Reason for the amendment"), "Narrow it");
+    await userEvent.type(screen.getByLabelText("Protocol text"), "# mine\n");
+    adopted.fails = false; // readable again, but nothing tells the page to read it
+    await userEvent.click(screen.getByRole("button", { name: "Save amendment" }));
+    // refused: the page reads the protocol again, and the edit shows as stale with Start again
+    expect(await screen.findByText(/The protocol was amended while you were editing/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Start again" }));
+    expect(screen.getByLabelText("Protocol text")).toHaveValue(adopted.text);
+    const posts = calls.filter((c) => c.method === "POST" && c.path === "/projects/demo/protocol/amendments");
+    expect((posts[0].body as { base_version?: number }).base_version).toBe(1);
+  });
+
   it("keeps an open amendment across stages and flags one made elsewhere meanwhile", async () => {
     const later = status({ checkpoint: "gather.upload", status: "drafting", protocol_version: 1 });
     const adopted = { text: PROTOCOL };
