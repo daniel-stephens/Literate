@@ -191,6 +191,11 @@ export default function ChatPanel({
     scoping && pending && canWrite && !sending && jobId === null && messages[messages.length - 1]?.role === "agent";
 
   const showing = !hidden;
+  // The panel is also shown and hidden by moving between stages (Filter and Review start it
+  // hidden): what is on screen is read, and the cursor goes to the box only when the Chat button
+  // brought the panel back, not when a stage did.
+  if (showing && seen !== messages.length) setSeen(messages.length);
+  if (hidden && opened) setOpened(false);
   useEffect(() => {
     showingNow.current = showing;
     const empty = messages.length === 0 && jobId === null; // the welcome reads from the top

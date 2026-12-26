@@ -376,6 +376,33 @@ describe("ChatPanel", () => {
     expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
   });
 
+  it("counts nothing as new that was read on another stage, and moves no focus on a stage change (#845)", async () => {
+    stub(() => [200, {}]);
+    const { rerender } = render(<ChatPanel slug="demo" viewing="filter" />);
+    // opened with the button on Filter: the cursor goes to the box; hidden again
+    await userEvent.click(await screen.findByRole("button", { name: "Open chat" }));
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+    // moving to Gather shows the panel without taking the focus
+    const rail = document.createElement("button");
+    document.body.append(rail);
+    rail.focus();
+    rerender(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByRole("textbox", { name: "Message" })).not.toHaveFocus();
+    expect(rail).toHaveFocus();
+    rail.remove();
+    // a reply comes while the panel is hidden on Filter: 1 new; it is read on Gather, where the
+    // panel is open; back on Filter, nothing is counted as new
+    rerender(<ChatPanel slug="demo" viewing="filter" />);
+    history = [...history, message("agent", "A new reply.")];
+    act(() => FakeEventSource.emit("agent.run"));
+    expect(await screen.findByRole("button", { name: "Open chat, 1 new" })).toBeInTheDocument();
+    rerender(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByText("A new reply.")).toBeInTheDocument();
+    rerender(<ChatPanel slug="demo" viewing="filter" />);
+    expect(await screen.findByRole("button", { name: "Open chat" })).toBeInTheDocument();
+  });
+
   it("goes from open to hidden as the person moves from Gather to Filter, and back", async () => {
     stub(() => [200, {}]);
     const { rerender } = render(<ChatPanel slug="demo" viewing="gather" />);
