@@ -341,9 +341,17 @@ def test_a_link_after_the_primary_was_taken_out_keeps_the_studys_design(tmp_path
     link_reports(store, ["conf", rest.study_id], primary="conf", by=HUMAN)
     after = studies(store)["conf"]
     assert (after.design, after.design_reason) == ("rct", "says so")
-    # a link that takes in only part of that study does not take its design
-    link_reports(store, ["inc", "exc"], primary="exc", by=HUMAN)
-    assert studies(store)["exc"].design is None
+
+    # a link that takes in only part of such a study does not take its design: the primary report
+    # "conf" is in the study under "pre" with the design, and the link leaves "pre" out
+    other = _three_reports(tmp_path / "part")
+    first = studies(other.store)["inc"]
+    other.store.append("studies", first.model_copy(update={"design": "rct", "design_reason": "r"}))
+    unlink_reports(other.store, ["inc"], by=HUMAN)
+    holder = next(s for s in studies(other.store).values() if "conf" in s.report_ids)
+    assert holder.design == "rct" and holder.study_id != "conf" and len(holder.report_ids) > 1
+    link_reports(other.store, ["conf", "exc"], primary="conf", by=HUMAN)
+    assert studies(other.store)["conf"].design is None
 
 
 def _linked(store: object) -> dict[str, list[str]]:

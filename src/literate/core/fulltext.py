@@ -274,8 +274,10 @@ def link_reports(
 
     A report already in another linked study moves to this one; a study's design, if any, is
     kept. A link never separates reports a person linked unless they ask for it (#772): when
-    ``primary`` is in a linked study and the link leaves out other reports of that study, it is
-    refused, naming them; they are added to the link or taken out first (:func:`unlink_reports`).
+    the link would replace the record of the study under ``primary``'s id and leaves out other
+    reports of that study, it is refused, naming them; they are added to the link or taken out
+    first (:func:`unlink_reports`). A link whose primary report is in a study recorded under
+    another report's id moves that report alone, and the reports it leaves stay linked.
 
     Raises:
         DecisionError: ``by`` is not a person, fewer than two distinct reports, an unknown paper,
