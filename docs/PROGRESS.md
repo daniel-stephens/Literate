@@ -18,13 +18,14 @@ an end-of-run summary before stopping (AGENTS.md §9).
 - **Page code on demand:** each stage's code is fetched the first time the stage is opened (#808, H14-3a).
 - **#395 and #415 are done:** MMAT end to end (#806), the earlier judgement beside a new draft (#812, #821), a study with no page text named with what to do (#814), the full-text blind record (#810), and a verdict written after the blind decision logged as shown (#809).
 - **Tech debt:** #811, #820, #827, #831, #833, #837, #838.
+- **Progress:** #825.
 
 **Moved.** The pages lane is paused by the owner. Its #799, #800 and #802 went to the quality lane, and #772 and #796 follow once #799 lands.
 
-**Open.** UI: #839 (the mock-up's agent panel), #842, #843, #793, the chat panel default, H14-4, #807, H14-3b, the folder moves, H14-3c. Quality: #799, #800, #802, #840, #841, #844.
+**Open.** Eval (resumed by the owner): the repeat runs that settle #703, approved; then #716 and #559. UI: #839 (the mock-up's agent panel), #842, #843, #793, the chat panel default, H14-4, #807, H14-3b, the folder moves, H14-3c. Quality: #799, #800, #802, #840, #841, #844.
 
 **needs-human.**
-- #703: the screening rule's gain is within the run-to-run spread. Repeats cost about $15 to $20.
+- Settled since the last summary: the Claude sign-in that reviews use was renewed and is good to 2027-01-22; the owner does the AWS set-up (region, domain, SSH address) after the backlog, so it is not asked.
 - Two-person blind screening (#562).
 - The five gaps left out of the mock-up work.
 
