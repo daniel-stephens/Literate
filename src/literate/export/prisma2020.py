@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.amend import Amendment, amendments
 from literate.core.answers import final_answers
+from literate.core.appraisal import standing
 from literate.core.decisions import FILTER, FULLTEXT, final_decisions, is_person
 from literate.core.dual import screeners_text
 from literate.core.guide import guide_was_adopted
@@ -175,7 +176,7 @@ def _facts(store: Store) -> _Facts:
             sum(1 for d in mine if not is_person(d.by)),
         )
     sources = [a.source for row in final_answers(store).values() for a in row.values()]
-    appraisals: list[Appraisal] = store.read("appraisals")
+    appraisals: list[Appraisal] = standing(store)  # not judgements a relink left behind (#772)
     plans = store.list_versions("synthesis_plan")
     certainty = store.list_versions("certainty")
     reports = store.list_versions("report")

@@ -2481,10 +2481,12 @@ decided.
 A relink after a send-back from appraisal (#772, #801) can change a study's reports or give its
 id to another study. Each appraisal record and `appraisal.needs_person` event carries the study's
 `reports` when it was made, and `made_for` keeps only records made for the study as linked now
-(an older record without `reports` counts while its report is still the study's). A stale agent
-run is left out of `runs`, so the study is unappraised and the next run appraises it again; a
-person's stale judgement is offered as `earlier` to the study its report is in now. Links can be
-changed freely: nothing is refused.
+(an older record without `reports` counts while its report is still the study's). An agent run
+with any stale record is left out of `runs` as a whole, so the study is unappraised and the next
+run appraises it again; a person's stale judgement is offered as `earlier` to the study its
+report is in now (where two meet, one made under the study's id wins, else the newer).
+`standing(store)` gives the records that still stand, which the PRISMA 2020 checklist, the methods
+section and the cost estimate read. Links can be changed freely: nothing is refused.
 
 Appraisal keeps what it can (H8-10). `study_output` checks the output item by item: an item judged
 invalidly (no quote for an answer that needs one, an unknown answer) or not at all is a `Gap` with
