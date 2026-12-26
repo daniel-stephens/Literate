@@ -188,3 +188,26 @@ def test_refusals_write_nothing(client: TestClient, tmp_path: Path) -> None:  # 
     assert waiting.status_code == 409
     assert "nopdf is waiting for its full text" in waiting.json()["detail"]
     assert client.get("/projects/sys/fulltext").json()["counts"]["assessed"] == 0
+
+
+def test_each_report_lists_every_report_of_its_study(
+    client: TestClient,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """#853: "exc" was excluded at title and abstract, so it is not listed at full text, but a
+    report linked with it still names it, as a link that left it out would be refused."""
+    to_fulltext(tmp_path)
+
+    def members() -> dict[str, list[str]]:
+        reports = client.get("/projects/sys/fulltext").json()["reports"]
+        return {r["paper"]: r["study_reports"] for r in reports}
+
+    assert members() == {"inc": ["inc"], "nopdf": ["nopdf"], "uns": ["uns"]}  # each on its own
+    body = {"by": HUMAN, "reports": ["inc", "exc"], "primary": "exc"}
+    assert client.post("/projects/sys/fulltext/studies", json=body).status_code == 200
+    listed = members()
+    assert "exc" not in listed and listed["inc"] == ["inc", "exc"]
+    # so the page can keep "exc" in a new link, which is accepted
+    again = {"by": HUMAN, "reports": ["exc", "inc", "uns"], "primary": "exc"}
+    assert client.post("/projects/sys/fulltext/studies", json=again).status_code == 200
+    assert members()["uns"] == ["exc", "inc", "uns"]

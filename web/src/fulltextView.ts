@@ -17,8 +17,10 @@ export interface FulltextRow extends Row {
   /** The study's primary report now: not always the study's id, which stays when the primary
    * report is relinked to another study (#414). */
   primaryReport: string;
-  /** The other reports of the same study (none when unlinked). */
+  /** The other reports of the same study (none when unlinked), also ones not listed here. */
   linked: string[];
+  /** Titles of linked reports that are not rows here (not sought at full text), by id (#853). */
+  unlisted?: Record<string, string>;
   /** This report is its linked study's primary report. */
   primary: boolean;
 }
@@ -42,10 +44,15 @@ export function fulltextRows(reports: FulltextReport[], papers: Paper[]): Fullte
   const includedByPerson = new Set(
     reports.filter((r) => r.retrieval !== "not_retrieved" && personOf(r)?.decision === "include").map((r) => r.study),
   );
+  const listed = new Set(reports.map((x) => x.paper));
   const rows = reports.map((r): FulltextRow => {
     const person = personOf(r);
     const agent = r.agent ? ({ checks: [], ...r.agent } as AgentDecision) : null;
-    const linked = (members.get(r.study) ?? []).filter((id) => id !== r.paper);
+    // the server's full list of the study's reports; older servers: those listed here (#853)
+    const linked = (r.study_reports ?? members.get(r.study) ?? []).filter((id) => id !== r.paper);
+    const unlisted = Object.fromEntries(
+      linked.filter((id) => !listed.has(id)).map((id) => [id, byId.get(id)?.title ?? id]),
+    );
     const gone = r.retrieval === "not_retrieved";
     const settled = person !== null && person.decision !== "unsure";
     const exempt = linked.length > 0 && includedByPerson.has(r.study);
@@ -65,6 +72,7 @@ export function fulltextRows(reports: FulltextReport[], papers: Paper[]): Fullte
       study: r.study,
       primaryReport: r.primary_report ?? r.study,
       linked,
+      unlisted,
       primary: linked.length > 0 && (r.primary_report ?? r.study) === r.paper,
     };
   });
