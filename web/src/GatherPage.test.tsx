@@ -381,13 +381,17 @@ describe("Gather page", () => {
   });
 
   it("shows the query plan and approves the queries from the dock", async () => {
-    const calls = server(
-      {
-        status: status("gather.search", "awaiting_review"),
-        draft: { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null, plan: PLAN },
+    const project = {
+      status: status("gather.search", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.search", document: "query_plan", version: 1, text: "…", queries_approved_by: null, plan: PLAN },
+    };
+    const calls = server(project, {
+      // approving the queries reopens the checkpoint for the searches, as the server does
+      get "POST /projects/demo/checkpoints/gather.search/approve-queries"() {
+        project.status = status("gather.search", "drafting");
+        return { approved_plan: 1, checkpoint: "gather.search", status: "drafting" };
       },
-      { "POST /projects/demo/checkpoints/gather.search/approve-queries": { approved_plan: 1, checkpoint: "gather.search", status: "drafting" } },
-    );
+    });
     await openGather();
     expect(await screen.findByText('"large language model" AND evaluation')).toBeInTheDocument();
     expect(screen.getByText("5,321 hits · 1 of 1 seeds found")).toBeInTheDocument();
