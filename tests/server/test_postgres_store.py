@@ -350,7 +350,7 @@ def test_only_a_duplicate_key_is_reported_as_existing(
 
 
 def test_the_library_is_read_in_one_query(db: None, tmp_path: Path) -> None:
-    """#548: ``GET …/papers`` read the library one paper at a time, 2,000 queries for 2,000 papers."""
+    """#548: the store reads every paper in one query."""
     from django.test.utils import CaptureQueriesContext
 
     store = _store_type().create(tmp_path, "big", "Big", "systematic")

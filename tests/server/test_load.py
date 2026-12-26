@@ -394,6 +394,7 @@ def test_five_people_deciding_at_once_on_a_large_review_lose_and_repeat_nothing(
     assert set(latest_human_decisions(store)) == set(ids)
     for paper in shared:  # five people's decisions on one paper are five decisions
         assert {d.by for d in decisions if d.paper_id == paper} == set(PEOPLE)
-    # the library stays readable throughout (the bound is loose for a slow CI runner; #548 is the
-    # issue on its speed: about 4 s here on a laptop)
+    # the library stays readable throughout. The bound is loose for a slow, shared CI runner, and
+    # the time includes ``GET /projects/demo`` too; that the route reads the library once, not
+    # paper by paper, is tested exactly in test_papers_route.py (#548)
     assert slowest and max(slowest) < 30, max(slowest)
