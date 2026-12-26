@@ -6,6 +6,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type Citation, type Paper } from "../../api";
+import { METHODS_HEADING, OVERVIEW_HEADING, REFERENCES_HEADING } from "./reportHeadings";
 import PaperViewer from "../../PaperViewer";
 import { readReport, type Block, type EvidenceLine, type Inline } from "./reportView";
 import { REPORT_CHECK_WORDS } from "../../reviewView";
@@ -54,7 +55,7 @@ export default function ReportDocument({ slug, version, text, citations }: Props
                   {/* still a heading, so the questions stay in the page's outline */}
                   <h2 className="report-section-title">
                     <Inlines pieces={section.head.inlines} {...linking} />
-                    {plain(section.head.inlines) === "References" && ` (${countItems(section.blocks)})`}
+                    {plain(section.head.inlines) === REFERENCES_HEADING && ` (${countItems(section.blocks)})`}
                   </h2>
                 </summary>
                 <Blocks blocks={section.blocks} {...linking} />
@@ -288,7 +289,7 @@ function EvidenceList({ lines }: { lines: EvidenceLine[] }) {
 }
 
 /** The report's sections shown open: the methods and the overview. */
-const ALWAYS_OPEN = new Set(["Methods", "Overview"]);
+const ALWAYS_OPEN = new Set([METHODS_HEADING, OVERVIEW_HEADING]);
 
 interface Section {
   head: Extract<Block, { kind: "heading" }> | null;
@@ -316,7 +317,7 @@ function countItems(blocks: Block[]): number {
 /** The References section of the appendix: its heading and what follows, without the Evidence before it. */
 function referencesOf(blocks: Block[]): Block[] {
   const start = blocks.findIndex(
-    (b) => b.kind === "heading" && b.level === 2 && plain(b.inlines) === "References",
+    (b) => b.kind === "heading" && b.level === 2 && plain(b.inlines) === REFERENCES_HEADING,
   );
   return start === -1 ? [] : blocks.slice(start);
 }

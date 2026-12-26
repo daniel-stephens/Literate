@@ -172,6 +172,16 @@ SYNTHESIS_OUTPUT_SCHEMA: dict[str, Any] = {
 and :func:`synthesis_output_rules`."""
 
 
+METHODS_HEADING = "Methods"
+OVERVIEW_HEADING = "Overview"
+REFERENCES_HEADING = "References"
+EVIDENCE_HEADING = "Evidence"
+"""The report's level-2 headings the Synthesis page goes by (#418): it keeps Methods and Overview
+open, reads the Evidence lines for its citation panel, and finds the References in the appendix.
+The page has the same names in
+``web/src/features/synthesis/reportHeadings.ts``, and a test checks the two agree."""
+
+
 def synthesis_output_schema(protocol: Protocol) -> dict[str, Any]:
     """:data:`SYNTHESIS_OUTPUT_SCHEMA` for ``protocol``: ``research_questions`` is required when it
     has research questions and absent (so refused) when it has none (H6-19)."""
@@ -353,7 +363,7 @@ def report_with_checks(
         "",
         f"**Review question.** {_plain(protocol.review_question)}",
         "",
-        "## Methods",
+        f"## {METHODS_HEADING}",
         "",
         (
             f"Records identified: {counts.records_from_databases} from databases, "
@@ -364,7 +374,7 @@ def report_with_checks(
         ),
         *methods,
         "",
-        "## Overview",
+        f"## {OVERVIEW_HEADING}",
         "",
         prose(synthesis.overview),
     ]
@@ -415,7 +425,13 @@ def report_with_checks(
     from literate.core.report_checks import check_report, checks_section
 
     checks = check_report(synthesis, store, protocol, answers, cited, included_ids)
-    lines += [*summary, *checks_section(checks, keys, prose, _plain), "", "## Evidence", ""]
+    lines += [
+        *summary,
+        *checks_section(checks, keys, prose, _plain),
+        "",
+        f"## {EVIDENCE_HEADING}",
+        "",
+    ]
     for pid in cited:
         lines += [f"### [{keys[pid]}] {_plain(papers[pid].title)}", ""]
         for question in protocol.extract_questions:
@@ -435,7 +451,7 @@ def report_with_checks(
             else:
                 lines.append(f"- {qid}: not reported ({final.source})")
         lines.append("")
-    lines += ["## References", ""]
+    lines += [f"## {REFERENCES_HEADING}", ""]
     lines += [f"- [{keys[pid]}] {_reference(papers[pid])}" for pid in cited]
     return "\n".join(lines).rstrip() + "\n", checks
 
@@ -506,7 +522,7 @@ def cited_papers(synthesis: Synthesis, included: list[str]) -> list[str]:
 def report_cited(store: Store, report: str) -> list[str]:
     """The included papers a rendered report lists under References, in library order: the
     report's citations, as :func:`render_report` writes them (keep the two in step)."""
-    _, found, references = report.rpartition("\n## References\n")
+    _, found, references = report.rpartition(f"\n## {REFERENCES_HEADING}\n")
     if not found:
         return []
     included = included_papers(store)

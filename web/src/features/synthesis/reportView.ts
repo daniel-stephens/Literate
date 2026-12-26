@@ -9,6 +9,8 @@
 // from a PDF is not markup). Any bracket shaped like a key group, `[sic]` or `[12]` too, becomes a
 // `cite` piece; the page links only the keys the server listed and shows the rest as written.
 
+import { EVIDENCE_HEADING } from "./reportHeadings";
+
 export type Inline =
   | { kind: "text"; text: string }
   | { kind: "strong"; children: Inline[] }
@@ -180,7 +182,7 @@ export function evidenceLine(text: string): EvidenceLine {
 /** The report split into its body, its folded appendix and each cited paper's evidence. */
 export function readReport(markdown: string): Report {
   const lines = markdown.split("\n");
-  const start = lines.indexOf("## Evidence");
+  const start = lines.indexOf(`## ${EVIDENCE_HEADING}`);
   const body = blocks(start === -1 ? markdown : lines.slice(0, start).join("\n"));
   const appendix = start === -1 ? [] : blocks(lines.slice(start).join("\n"), true);
   const evidence: Record<string, EvidenceLine[]> = {};
