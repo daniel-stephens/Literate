@@ -4,7 +4,7 @@
 // its source. The pieces come from fileFormats.ts and are rendered as React elements only, so
 // nothing in a file becomes HTML.
 import { Fragment, useEffect, useId, useMemo, useState } from "react";
-import { api } from "./api";
+import { api } from "../../api";
 import { bibtex, csv, fileKind, flowchart, markdown, prettyJson, type BibEntry, type Block, type Inline } from "./fileFormats";
 import FlowDiagram from "./FlowDiagram";
 

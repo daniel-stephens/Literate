@@ -5,10 +5,10 @@
 // and Overview stay open; each other section and the References fold (H5-16).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, type Citation, type Paper } from "./api";
-import PaperViewer from "./PaperViewer";
+import { api, type Citation, type Paper } from "../../api";
+import PaperViewer from "../../PaperViewer";
 import { readReport, type Block, type EvidenceLine, type Inline } from "./reportView";
-import { REPORT_CHECK_WORDS } from "./reviewView";
+import { REPORT_CHECK_WORDS } from "../../reviewView";
 
 interface Props {
   slug: string;

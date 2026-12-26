@@ -1150,6 +1150,18 @@ its own (the protocol page) still does. Everything outside that place stays as i
 anything typed and not saved. Only a failed fetch is caught there; an error thrown by the page
 itself goes on to whatever is above it.
 
+### A folder per feature (`web/src/features/`, H14-2e, #861)
+
+A feature's pages and panels, their stylesheets, the modules only they use and their tests live
+in `web/src/features/<feature>/`. `synthesis` is the first (the Synthesis page, the synthesis
+plan, the certainty table, the report and its citations, the reporting details, the downloads and
+their viewers); the others follow one feature per PR: project, chat, appraisal, review, gather,
+filter (with full text) and scoping. What more than one feature uses stays where it is:
+`components/` (shared components) and `data/` (loading), and at the top `App.tsx`, `main.tsx`,
+`routes.ts`, `api.ts`, `access.ts`, `stages.ts` and the small modules every page reads
+(`reviewConfig.ts`, `CostEstimate.tsx`). A module moves with its feature only when no other
+feature imports it.
+
 ### Loading data (`web/src/data/useLoad.ts`, H14-2a)
 
 A component that shows something from the API loads it with `useLoad(key, load, { revision })` and
@@ -2598,7 +2610,7 @@ record that the review is not registered (`not_registered`, #747; refused togeth
 registration): item 24a of the PRISMA 2020 checklist then says so, with who recorded it, where it
 otherwise says nothing is recorded; `literate reporting <slug> --not-registered --by <id>` records it
 from the command line, keeping the other details. `literate.api.reporting`
-serves `GET` and `PUT /projects/{slug}/reporting`; `web/src/ReportingDetails.tsx` is its form on a
+serves `GET` and `PUT /projects/{slug}/reporting`; `web/src/features/synthesis/ReportingDetails.tsx` is its form on a
 systematic review's Synthesis page. The server's keys come from its environment (`.env` through
 `make server` or compose's `env_file`). `literate.export.methods.agent_roles` counts completed `agent.run`
 events per agent id for the methods' "Use of AI" section, and

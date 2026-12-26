@@ -1,9 +1,9 @@
-import { asReadOnlyMember } from "./readOnlyMember.testing";
+import { asReadOnlyMember } from "../../readOnlyMember.testing";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import StageView from "./StageView";
-import type { ProjectStatus } from "./api";
+import StageView from "../../StageView";
+import type { ProjectStatus } from "../../api";
 
 function status(state: ProjectStatus["status"], changes: Partial<ProjectStatus> = {}): ProjectStatus {
   return {

@@ -2,9 +2,9 @@
 // as a new version and approves one version by name. Synthesis is refused until a version is
 // approved, so this panel comes first on the Synthesis page.
 import { useState } from "react";
-import { api, type Outcome, type PlanGroup, type SynthesisMethod, type SynthesisPlan, type SynthesisPlanView } from "./api";
-import { useJob } from "./useJob";
-import { useCanAct, READ_ONLY } from "./access";
+import { api, type Outcome, type PlanGroup, type SynthesisMethod, type SynthesisPlan, type SynthesisPlanView } from "../../api";
+import { useJob } from "../../useJob";
+import { useCanAct, READ_ONLY } from "../../access";
 
 export const METHODS: Record<SynthesisMethod, string> = {
   vote_counting_direction_of_effect: "Vote counting based on direction of effect",

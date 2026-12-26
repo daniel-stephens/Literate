@@ -5,15 +5,15 @@
 // synthesis plan and certainty table first, then its registration, funding and competing
 // interests (H8-13); the report waits for an approved plan.
 import { useState } from "react";
-import { api, type Citation, type ProjectStatus } from "./api";
-import { useLoad } from "./data/useLoad";
+import { api, type Citation, type ProjectStatus } from "../../api";
+import { useLoad } from "../../data/useLoad";
 import CertaintyPanel from "./CertaintyPanel";
 import ReportDocument from "./ReportDocument";
 import ReportingDetails from "./ReportingDetails";
 import SynthesisPlanPanel from "./SynthesisPlanPanel";
-import { CostEstimate } from "./CostEstimate";
-import { useJob } from "./useJob";
-import { useCanAct, READ_ONLY } from "./access";
+import { CostEstimate } from "../../CostEstimate";
+import { useJob } from "../../useJob";
+import { useCanAct, READ_ONLY } from "../../access";
 
 interface Props {
   slug: string;
