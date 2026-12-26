@@ -81,7 +81,23 @@ function useServerConfig(): ServerConfig | null {
 /** The small status for the stage header; clicking it opens the Project page. */
 export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void }) {
   const { config } = useReviewConfig(slug);
-  const { result, checking, error } = useLlmStatus(config);
+  const named = config?.connection ?? null;
+  // runs use the named connection, so the review's own provider and model are not tested (#615)
+  const { result, checking, error } = useLlmStatus(named === null ? config : null);
+  if (named !== null) {
+    return (
+      <button
+        type="button"
+        className="llm-pill"
+        onClick={onOpen}
+        title="Runs on a model connection: not tested here"
+        aria-label="LLM connection: runs on a model connection"
+      >
+        <span className="dot" aria-hidden="true" />
+        LLM · model connection
+      </button>
+    );
+  }
   const { tone, word } = stateOf(result, checking, error);
   const model = result?.model ?? config?.model ?? null;
   return (
