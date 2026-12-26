@@ -169,4 +169,16 @@ describe("ReportingDetails", () => {
     expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
     expect(save).toHaveFocus();
   });
+
+  it("does not fold what was saved before sign-off when the review is signed off (#780)", async () => {
+    const calls = server(NONE);
+    const view = render(<ReportingDetails slug="demo" person="dana" />);
+    await userEvent.type(await screen.findByLabelText("Funding"), "NIST internal");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "false"));
+    view.rerender(<ReportingDetails slug="demo" person="dana" folded />); // the report is approved
+    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Funding")).toBeVisible();
+  });
 });

@@ -92,7 +92,11 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
         competing_interests: current.interests,
       });
       setForm(toForm(stored));
-      setSaved(true); // the fold stays as loaded: changing it would remount the form and lose focus
+      // while not folded the wrapper is not drawn, so what is on record can change without a
+      // remount (a later sign-off must not hide it); while folded it stays as it is, or the swap
+      // would remount the form and lose focus (#780)
+      if (!folded) setOnRecord(recorded(toForm(stored)));
+      setSaved(true);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -163,8 +167,9 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
     </section>
   );
   // After sign-off an empty form is five blank fields above the report: one line that opens them.
-  // Once something is on record the form shows as it is. This is decided on what was loaded only:
-  // a save does not change it, as switching the wrapper would remount the form and lose focus (#780).
+  // Once something is on record the form shows as it is. A save made while folded does not change
+  // it, as switching the wrapper would remount the form and lose focus (#780); one made before
+  // sign-off does, so the sign-off does not fold what was just recorded.
   if (folded && !onRecord) {
     return (
       <details className="reporting-fold">

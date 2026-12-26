@@ -85,7 +85,7 @@ button.approve:hover:not(:disabled) { background: #155236; }
 button.small { padding: 0.2rem 0.6rem; font-size: 0.8125rem; border-radius: 0.45rem; }
 button.link { padding: 0; border: 0; background: none; color: inherit; text-decoration: underline; font-weight: 600; }
 button.link:hover:not(:disabled) { background: none; }
-button:disabled { opacity: 0.45; cursor: not-allowed; }
+button:disabled, button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
   outline: 2px solid var(--accent);
