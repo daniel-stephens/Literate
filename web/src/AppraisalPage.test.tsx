@@ -1,5 +1,5 @@
 import { asReadOnlyMember } from "./readOnlyMember.testing";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CHECK_WORDS } from "./reviewView";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -135,6 +135,7 @@ function server(state: ProjectStatus["status"], routes: Record<string, Route> = 
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 async function open(person = "dana") {
@@ -543,6 +544,36 @@ describe("Appraisal page", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Save my judgement" }));
     await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/override")).toHaveLength(1));
     expect(posted(calls, "/projects/demo/appraisal/override")[0]).toMatchObject({ item: "4", judgement: "yes", paper: "p-long" });
+  });
+
+  it("draws only the grid rows near its view with many studies, and gives focus back to the opened cell (H14-3b)", async () => {
+    // every judgement is the agent's, open for the person: j steps from study to study
+    const many = { tool: TOOL, studies: Array.from({ length: 400 }, (_, i) => study(`s-${String(i).padStart(3, "0")}`, [judgement(`s-${String(i).padStart(3, "0")}`, "4")])) };
+    server("awaiting_review", {}, many);
+    const grid = await open();
+    const heads = () => within(grid).queryAllByRole("rowheader");
+    await waitFor(() => expect(heads().length).toBeGreaterThan(3));
+    expect(heads().length).toBeLessThan(60);
+    expect(within(grid).getByRole("table")).toHaveAttribute("aria-rowcount", "401");
+    const cell = within(grid).getAllByRole("button", { name: /^4 for / })[1];
+    const name = cell.getAttribute("aria-label")!;
+    await userEvent.click(cell);
+    await screen.findByRole("dialog");
+    // step on to other studies: focus still goes back to the cell the panel was opened from
+    await userEvent.keyboard("j");
+    await userEvent.keyboard("j");
+    vi.spyOn(HTMLTableSectionElement.prototype, "getBoundingClientRect").mockReturnValue({ top: -120 * 300 } as DOMRect);
+    await act(async () => {
+      document.dispatchEvent(new Event("scroll"));
+      await new Promise((done) => requestAnimationFrame(() => done(null)));
+    });
+    // the scroll was followed: a study around row 300 is drawn, with its place in the grid
+    const far = heads().find((th) => th.textContent?.includes("s-300"));
+    expect(far).toBeDefined();
+    expect(far!.closest("tr")).toHaveAttribute("aria-rowindex", "302");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(grid).getByRole("button", { name })).toHaveFocus();
   });
 
   it("corrects a study's design with a reason", async () => {

@@ -9,7 +9,8 @@
 // person's own judgement; a study's design can be corrected, with a reason, from its row.
 import "./AppraisalPage.css";
 import { useCanAct, cannot } from "./access";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useVisibleRows } from "./components/visibleRows";
 import {
   api,
   type AppraisalCriterion,
@@ -133,6 +134,18 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
     () => (view ? view.studies.map(withGaps).map((s, i) => ({ s, i })).sort((a, b) => urgency(a.s) - urgency(b.s) || a.i - b.i).map((x) => x.s) : []),
     [view],
   );
+  // a grid of thousands of studies draws only the rows near its view (H14-3b). The study whose cell
+  // opened the panel stays drawn while it is open and after: the panel gives focus back to that
+  // cell when it closes (#762), even after stepping or confirming on to other studies
+  const [kept, setKept] = useState<string | null>(null);
+  const [wasOpen, setWasOpen] = useState(false);
+  if ((open !== null) !== wasOpen) {
+    setWasOpen(open !== null);
+    if (open !== null) setKept(open.study);
+  }
+  // a study's open "Correct design" form keeps its row too, so scrolling away never unmounts it
+  const keepStudy = designing?.study ?? kept;
+  const { ref: rowsRef, pieces } = useVisibleRows(rows.length, { rowHeight: 120, keep: rows.findIndex((r) => r.study_id === keepStudy) });
   // the order j and k walk: row by row, each study's judgements as the API orders them
   const queue = useMemo(() => rows.flatMap((s) => s.judgements.map((r) => ({ study: s.study_id, item: r.item_id, open: isOpen(r) }))), [rows]);
   const openStudy = open ? rows.find((s) => s.study_id === open.study) ?? null : null;
@@ -327,9 +340,9 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
       ) : (
         <section className="grid-card" aria-label="Judgements by study">
           <div className="grid-scroll">
-            <table className="answer-grid">
+            <table className="answer-grid" aria-rowcount={rows.length + 1}>
               <thead>
-                <tr>
+                <tr aria-rowindex={1}>
                   <th scope="col" className="paper-col">
                     Study
                   </th>
@@ -341,13 +354,21 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
                   ))}
                 </tr>
               </thead>
-              <tbody>
-                {rows.map((study) => {
+              <tbody ref={rowsRef as RefObject<HTMLTableSectionElement>}>
+                {pieces.map((piece) => {
+                  if (!("row" in piece)) {
+                    return (
+                      <tr key={piece.key} data-spacer="true" aria-hidden="true">
+                        <td colSpan={columns.length + 1} style={{ height: piece.room, padding: 0, border: 0 }} />
+                      </tr>
+                    );
+                  }
+                  const study = rows[piece.row];
                   const left = study.judgements.filter((r) => isOpen(r) && !isGap(r)).length;
                   const editingDesign = designing?.study === study.study_id ? designing : null;
                   const byItem = new Map(study.judgements.map((r) => [r.item_id, r]));
                   return (
-                    <tr key={study.study_id}>
+                    <tr key={study.study_id} aria-rowindex={piece.row + 2}>
                       <th scope="row" className="paper-col">
                         <span className="queue-title">{title(study)}</span>
                         <span className="queue-meta">
