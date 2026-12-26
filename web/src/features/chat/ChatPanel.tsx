@@ -52,6 +52,12 @@ function keepHidden(cramped: boolean, hidden: boolean): void {
 
 /** `viewing` is the stage shown beside the chat; null means the project's current stage. `person`
  * is who attaches documents (the chat itself needs no name). */
+type Place = { checkpoint: string; status: Status } | null;
+/** The scoping interview is open: a message talks to it (before the draft awaits review). */
+const interviewing = (at: Place) => at?.checkpoint === "scoping" && at.status !== "awaiting_review" && at.status !== "approved";
+/** A scoping draft awaits review: a message asks the agent to revise it. */
+const draftInReview = (at: Place) => at?.checkpoint === "scoping" && at.status === "awaiting_review";
+
 export default function ChatPanel({
   slug,
   viewing = null,
@@ -106,10 +112,9 @@ export default function ChatPanel({
   const hidden = cramped ? choice.cramped : choice.other;
   const setHidden = (value: boolean) => setChoice((now) => (cramped ? { ...now, cramped: value } : { ...now, other: value }));
   const onScoping = place !== null && shown === "scoping";
-  const scoping =
-    place?.checkpoint === "scoping" && place.status !== "awaiting_review" && place.status !== "approved";
+  const scoping = interviewing(place);
   // a draft awaiting review: a message asks for changes, and the agent drafts the next version
-  const revisable = place?.checkpoint === "scoping" && place.status === "awaiting_review";
+  const revisable = draftInReview(place);
   // once scoping is approved the interview is over: its last question is no longer pending, so it
   // loses its "Why I ask / For example" and a line after it says what the chat is for now
   const scopingDone =
@@ -363,17 +368,16 @@ export default function ChatPanel({
       // Right after Start scoping the panel may still hold the project's place until the stage's
       // events reach it: read where the review is before sending, so the message reaches the
       // interview and not the chat agent (#468). Only before scoping, so a turn costs no extra read.
+      // A failed read goes to the catch below, which gives the text back and says why: sending on
+      // the old place would take the message to the chat agent again.
       let at = place;
       if (at === null || at.checkpoint === "project") {
-        const fresh = await api.status(slug).catch(() => null);
-        if (fresh) {
-          at = { checkpoint: fresh.checkpoint, status: fresh.status };
-          setPlace(at);
-        }
+        const ticket = placeLoads.start(slug); // ordered with the panel's other reads of the place
+        const fresh = await api.status(slug);
+        at = { checkpoint: fresh.checkpoint, status: fresh.status };
+        if (ticket.take()) setPlace(at);
       }
-      const interview = at?.checkpoint === "scoping" && at.status !== "awaiting_review" && at.status !== "approved";
-      const toRevise = at?.checkpoint === "scoping" && at.status === "awaiting_review";
-      if (interview) {
+      if (interviewing(at)) {
         // the interview: the agent asks what it needs and drafts only when asked
         setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
         setText("");
@@ -382,7 +386,7 @@ export default function ChatPanel({
         setPending(reply.ok && typeof reply.pending === "string");
         if (!reply.ok) setError(`The scoping agent could not answer: ${reply.reason}`);
         setRevision((n) => n + 1);
-      } else if (toRevise) {
+      } else if (draftInReview(at)) {
         setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
         setText("");
         setRevising(true);

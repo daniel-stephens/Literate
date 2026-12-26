@@ -648,6 +648,23 @@ describe("ChatPanel", () => {
     expect(posted).toEqual([]); // the general chat was not used
   });
 
+  it("gives the text back and says why when that read of the review fails (#468)", async () => {
+    checkpoint = "project";
+    stub(() => [200, { ok: true, reply: "the chat agent", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 }]);
+    render(<ChatPanel slug="demo" person="dana" />);
+    await openChat();
+    await screen.findByText("Ask about the review, its papers or what to do next.");
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      url === "/api/projects/demo" ? new Response(JSON.stringify({ detail: "the server is busy" }), { status: 503 }) : base(url, init),
+    );
+    await userEvent.type(screen.getByLabelText("Message"), "Chatbots and wellbeing");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText(/the server is busy/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Message")).toHaveValue("Chatbots and wellbeing");
+    expect(posted).toEqual([]); // not sent to the chat agent on the old place
+  });
+
   it("revises a draft awaiting review from a message, with the person's name", async () => {
     checkpoint = "scoping";
     stageStatus = "awaiting_review";
