@@ -21,3 +21,20 @@ test("a page's code that could not be fetched is fetched again on Try again", as
   expect(asked).toBe(2);
   expect(await page.evaluate(() => document.activeElement?.className)).toBe("on-demand-place");
 });
+
+test("the protocol page still scrolls after its code is fetched on Try again", async ({ page }) => {
+  await startReview(page, "Scoping", "On demand protocol");
+  await approveProtocol(page);
+  let gone = true;
+  await page.route(/\/ProtocolPage\.tsx|\/ProtocolPage-[\w-]+\.js/, (route) => (gone ? route.fulfill({ status: 503, body: "gone" }) : route.continue()));
+  await page.getByRole("link", { name: "protocol v1" }).click();
+  await expect(page.getByText("This part of the page could not be loaded.")).toBeVisible();
+  gone = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(".protocol-page")).toBeVisible();
+  // a short window, so the page's content is taller than its place: it scrolls, within the window
+  await page.setViewportSize({ width: 1280, height: 420 });
+  const sizes = await page.locator(".protocol-page").evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, bottom: el.getBoundingClientRect().bottom }));
+  expect(sizes.scroll).toBeGreaterThan(sizes.client);
+  expect(sizes.bottom).toBeLessThanOrEqual(420);
+});
