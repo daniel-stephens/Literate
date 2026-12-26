@@ -1,10 +1,10 @@
-import { asReadOnlyMember } from "./readOnlyMember.testing";
+import { asReadOnlyMember } from "../../readOnlyMember.testing";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import StageView from "./StageView";
-import type { ProjectStatus } from "./api";
-import { FakeEventSource } from "./setupTests";
+import StageView from "../../StageView";
+import type { ProjectStatus } from "../../api";
+import { FakeEventSource } from "../../setupTests";
 
 function status(state: ProjectStatus["status"]): ProjectStatus {
   return {

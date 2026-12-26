@@ -2,11 +2,11 @@
 // force rule by rule with the papers each rule came from, and a newer draft to adopt. The guide
 // agent drafts from the person's decisions, notes and Filter chat; only the person adopts (rule 1).
 import { useEffect, useState } from "react";
-import { api, type Guide, type GuideRule, type ScreeningNote } from "./api";
+import { api, type Guide, type GuideRule, type ScreeningNote } from "../../api";
 import { MAX_NOTE, type Criterion } from "./filterView";
-import { Working } from "./PaperUpload";
-import { useJob } from "./useJob";
-import { useCanAct, cannot } from "./access";
+import { Working } from "../../PaperUpload";
+import { useJob } from "../../useJob";
+import { useCanAct, cannot } from "../../access";
 
 interface Props {
   slug: string;

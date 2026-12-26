@@ -3,10 +3,10 @@
 // the next round, and sees where the agent decided differently. The agent's verdicts on papers the
 // person has not labelled are never shown (rule 5): the API does not return them.
 import { useState } from "react";
-import { api } from "./api";
-import { useLoad } from "./data/useLoad";
-import { Working } from "./PaperUpload";
-import { useJob } from "./useJob";
+import { api } from "../../api";
+import { useLoad } from "../../data/useLoad";
+import { Working } from "../../PaperUpload";
+import { useJob } from "../../useJob";
 
 interface Props {
   slug: string;

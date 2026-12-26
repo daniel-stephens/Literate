@@ -4,10 +4,10 @@
 // reason, a protocol criterion or "other" in words; reports of one study are linked under a
 // primary report and count once. The paper table is the title/abstract one (FilterPage `Queue`).
 // `FilterSteps` puts the two steps side by side when the review type has both.
-import { useCanAct } from "./access";
+import { useCanAct } from "../../access";
 import { useMemo, useState } from "react";
-import { api, type Paper, type ProjectStatus } from "./api";
-import { useLoad } from "./data/useLoad";
+import { api, type Paper, type ProjectStatus } from "../../api";
+import { useLoad } from "../../data/useLoad";
 import { Disagreements, dualBlockers, dualPhase, useDual } from "./DualScreening";
 import FilterPage, { Queue } from "./FilterPage";
 import { DECISION_WORDS, filterFacts } from "./filterView";
@@ -23,13 +23,13 @@ import {
   type FulltextChip,
   type FulltextRow,
 } from "./fulltextView";
-import PaperViewer from "./PaperViewer";
-import { Working } from "./PaperUpload";
+import PaperViewer from "../../PaperViewer";
+import { Working } from "../../PaperUpload";
 import { Retrieval, StudyLink } from "./ReportRecords";
-import { FILTER_STEPS } from "./stages";
-import { CostEstimate } from "./CostEstimate";
-import { useJob } from "./useJob";
-import { Blockers } from "./Workbench";
+import { FILTER_STEPS } from "../../stages";
+import { CostEstimate } from "../../CostEstimate";
+import { useJob } from "../../useJob";
+import { Blockers } from "../../Workbench";
 
 const FULLTEXT = "filter.fulltext";
 

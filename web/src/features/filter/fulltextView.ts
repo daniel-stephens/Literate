@@ -2,7 +2,7 @@
 // the library: one row per report sought, in the same shape as the title/abstract rows so the
 // same paper table draws them, what still needs the person, and the counts in words. Pure
 // functions, so the step itself only draws.
-import type { FulltextCounts, FulltextReport, Paper } from "./api";
+import type { FulltextCounts, FulltextReport, Paper } from "../../api";
 import type { AgentDecision, PersonDecision, Row } from "./filterView";
 
 /** The reason an exclusion names when no protocol criterion covers it (core/decisions.py OTHER). */

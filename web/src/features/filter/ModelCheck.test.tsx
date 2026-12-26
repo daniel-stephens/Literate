@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ModelCheck, { checkedModel } from "./ModelCheck";
-import type { ModelCheck as Check, ModelConnection } from "./api";
+import type { ModelCheck as Check, ModelConnection } from "../../api";
 
 const RESULT: Check = {
   model: "gpt-4.1",

@@ -5,11 +5,11 @@
 // disagreements with both sides' reasons, and the phase's agreement, Cohen's kappa, prevalence of
 // includes and the agent's recall, all from the agent's decision as it stood before the reveal.
 import { useEffect, useState } from "react";
-import { ApiError, api, type DualDisagreement, type DualPhase, type DualState } from "./api";
+import { ApiError, api, type DualDisagreement, type DualPhase, type DualState } from "../../api";
 import { DECISION_WORDS, kappaWords, type Criterion, type DecisionValue } from "./filterView";
 import { OTHER } from "./fulltextView";
 import { MAX_REASON } from "./reasonLines";
-import { count } from "./Workbench";
+import { count } from "../../Workbench";
 
 const FULLTEXT = "filter.fulltext";
 

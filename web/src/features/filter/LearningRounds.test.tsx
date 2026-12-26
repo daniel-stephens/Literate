@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LearningRounds from "./LearningRounds";
-import type { RoundsView } from "./api";
+import type { RoundsView } from "../../api";
 
 const TITLES = new Map([
   ["p-1", "MDBench"],

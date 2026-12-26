@@ -3,12 +3,12 @@
 // per-criterion checklist and the person's decision. A calibration paper the person has not
 // labelled hides the agent's verdict, so the label is the person's own (rule 5). Approve and
 // Send back stay in the decision dock; this page says what still blocks approval.
-import { useCanAct, cannot } from "./access";
+import { useCanAct, cannot } from "../../access";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { useVisibleRows } from "./components/visibleRows";
-import { api, type Paper, type ProjectStatus } from "./api";
-import { useLoad } from "./data/useLoad";
-import PaperViewer from "./PaperViewer";
+import { useVisibleRows } from "../../components/visibleRows";
+import { api, type Paper, type ProjectStatus } from "../../api";
+import { useLoad } from "../../data/useLoad";
+import PaperViewer from "../../PaperViewer";
 import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
 import BlindCheck from "./BlindCheck";
 import MissRate from "./MissRate";
@@ -16,10 +16,10 @@ import ModelCheck from "./ModelCheck";
 import { Disagreements, HiddenVerdict, dualBlockers, dualPhase, useDual } from "./DualScreening";
 import LearningRounds from "./LearningRounds";
 import ScreeningGuide from "./ScreeningGuide";
-import { Working } from "./PaperUpload";
-import { CostEstimate } from "./CostEstimate";
-import { useJob } from "./useJob";
-import { Blockers, Chips, Steps, count, typing } from "./Workbench";
+import { Working } from "../../PaperUpload";
+import { CostEstimate } from "../../CostEstimate";
+import { useJob } from "../../useJob";
+import { Blockers, Chips, Steps, count, typing } from "../../Workbench";
 import {
   CHIPS,
   DECISION_WORDS,

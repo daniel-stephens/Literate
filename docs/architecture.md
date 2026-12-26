@@ -1750,12 +1750,12 @@ newest first. Any member who may write (owner or reviewer) may check the server'
 model connection the review already names; naming a connection needs an owner of the project and
 the connection to be theirs (403, else 422), as naming it in the config does (H13-6a2).
 
-The Filter page's "Check a model" panel (`web/src/ModelCheck.tsx`, H13-6c) offers the review's own
-model (no runtime, model or connection in the body), each ready runtime of the server with its
-default model, and, for an owner, their own connections; a size of 10 to 50 with the estimate for it
-(`GET …/cost-estimate?run=screening.model_check&size=N`, on the review's model) before it starts.
-It follows the job and lists the latest checks. It is not shown in a two-reviewer review, whose
-papers are decided blind: a check's disagreements show a person's decisions.
+The Filter page's "Check a model" panel (`web/src/features/filter/ModelCheck.tsx`, H13-6c) offers
+the review's own model (no runtime, model or connection in the body), each ready runtime of the
+server with its default model, and, for an owner, their own connections; a size of 10 to 50 with the
+estimate for it (`GET …/cost-estimate?run=screening.model_check&size=N`, on the review's model)
+before it starts. It follows the job and lists the latest checks. It is not shown in a two-reviewer
+review, whose papers are decided blind: a check's disagreements show a person's decisions.
 
 ## The decision record, bulk confirm and the manual path (H3-3)
 
@@ -2538,12 +2538,13 @@ person's include or exclude on every sought report not marked not retrieved or l
 study. `fulltext_counts` gives the PRISMA 2020 full-text boxes, and `literate.export.fulltext` writes
 `reports/fulltext_excluded.csv` (item 16b). The routes are in `literate.api.fulltext`.
 
-On the web (H8-3b) `FilterSteps` (`web/src/FulltextPage.tsx`) shows the Filter page as two steps when
-the project's `checkpoints` include `filter.fulltext`. The Full text step draws its reports in the
-title/abstract page's `Queue`, which takes the step's own chips and flags; `web/src/fulltextView.ts`
-turns `GET …/fulltext` into its rows and mirrors `every_report_settled` for what needs the person.
-Each report carries `study_reports`, every report of its study, so the link form also offers a
-linked report that is not sought at full text, marked "(not at full text)" (#853).
+On the web (H8-3b) `FilterSteps` (`web/src/features/filter/FulltextPage.tsx`) shows the Filter page
+as two steps when the project's `checkpoints` include `filter.fulltext`. The Full text step draws
+its reports in the title/abstract page's `Queue`, which takes the step's own chips and flags;
+`web/src/features/filter/fulltextView.ts` turns `GET …/fulltext` into its rows and mirrors
+`every_report_settled` for what needs the person. Each report carries `study_reports`, every report
+of its study, so the link form also offers a linked report that is not sought at full text, marked
+"(not at full text)" (#853).
 
 ## Independent blind screening (`literate.core.dual`, H8-4a)
 
@@ -2580,12 +2581,13 @@ title and abstract, then `fulltext_decision` and the same four prefixed `fulltex
 full-text phase (#415), empty for a paper not screened there or whose report was later marked
 not retrieved.
 
-On the web (H8-4b) `web/src/DualScreening.tsx` reads `GET /dual`: when `dual` is true, the Filter
-page and the Full text step offer no **Agree with the agent**, say "Hidden until you decide" for a
-paper in the filter view's `hidden` fact or a full-text report with `hidden: true`, and show the
-`Disagreements` panel (both decisions with their reasons, the phase figures, the adjudication form,
-and the API's message when `StageView` had an approval refused). Each disagreement carries
-`person_reason`, `agent_reason` and `adjudication_reason` (and the criteria) for it.
+On the web (H8-4b) `web/src/features/filter/DualScreening.tsx` reads `GET /dual`: when `dual` is
+true, the Filter page and the Full text step offer no **Agree with the agent**, say "Hidden until
+you decide" for a paper in the filter view's `hidden` fact or a full-text report with `hidden:
+true`, and show the `Disagreements` panel (both decisions with their reasons, the phase figures, the
+adjudication form, and the API's message when `StageView` had an approval refused). Each
+disagreement carries `person_reason`, `agent_reason` and `adjudication_reason` (and the criteria)
+for it.
 
 ## Synthesis plan (`literate.core.synthesis_plan`, H8-6a)
 

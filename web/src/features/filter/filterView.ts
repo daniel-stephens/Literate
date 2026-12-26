@@ -1,7 +1,7 @@
 // What the Filter page shows, worked out from the filter checkpoint's facts (core/views.py
 // `_show_filter`) and the library: one row per paper, what needs the person, and what still
 // blocks approval. Pure functions, so the page itself only draws.
-import type { Paper } from "./api";
+import type { Paper } from "../../api";
 
 export type DecisionValue = "include" | "exclude" | "unsure";
 export type Verdict = "met" | "not_met" | "unclear";
