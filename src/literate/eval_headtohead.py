@@ -347,6 +347,7 @@ def run_screen(
     model: str = DEFAULT_MODEL,
     max_usd: float = DEFAULT_MAX_USD,
     preflight: Callable[[], None] | None = None,
+    runs: int = 1,
 ) -> HeadToHeadResult:
     """Run the ``screen`` mode (see the module doc) in the new systematic project ``slug``.
 
@@ -375,8 +376,11 @@ def run_screen(
     estimates, runtime_name = _estimates(key, ids, runtime_for, model)
     low = round(sum(e.low_usd for e in estimates), 6)
     high = round(sum(e.high_usd for e in estimates), 6)
-    if high > max_usd + 1e-9:
-        raise EvalError(f"the estimate is ${low:.2f}-${high:.2f}, above --max-usd ${max_usd:.2f}")
+    if high * runs > max_usd + 1e-9:  # ``runs``: this run is one of that many (#925)
+        what = "the estimate" if runs == 1 else f"the estimate of {runs} runs"
+        raise EvalError(
+            f"{what} is ${low * runs:.2f}-${high * runs:.2f}, above --max-usd ${max_usd:.2f}"
+        )
     started = time.perf_counter()
     flow = ProjectFlow.create(root, slug, f"Head to head: {key.name}", "systematic")
     tracker = CostTracker(flow.store, budget_usd=budget_from_env())
@@ -534,3 +538,101 @@ class _Driver:
             )
             for pid, p in self.by_id.items()
         ]
+
+
+MEASURES = ("recall", "specificity", "precision", "kappa", "pabak", "mcc")
+"""The screening measures whose spread over repeated runs is reported (#925)."""
+
+
+class Spread(BaseModel):
+    """One measure over repeated runs: the mean and range of the runs that measured it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    n: int
+    mean: float
+    min: float
+    max: float
+
+
+class RepeatedResult(BaseModel):
+    """``eval-headtohead screen --repeats N``: every run's result, and each measure's spread per
+    stage (``title_abstract``, ``full_text``, ``combined``) over the runs that reached it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    repeats: int
+    runs: tuple[HeadToHeadResult, ...]
+    spread: dict[str, dict[str, Spread]]
+    total_cost_usd: float
+
+
+def spread(results: Sequence[HeadToHeadResult]) -> dict[str, dict[str, Spread]]:
+    """Each stage's :data:`MEASURES` over ``results``: a run that did not score a stage, or
+    left a measure undefined (``None``), is not counted for it; a measure no run gave is left
+    out."""
+    out: dict[str, dict[str, Spread]] = {}
+    for stage in ("title_abstract", "full_text", "combined"):
+        scored = [s for r in results if (s := getattr(r.screening, stage)) is not None]
+        for measure in MEASURES:
+            values = [v for s in scored if (v := getattr(s, measure)) is not None]
+            if values:
+                out.setdefault(stage, {})[measure] = Spread(
+                    n=len(values),
+                    mean=round(sum(values) / len(values), 3),
+                    min=min(values),
+                    max=max(values),
+                )
+    return out
+
+
+def run_repeated(
+    root: Path,
+    key_dir: Path,
+    papers_dir: Path,
+    runtime_for: RuntimeFactory,
+    *,
+    repeats: int,
+    slug: str = "eval-headtohead",
+    model: str = DEFAULT_MODEL,
+    max_usd: float = DEFAULT_MAX_USD,
+    preflight: Callable[[], None] | None = None,
+) -> RepeatedResult:
+    """``repeats`` runs of :func:`run_screen`, in the projects ``<slug>-r1`` … ``<slug>-rN``,
+    and the spread of every measure (#925): single runs on the same papers differed by kappa 0.13.
+
+    ``max_usd`` covers all the runs: the first refuses, with nothing written, when ``repeats``
+    times its estimate is above it, and each later run checks the runs left against what is left
+    of ``max_usd`` after the spend so far, so runs that cost more than estimated stop early.
+
+    Raises:
+        EvalError: ``repeats`` is below 1, one of the slugs is taken, or the first run refused.
+    """
+    if repeats < 1:
+        raise EvalError(f"--repeats is {repeats}; it must be 1 or more")
+    slugs = [f"{slug}-r{i}" for i in range(1, repeats + 1)]
+    taken = [s for s in slugs if (root / s).exists()]
+    if taken:
+        raise EvalError(f"project {taken[0]} exists; the eval never overwrites")
+    results: list[HeadToHeadResult] = []
+    for i, name in enumerate(slugs):
+        left = max_usd - sum(r.total_cost_usd for r in results)
+        results.append(
+            run_screen(
+                root,
+                key_dir,
+                papers_dir,
+                runtime_for,
+                slug=name,
+                model=model,
+                max_usd=left,
+                preflight=preflight if i == 0 else None,
+                runs=repeats - i,
+            )
+        )
+    return RepeatedResult(
+        repeats=repeats,
+        runs=tuple(results),
+        spread=spread(results),
+        total_cost_usd=round(sum(r.total_cost_usd for r in results), 6),
+    )

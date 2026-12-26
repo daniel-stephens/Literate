@@ -14,10 +14,14 @@ from literate.core.machine import AUTO_APPROVE_ENV
 from literate.eval_headtohead import (
     HeadToHeadResult,
     Judged,
+    RepeatedResult,
+    Screening,
     combined,
     load_key,
+    run_repeated,
     run_screen,
     screen_scores,
+    spread,
     wilson,
 )
 from literate.evaluation import EvalError
@@ -331,3 +335,74 @@ def test_the_blind_check_is_accepted_and_every_paper_screened(tmp_path: Path) ->
     assert all(r.agent is not None for r in result.title_abstract)
     ta = result.screening.title_abstract
     assert ta is not None and (ta.tp, ta.fn, ta.fp, ta.tn) == (17, 0, 0, 17)
+
+
+def _result(kappas: dict[str, float | None]) -> HeadToHeadResult:
+    """A result whose stages have only the given kappas (``None`` for a stage not reached)."""
+    base = screen_scores(_rows(TA))
+    assert base is not None
+    stages = {
+        stage: None if kappa is None else base.model_copy(update={"kappa": kappa})
+        for stage, kappa in kappas.items()
+    }
+    return HeadToHeadResult.model_construct(screening=Screening(**stages), total_cost_usd=0.1)
+
+
+def test_the_spread_matches_a_hand_computed_case() -> None:
+    """#925: kappas 0.5, 0.7 and 0.6 at title/abstract give mean 0.6, range 0.5 to 0.7; full
+    text reached by two runs only (0.2, 0.4) gives n 2, mean 0.3; a run that stopped before full
+    text is not counted there."""
+    results = [
+        _result({"title_abstract": 0.5, "full_text": 0.2, "combined": None}),
+        _result({"title_abstract": 0.7, "full_text": None, "combined": None}),
+        _result({"title_abstract": 0.6, "full_text": 0.4, "combined": None}),
+    ]
+    got = spread(results)
+    assert got["title_abstract"]["kappa"].model_dump() == {
+        "n": 3, "mean": 0.6, "min": 0.5, "max": 0.7,
+    }  # fmt: skip
+    assert got["full_text"]["kappa"].model_dump() == {"n": 2, "mean": 0.3, "min": 0.2, "max": 0.4}
+    assert got["title_abstract"]["recall"].model_dump() == {
+        "n": 3, "mean": 1.0, "min": 1.0, "max": 1.0,
+    }  # fmt: skip
+    assert "combined" not in got
+
+
+def test_repeated_runs_on_the_fake_runtime(tmp_path: Path, papers: Path) -> None:
+    root = tmp_path / "projects"
+    result = run_repeated(root, KEY, papers, _runtime, repeats=2, slug="rep", model="fake-1")
+    assert [r.slug for r in result.runs] == ["rep-r1", "rep-r2"]
+    assert (root / "rep-r1").is_dir() and (root / "rep-r2").is_dir()
+    kappa = result.spread["combined"]["kappa"]
+    assert (kappa.n, kappa.mean, kappa.min, kappa.max) == (2, 0.5, 0.5, 0.5)  # the same script
+
+
+def test_the_cap_covers_every_repeated_run(tmp_path: Path, papers: Path) -> None:
+    """#925: the estimate is checked as N runs: a cap one run fits under refuses three."""
+    root = tmp_path / "projects"
+    one = run_screen(root, KEY, papers, _runtime, slug="one", model="gpt-4.1-mini", max_usd=5)
+    cap = one.estimate_high_usd * 2  # room for two runs, not three
+    with pytest.raises(EvalError, match="the estimate of 3 runs"):
+        run_repeated(root, KEY, papers, _runtime, repeats=3, slug="three", model="gpt-4.1-mini",
+                     max_usd=cap)  # fmt: skip
+    assert not any(p.name.startswith("three") for p in root.iterdir())
+    with pytest.raises(EvalError, match="must be 1 or more"):
+        run_repeated(root, KEY, papers, _runtime, repeats=0)
+
+
+def test_the_command_reports_the_spread(
+    tmp_path: Path, papers: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.cli import main
+
+    monkeypatch.setattr("literate.cli.make_runtime", lambda name, tracker, **kw: _runtime(tracker))
+    out = tmp_path / "result.json"
+    args = ["screen", "--key", str(KEY), "--papers", str(papers), "--slug", "h2h-rep"]
+    args += ["--runtime", "fake", "--model", "fake-1", "--max-usd", "1", "--out", str(out)]
+    assert (
+        main(["--projects-dir", str(tmp_path / "p"), "eval-headtohead", *args, "--repeats", "2"])
+        == 0
+    )
+    result = RepeatedResult.model_validate_json(out.read_text())
+    assert result.repeats == 2 and len(result.runs) == 2
+    assert result.spread["title_abstract"]["kappa"].mean == 0.5
