@@ -59,7 +59,7 @@ describe("the approve button (H9-3b)", () => {
   });
 });
 
-describe("placeLabel (H14-4)", () => {
+describe("placeLabel (#900)", () => {
   it("says where a review is in words, with the step where a stage has one", () => {
     expect(placeLabel("scoping", "awaiting_review")).toBe("Scoping · waiting for your check");
     expect(placeLabel("gather.upload", "not_started")).toBe("Gather: upload · not started");

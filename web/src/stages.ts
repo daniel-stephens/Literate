@@ -445,7 +445,7 @@ export function spentLabel(usd: number): string {
 
 /** How the facts band says where a review is: the stage, its step where it has one, and the
  * status, in words ("Gather: upload · waiting for your check"); "Complete" once it is done. The
- * checkpoint's id is for the pill's title, not its text (H14-4). */
+ * checkpoint's id is for the pill's title, not its text (#900). */
 export function placeLabel(checkpoint: string, status: Status): string {
   if (checkpoint === "done") return "Complete";
   const step = GATHER_STEPS[checkpoint] ?? (checkpoint === "filter.fulltext" ? FILTER_STEPS[checkpoint] : undefined);
