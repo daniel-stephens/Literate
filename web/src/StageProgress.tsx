@@ -20,11 +20,12 @@ export function progressCheckpoint(
   return used.length > 0 ? used[used.length - 1] : null;
 }
 
-/** "12 of 40 papers screened · 28 left", or "All 40 papers screened". */
+/** "12 of 40 papers screened · 28 left", "All 40 papers screened", or "1 of 1 paper read" (a lone
+ * paper reads as a count too, not "The paper is read"). */
 export function progressLine(progress: StageProgressFact): string {
   const { done, total, what } = progress;
   const unit = total === 1 ? progress.unit.replace(/s$/, "").replace(/ie$/, "y") : progress.unit;
-  if (done >= total) return total === 1 ? `The ${unit} is ${what}` : `All ${total} ${unit} ${what}`;
+  if (done >= total) return total === 1 ? `1 of 1 ${unit} ${what}` : `All ${total} ${unit} ${what}`;
   return `${done} of ${total} ${unit} ${what} · ${total - done} left`;
 }
 

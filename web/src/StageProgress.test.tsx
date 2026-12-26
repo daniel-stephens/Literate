@@ -60,14 +60,14 @@ describe("the progress bar of a stage page (H13-3b)", () => {
       "1 of 3 studies appraised · 2 left",
     );
     expect(progressLine(fact({ unit: "studies", done: 1, total: 1, what: "appraised" }))).toBe(
-      "The study is appraised",
+      "1 of 1 study appraised",
     );
     expect(progressLine(fact({ done: 0, total: 1 }))).toBe("0 of 1 paper screened · 1 left");
     // Gather's wording, as the server sends it (review of #706, R1-2)
     const gather = fact({ checkpoint: "gather.upload", what: "read" });
     expect(progressLine(gather)).toBe("12 of 40 papers read · 28 left");
     expect(progressLine({ ...gather, done: 40 })).toBe("All 40 papers read");
-    expect(progressLine({ ...gather, done: 1, total: 1 })).toBe("The paper is read");
+    expect(progressLine({ ...gather, done: 1, total: 1 })).toBe("1 of 1 paper read");
   });
 
   it("names the bar after the unit and what is counted", async () => {
