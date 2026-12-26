@@ -1,7 +1,8 @@
 // The person's own PDFs in the paper library (SPEC §3.8). Uploading works from the start of a
 // review, not only at Gather's Upload step: the Project and Scoping pages show this card, and the
 // Gather page shows it beside the steps. Each file is uploaded and ingested on its own request.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useVisibleRows } from "./components/visibleRows";
 import { api, PAPER_CHANGED, type Paper, type UploadResult } from "./api";
 import PaperViewer, { origin } from "./PaperViewer";
 import { useCanAct, cannot } from "./access";
@@ -312,6 +313,10 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
       if (y === null) return -1;
       return sign * (x - y);
     });
+  // a library of thousands of papers draws only the rows near the view (H14-3b); the paper last
+  // opened stays drawn, so focus can go back to its title when the viewer closes
+  const [opened, setOpened] = useState<string | null>(null);
+  const { ref: rowsRef, pieces } = useVisibleRows(shown.length, { rowHeight: 41, keep: shown.findIndex((p) => p.id === opened) });
   const pages = all.filter((p) => p.has_text !== false).reduce((sum, p) => sum + (p.pages ?? 0), 0); // read pages only
   const years = all.map((p) => p.year).filter((y): y is number => typeof y === "number");
   const span = years.length === 0 ? null : Math.min(...years) === Math.max(...years) ? `${years[0]}` : `${Math.min(...years)}–${Math.max(...years)}`;
@@ -444,38 +449,56 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
                 <th scope="col">Text</th>
               </tr>
             </thead>
-            <tbody>
-              {shown.map((paper) => (
-                <tr key={paper.id}>
-                  <td>
-                    <button type="button" className="link paper-link" title={paper.title || paper.id} onClick={() => onOpen(paper, true)}>
-                      {paper.title || paper.id}
-                    </button>
-                    {fresh.has(paper.id) && <span className="new">New</span>}
-                    {paper.has_abstract === false && <span className="no-abstract">No abstract</span>}
-                  </td>
-                  <td className="num">{paper.year ?? "—"}</td>
-                  <td className="num">{paper.pages ?? "—"}</td>
-                  <td>
-                    {!paper.has_pdf ? (
-                      <span className="quiet">No PDF</span>
-                    ) : paper.has_text === false ? (
-                      <span className="warn">Not read</span>
-                    ) : (paper.text_problems ?? []).length > 0 ? (
-                      // the reasons are in the paper's viewer, which the title opens
-                      <span className="warn" title={(paper.text_problems ?? []).join(" ")}>
-                        Read poorly
-                      </span>
-                    ) : (paper.ocr_pages ?? []).length > 0 ? (
-                      <span className="ok" title="Some or all pages are scans, read by text recognition (OCR).">
-                        Read by OCR
-                      </span>
-                    ) : (
-                      <span className="ok">Read</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+            <tbody ref={rowsRef as RefObject<HTMLTableSectionElement>}>
+              {pieces.map((piece) => {
+                if (!("row" in piece)) {
+                  return (
+                    <tr key={piece.key} data-spacer="true" aria-hidden="true">
+                      <td colSpan={4} style={{ height: piece.room, padding: 0, border: 0 }} />
+                    </tr>
+                  );
+                }
+                const paper = shown[piece.row];
+                return (
+                  <tr key={paper.id}>
+                    <td>
+                      <button
+                        type="button"
+                        className="link paper-link"
+                        title={paper.title || paper.id}
+                        onClick={() => {
+                          setOpened(paper.id);
+                          onOpen(paper, true);
+                        }}
+                      >
+                        {paper.title || paper.id}
+                      </button>
+                      {fresh.has(paper.id) && <span className="new">New</span>}
+                      {paper.has_abstract === false && <span className="no-abstract">No abstract</span>}
+                    </td>
+                    <td className="num">{paper.year ?? "—"}</td>
+                    <td className="num">{paper.pages ?? "—"}</td>
+                    <td>
+                      {!paper.has_pdf ? (
+                        <span className="quiet">No PDF</span>
+                      ) : paper.has_text === false ? (
+                        <span className="warn">Not read</span>
+                      ) : (paper.text_problems ?? []).length > 0 ? (
+                        // the reasons are in the paper's viewer, which the title opens
+                        <span className="warn" title={(paper.text_problems ?? []).join(" ")}>
+                          Read poorly
+                        </span>
+                      ) : (paper.ocr_pages ?? []).length > 0 ? (
+                        <span className="ok" title="Some or all pages are scans, read by text recognition (OCR).">
+                          Read by OCR
+                        </span>
+                      ) : (
+                        <span className="ok">Read</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
