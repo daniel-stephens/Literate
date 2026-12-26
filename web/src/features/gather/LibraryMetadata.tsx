@@ -2,9 +2,9 @@
 // authors, sources and ways of being found, each value with its count and, when pressed, its
 // papers. Built from the paper list (`GET /projects/{slug}/papers`); nothing else is asked.
 import { useId, useState } from "react";
-import { api } from "./api";
-import { useLoad } from "./data/useLoad";
-import { PaperLink, type OpenPaper } from "./PaperUpload";
+import { api } from "../../api";
+import { useLoad } from "../../data/useLoad";
+import { PaperLink, type OpenPaper } from "../../PaperUpload";
 import { metadataGroups, paperCount, type MetadataGroup, type MetadataValue } from "./paperMetadata";
 
 interface Props {

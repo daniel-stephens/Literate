@@ -1,8 +1,8 @@
-import { CanWrite } from "./access";
+import { CanWrite } from "../../access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProjectStatus } from "./api";
+import type { ProjectStatus } from "../../api";
 import GatherPage from "./GatherPage";
 import ImportExport, { importSummary, readBase64 } from "./ImportExport";
 

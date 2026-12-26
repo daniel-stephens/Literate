@@ -3,7 +3,7 @@
 // page polls it and reloads when it ends. Approve and Send back stay in the decision dock.
 // While the server's searching is switched off (H2-16), Gather is the Upload step alone: a bar with
 // the one decision (move on to screening, or go back) above the library as a full-width table.
-import { useCanAct } from "./access";
+import { useCanAct } from "../../access";
 import { useEffect, useState } from "react";
 import {
   api,
@@ -16,18 +16,18 @@ import {
   type SearchRunRow,
   type ServerConfig,
   type SnowballDraft,
-} from "./api";
-import { loadServerConfig } from "./data/serverConfig";
-import { useLoad } from "./data/useLoad";
-import GoBack from "./GoBack";
+} from "../../api";
+import { loadServerConfig } from "../../data/serverConfig";
+import { useLoad } from "../../data/useLoad";
+import GoBack from "../../GoBack";
 import ImportExport from "./ImportExport";
-import PaperViewer from "./PaperViewer";
-import { LibraryPanel, LibraryWorkspace, PaperLink, Working, type OpenPaper } from "./PaperUpload";
+import PaperViewer from "../../PaperViewer";
+import { LibraryPanel, LibraryWorkspace, PaperLink, Working, type OpenPaper } from "../../PaperUpload";
 import GapAnalysis from "./GapAnalysis";
 import LibraryMetadata from "./LibraryMetadata";
-import { CONNECTOR_LABEL, connectorLabel, useReviewConfig } from "./reviewConfig";
-import { useJob } from "./useJob";
-import { searchOn, stageIndex } from "./stages";
+import { CONNECTOR_LABEL, connectorLabel, useReviewConfig } from "../../reviewConfig";
+import { useJob } from "../../useJob";
+import { searchOn, stageIndex } from "../../stages";
 
 
 /** Edits of the query plan that are not saved: open in the form, or being checked by a save. */

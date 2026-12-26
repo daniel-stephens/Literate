@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Paper } from "./api";
+import type { Paper } from "../../api";
 import { MOST, foundLabel, metadataGroups, paperCount, sourceLabel } from "./paperMetadata";
 
 function paper(id: string, more: Partial<Paper> = {}): Paper {

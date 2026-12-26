@@ -15,7 +15,7 @@ import DirectionCards from "./DirectionCards";
 import StageProgress from "./StageProgress";
 import { linkProps } from "./routes";
 import Understanding from "./Understanding";
-import type { QueryEdits } from "./GatherPage";
+import type { QueryEdits } from "./features/gather/GatherPage";
 import { onDemand } from "./components/onDemand";
 import GoBack from "./GoBack";
 import LlmConnection, { LlmPill } from "./features/project/LlmConnection";
@@ -45,7 +45,7 @@ import {
 
 // Each stage's page is loaded the first time it is looked at (H14-3a): the Project and Scoping
 // pages, where a review starts, come with the app.
-const GatherPage = onDemand(() => import("./GatherPage"));
+const GatherPage = onDemand(() => import("./features/gather/GatherPage"));
 const FilterSteps = onDemand(async () => ({ default: (await import("./features/filter/FulltextPage")).FilterSteps }));
 const ReviewPage = onDemand(() => import("./ReviewPage"));
 const AppraisalPage = onDemand(() => import("./AppraisalPage"));
