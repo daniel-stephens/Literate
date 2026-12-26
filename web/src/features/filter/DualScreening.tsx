@@ -89,6 +89,7 @@ export function Disagreements({
   criteria,
   editable,
   refusal,
+  waitsFor,
   onOpen,
   onChanged,
 }: {
@@ -100,6 +101,9 @@ export function Disagreements({
   editable: boolean;
   /** The API's message when approving this step was refused, if it was. */
   refusal: string | null;
+  /** Whether approval waits for a paper's blind decision; the Full text page leaves out a report
+   * settled by its study's link, as the server and its readiness line do (#796). */
+  waitsFor?: (paper: string) => boolean;
   onOpen: (id: string) => void;
   onChanged: () => void;
 }) {
@@ -113,7 +117,7 @@ export function Disagreements({
       .join("; ");
   };
   const open = phase.disagreements.filter((d) => !d.settled);
-  const missing = phase.without_blind.length;
+  const missing = phase.without_blind.filter((paper) => waitsFor?.(paper) ?? true).length;
   return (
     <section className="dual" aria-label="Disagreements">
       <h3>Blind screening: you and the agent</h3>

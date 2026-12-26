@@ -386,6 +386,10 @@ describe("blind screening at full text (H8-4)", () => {
     expect(block).toHaveTextContent("Ready to approve");
     expect(block).not.toHaveTextContent("needs your decision");
     expect(block).not.toHaveTextContent("without your blind decision");
+    // the panel agrees (#796): it does not say approval waits for that report
+    const panel = screen.getByRole("region", { name: "Disagreements" });
+    expect(panel).not.toHaveTextContent("without your blind decision");
+    expect(panel).not.toHaveTextContent("Approval waits for both");
   });
 
   it("hides the verdict until the person decides, then shows it, with no agreement", async () => {

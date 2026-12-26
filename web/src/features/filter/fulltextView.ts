@@ -21,6 +21,9 @@ export interface FulltextRow extends Row {
   linked: string[];
   /** Titles of linked reports that are not rows here (not sought at full text), by id (#853). */
   unlisted?: Record<string, string>;
+  /** Settled by its study's link: another report of the study was included by a person, so the
+   * server does not wait for this one (core/fulltext.py ``every_report_settled``; #796). */
+  settledByLink?: boolean;
   /** This report is its linked study's primary report. */
   primary: boolean;
 }
@@ -73,6 +76,7 @@ export function fulltextRows(reports: FulltextReport[], papers: Paper[]): Fullte
       primaryReport: r.primary_report ?? r.study,
       linked,
       unlisted,
+      settledByLink: exempt,
       primary: linked.length > 0 && (r.primary_report ?? r.study) === r.paper,
     };
   });
