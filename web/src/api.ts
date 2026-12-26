@@ -1187,9 +1187,16 @@ export const api = {
       `/projects/${enc(slug)}/checkpoints/gather.search/approve-queries`,
       { by },
     ),
-  /** Upload one PDF; the server ingests it before answering. */
-  upload: (slug: string, file: File, by: string) =>
-    call<UploadResult>("PUT", `/projects/${enc(slug)}/files/${enc(file.name)}?by=${enc(by)}`, undefined, file),
+  /** Upload one PDF; the server ingests it before answering. ``part`` places it in a batch (#232):
+   * ``"open"`` leaves the upload step drafting (every file but the last), ``"last"`` closes the
+   * batch, and the default is a file on its own. */
+  upload: (slug: string, file: File, by: string, part: "alone" | "open" | "last" = "alone") =>
+    call<UploadResult>(
+      "PUT",
+      `/projects/${enc(slug)}/files/${enc(file.name)}?by=${enc(by)}${part === "open" ? "&submit=false" : part === "last" ? "&batch=true" : ""}`,
+      undefined,
+      file,
+    ),
   /** Submit gather.upload with the papers already in the library, uploading nothing. */
   submitLibrary: (slug: string, by: string) =>
     call<{ summary: string; status: Status }>("POST", `/projects/${enc(slug)}/checkpoints/gather.upload/submit`, { by }),

@@ -298,10 +298,20 @@ def add_upload_chunk(chunk: bytes, buffer: bytearray) -> None:
         raise upload_too_big()
 
 
-def upload(ctx: ApiContext, slug: str, name: str, data: bytes, by: str) -> dict[str, Any]:
+def upload(
+    ctx: ApiContext,
+    slug: str,
+    name: str,
+    data: bytes,
+    by: str,
+    submit: bool = True,
+    batch: bool = False,
+) -> dict[str, Any]:
     """``PUT …/files/{name}``: ingest one PDF (the request body, already read under the cap),
     like ``literate upload``. The ingest jobs run on their own runner, which this waits for under
-    the write lock; its worker gets the server's ``after_job`` hook."""
+    the write lock; its worker gets the server's ``after_job`` hook. ``submit=false`` leaves
+    ``gather.upload`` drafting, for all but the last file of a batch, and ``batch=true`` marks that
+    last file, whose submit then says the library's size (#232)."""
     if len(data) > MAX_UPLOAD_BYTES:
         raise upload_too_big()
     if not data:
@@ -311,7 +321,14 @@ def upload(ctx: ApiContext, slug: str, name: str, data: bytes, by: str) -> dict[
     with ctx.writing(slug):
         project = ctx.flow(slug)
         try:
-            report = upload_data(project, [(name, data)], by=by, after_job=ctx.projects.after_job)
+            report = upload_data(
+                project,
+                [(name, data)],
+                by=by,
+                after_job=ctx.projects.after_job,
+                submit=submit,
+                closes_batch=batch,
+            )
         except ApprovalError as exc:  # a non-person id is a bad input here, as on every
             raise UploadError(str(exc)) from exc  # other person's route (422)
     return {

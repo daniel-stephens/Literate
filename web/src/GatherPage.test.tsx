@@ -145,15 +145,16 @@ describe("Gather page", () => {
       "PUT /projects/demo/files/a.pdf": {
         items: [{ file: "a.pdf", ok: true, paper_id: "p-1", title: "First paper", duplicate: false, error: null }],
         library_size: 1,
-        submitted: true,
+        submitted: false,
         checkpoint: "gather.upload",
-        status: "awaiting_review",
+        status: "drafting", // sent with submit=false: the step is left drafting for the batch's last file
       },
+      "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "1 papers in the library", status: "awaiting_review" },
     });
     await openGather();
     expect(await screen.findByText("No papers in the library yet.")).toBeInTheDocument();
     project.draft.papers = [{ id: "p-1", title: "First paper", year: 2023, pages: 12 }];
-    project.status = { ...project.status, papers: 1 };
+    project.status = { ...status("gather.upload", "drafting"), papers: 1 }; // a.pdf left the step drafting
     project.library = [{ id: "p-1", title: "First paper", year: 2023, source: "upload", found_via: "upload", has_pdf: true }];
     const files = [new File(["%PDF-1"], "a.pdf", { type: "application/pdf" }), new File(["%PDF-1"], "b.pdf", { type: "application/pdf" })];
     await userEvent.upload(screen.getByLabelText("PDF files"), files);
@@ -161,7 +162,13 @@ describe("Gather page", () => {
     const problems = screen.getByRole("list", { name: "Upload problems" });
     expect(within(problems).getByText(/unexpected PUT/)).toBeInTheDocument();
     const puts = calls.filter((c) => c.method === "PUT");
-    expect(puts.map((c) => c.path)).toEqual(["/projects/demo/files/a.pdf?by=dana", "/projects/demo/files/b.pdf?by=dana"]);
+    // one request per file, only the last submitting the step (#232): b.pdf failed, so the library
+    // that a.pdf went into is submitted on its own afterwards
+    expect(puts.map((c) => c.path)).toEqual([
+      "/projects/demo/files/a.pdf?by=dana&submit=false",
+      "/projects/demo/files/b.pdf?by=dana&batch=true",
+    ]);
+    expect(calls.filter((c) => c.method === "POST" && c.path === "/projects/demo/checkpoints/gather.upload/submit")).toHaveLength(1);
     expect(puts[0].body).toBeInstanceOf(Blob);
     // no second list of files: the added paper is marked New in the library itself
     expect(screen.queryByRole("list", { name: "Upload results" })).not.toBeInTheDocument();
@@ -290,6 +297,76 @@ describe("Gather page", () => {
     await openGather();
     const panel = await screen.findByRole("region", { name: "Gap analysis" });
     expect(await within(panel).findByRole("button", { name: "Run the gap analysis" })).toBeEnabled();
+  });
+
+  it("sends no extra submit when every file of a batch went in (#232)", async () => {
+    const project = {
+      status: { ...status("gather.upload", "not_started"), papers: 0 },
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [] as unknown[] },
+      library: [] as unknown[],
+    };
+    const item = (file: string) => ({ file, ok: true, paper_id: `p-${file}`, title: file, duplicate: false, error: null });
+    const calls = server(project, {
+      "PUT /projects/demo/files/a.pdf": { items: [item("a.pdf")], library_size: 1, submitted: false, checkpoint: "gather.upload", status: "drafting" },
+      "PUT /projects/demo/files/b.pdf": { items: [item("b.pdf")], library_size: 2, submitted: true, checkpoint: "gather.upload", status: "awaiting_review" },
+    });
+    await openGather();
+    await screen.findByText("No papers in the library yet.");
+    const files = ["a.pdf", "b.pdf"].map((n) => new File(["%PDF-1"], n, { type: "application/pdf" }));
+    await userEvent.upload(screen.getByLabelText("PDF files"), files);
+    expect(await screen.findByText("2 added")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/gather.upload/submit"))).toHaveLength(0);
+    expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toEqual([
+      "/projects/demo/files/a.pdf?by=dana&submit=false",
+      "/projects/demo/files/b.pdf?by=dana&batch=true",
+    ]);
+  });
+
+  it("submits nothing when the last file fails at a step that is not the upload step (#232)", async () => {
+    const project = {
+      status: { ...status("gather.search", "drafting"), papers: 1 },
+      draft: { slug: "demo", checkpoint: "gather.search", papers: [] as unknown[] },
+      library: [] as unknown[],
+    };
+    const calls = server(project, {
+      "PUT /projects/demo/files/a.pdf": {
+        items: [{ file: "a.pdf", ok: true, paper_id: "p-1", title: "First paper", duplicate: false, error: null }],
+        library_size: 2,
+        submitted: false,
+        checkpoint: "gather.search",
+        status: "drafting",
+      },
+    });
+    await openGather();
+    await userEvent.click(await screen.findByRole("tab", { name: /Upload/ }).catch(() => screen.getByRole("button", { name: /Upload/ })));
+    const files = ["a.pdf", "b.pdf"].map((n) => new File(["%PDF-1"], n, { type: "application/pdf" }));
+    await userEvent.upload(await screen.findByLabelText("PDF files"), files);
+    expect(await screen.findByText("1 added · 1 failed")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/gather.upload/submit"))).toHaveLength(0);
+  });
+
+  it("submits the library after a refused last file even when no earlier file went in (#232)", async () => {
+    const project = {
+      status: { ...status("gather.upload", "awaiting_review"), papers: 2 },
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [] as unknown[] },
+      library: [] as unknown[],
+    };
+    const calls = server(project, {
+      "PUT /projects/demo/files/a.pdf": {
+        items: [{ file: "a.pdf", ok: false, paper_id: null, title: null, duplicate: false, error: "NoTextError: no text" }],
+        library_size: 2,
+        submitted: false,
+        checkpoint: "gather.upload",
+        status: "drafting",
+      },
+      "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "2 papers in the library", status: "awaiting_review" },
+    });
+    await openGather();
+    project.status = { ...status("gather.upload", "drafting"), papers: 2 }; // a.pdf reopened the step
+    const files = ["a.pdf", "b.pdf"].map((n) => new File(["%PDF-1"], n, { type: "application/pdf" }));
+    await userEvent.upload(await screen.findByLabelText("PDF files"), files);
+    await screen.findByRole("list", { name: "Upload problems" });
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/gather.upload/submit"))).toHaveLength(1));
   });
 
   it("uploads papers from the Project page before Gather", async () => {
