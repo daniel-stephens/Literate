@@ -176,13 +176,9 @@ def amend(ctx: ApiContext, slug: str, body: ProtocolAmend) -> dict[str, Any]:
     ``literate amend``)."""
     with ctx.writing(slug):
         project = ctx.flow(slug)
-        current = project.store.meta.protocol_version
-        if body.base_version is not None and body.base_version != current:
-            raise TransitionError(
-                f"this amendment was written against protocol v{body.base_version}, but v{current} "
-                "is in force now: read the current version and amend that"
-            )
-        amendment = amend_protocol(project, body.text, body.reason, by=body.by)
+        amendment = amend_protocol(
+            project, body.text, body.reason, by=body.by, base_version=body.base_version
+        )
     return {
         **amendment.model_dump(mode="json"),
         "checkpoint": project.machine.current_checkpoint,

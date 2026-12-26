@@ -64,4 +64,17 @@ def test_an_amendment_of_a_replaced_version_is_refused(backend: ApiBackend, tmp_
     unchecked = _text(review_question="Q again?")
     old = client.post(URL, json={"by": HUMAN, "text": unchecked, "reason": "From an old page"})
     assert old.status_code == 200  # no base version: not checked, as before
-    assert client.post(URL, json={**body, "base_version": 0}).status_code == 422
+    fresh_body = {"by": HUMAN, "text": _text(review_question="Q3?"), "reason": "Why"}
+    assert client.post(URL, json={**fresh_body, "base_version": 0}).status_code == 422
+
+
+def test_before_scoping_is_approved_the_refusal_says_to_edit_the_draft(
+    backend: ApiBackend, tmp_path: Path
+) -> None:
+    """#324 R1-1: the version check comes after the usual refusals, so a project still at
+    scoping is told to edit the draft, not that v0 is in force."""
+    ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    client = backend.client()
+    body = {"by": HUMAN, "text": _text(), "reason": "Why", "base_version": 1}
+    early = client.post(URL, json=body)
+    assert early.status_code == 409 and "edit the draft instead" in early.json()["detail"]
