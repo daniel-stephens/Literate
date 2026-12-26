@@ -123,7 +123,8 @@ export default function ChatPanel({
         if (placeLoad.take()) setPlace({ checkpoint: loaded.checkpoint, status: loaded.status });
       })
       .catch((err: Error) => {
-        if (placeLoad.take()) setError(err.message);
+        // a failure shows only if no later read has started: that one may still answer (#890 R1-3)
+        if (placeLoad.seq === placeLoads.started() && placeLoad.take()) setError(err.message);
       });
     api
       .chatHistory(slug)
@@ -136,7 +137,7 @@ export default function ChatPanel({
         setLoaded(true);
       })
       .catch((err: Error) => {
-        if (historyLoad.take()) setError(err.message);
+        if (historyLoad.seq === historyLoads.started() && historyLoad.take()) setError(err.message);
       });
   }, [slug, revision, placeLoads, historyLoads]);
 
