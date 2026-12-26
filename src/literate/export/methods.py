@@ -505,9 +505,10 @@ def _calibration(doc: _Doc, store: Store) -> None:
     guide = adopted_guide(store)
     if guide is None:
         if guide_was_adopted(store):  # as item 8 of the PRISMA 2020 checklist says (#761)
+            # true whether the criteria were amended since or the adopted file cannot be read
             doc.add(
-                "A screening guide was adopted under earlier criteria. The criteria were amended "
-                "since and no guide is adopted under the current ones.",
+                "A screening guide was adopted earlier, but none is in force under the current "
+                "criteria.",
                 "",
             )
         else:

@@ -456,10 +456,22 @@ def test_a_guide_adopted_before_a_criteria_amendment_is_not_called_never_adopted
     again = _d("p-1", "include", HUMAN).model_copy(update={"protocol_version": 3})
     store.append("decisions", again)
     text, _ = methods(store)
-    assert "A screening guide was adopted under earlier criteria." in text
+    assert "A screening guide was adopted earlier, but none is in force" in text
     assert "No screening guide was adopted" not in text
-    empty = ProjectStore.create(tmp_path / "other", "none", "None", "scoping")
-    assert "A screening guide was adopted under earlier criteria" not in methods(empty)[0]
+
+
+def test_a_review_that_never_adopted_a_guide_says_so(tmp_path: Path) -> None:
+    """#761: the other branch, reached only once something was screened: no guide.adopted event
+    at all, and methods.md says the agent screened from the protocol alone."""
+    never = ProjectStore.create(tmp_path / "other", "none", "None", "scoping")
+    never.write_paper(PaperRecord(id="p-1", title="One", year=2024))
+    never.append(
+        "decisions", _d("p-1", "include", HUMAN).model_copy(update={"protocol_version": 0})
+    )
+    text, _ = methods(never)
+    assert "No paper was screened in this phase" not in text.split("## Full-text")[0]
+    assert "No screening guide was adopted: the agent screened from the protocol alone." in text
+    assert "A screening guide was adopted earlier" not in text
 
 
 def test_a_stage_not_run_is_stated_as_not_run(tmp_path: Path) -> None:
