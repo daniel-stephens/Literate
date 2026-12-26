@@ -1,7 +1,7 @@
 // Keeping keyboard focus inside whatever is open over the page (H14-2c1, #593, #762): a dialog or a
 // side panel that says `aria-modal`. Tab goes round inside it, and closing gives focus back to
 // what had it before. `Dialog` uses these; so does a panel with markup of its own.
-import { createElement, useEffect, useState, type ReactElement, type RefObject } from "react";
+import { createElement, useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 
 /** What Tab stops at. A frame (the PDF in the paper viewer) is a stop: Tab goes into it. The edges
  * (`TabEdge`) are not stops of their own; they only turn focus round. */
@@ -145,20 +145,55 @@ const chainOpeners = new Map<string, HTMLElement | null>();
  * (Next and Previous remount it). Its outer element carries `data-focus-chain={chain}`. A panel
  * drawn while one of the chain is still on the page (a step) keeps the first opener; otherwise
  * the chain starts afresh with whatever has focus. When a panel goes, focus goes back to that opener, if
- * it is still on the page; the next panel of a step then takes focus itself. */
-export function useFocusBackAcross(chain: string): void {
+ * it is still on the page; the next panel of a step then takes focus itself. If the opener has left
+ * the page (its row left a filtered table), focus goes to the cell labelled `lastShown` (what the
+ * panel showed last), else to the chosen chip of the opener's section, else to that section (#878). */
+export function useFocusBackAcross(chain: string, lastShown?: string): void {
   const [opener] = useState(() => {
     // a panel of the chain still on the page (the one being replaced by a step) keeps the first
     // opener, wherever focus is now: on body after a disabled button or a blur (#762 R1-2)
     if (document.querySelector(`[data-focus-chain="${chain}"]`) === null) {
-      chainOpeners.set(chain, document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      const had = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      chainOpeners.set(chain, had);
+      chainPlaces.set(chain, had?.closest<HTMLElement>("section[aria-label]") ?? null);
     }
     return chainOpeners.get(chain) ?? null;
+  });
+  const shown = useRef(lastShown);
+  useEffect(() => {
+    shown.current = lastShown;
   });
   useEffect(
     () => () => {
       if (opener?.isConnected) opener.focus();
+      else focusNearOpener(chainPlaces.get(chain) ?? null, shown.current);
     },
-    [opener],
+    [opener, chain],
   );
+}
+
+/** What a grid cell's label adds when the cell needs the person's check (Review, Appraisal). */
+export const NEEDS_CHECK = ", needs your check";
+
+/** The sections the chains' openers were in, for when an opener has left the page (#878). */
+const chainPlaces = new Map<string, HTMLElement | null>();
+
+/** The opener left the page (its row left a filtered table, #878): focus the cell of what the panel
+ * showed last (a button labelled `lastShown`, or that plus {@link NEEDS_CHECK}) if it is drawn, else the chosen
+ * chip of the opener's section, else that section itself, so focus is never left on `body`. */
+function focusNearOpener(place: HTMLElement | null, lastShown: string | undefined): void {
+  if (place === null || !place.isConnected) return;
+  // exactly the label, or the label of a cell that needs a check: not a paper whose title starts alike
+  const labels = lastShown === undefined ? [] : [lastShown, `${lastShown}${NEEDS_CHECK}`];
+  const buttons = [...place.querySelectorAll<HTMLElement>("button[aria-label]")];
+  const cell = buttons.find((b) => labels.includes(b.getAttribute("aria-label") ?? ""));
+  // the chosen chip of the section's filter (Chips' group), not a pressed view toggle beside it
+  const chip = place.querySelector<HTMLElement>('.chips [aria-pressed="true"]:not(:disabled)');
+  const target = cell ?? chip;
+  if (target) {
+    target.focus();
+    return;
+  }
+  if (!place.hasAttribute("tabindex")) place.tabIndex = -1; // a section takes focus only so
+  place.focus();
 }
