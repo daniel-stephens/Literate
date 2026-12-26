@@ -9,13 +9,14 @@ an end-of-run summary before stopping (AGENTS.md §9).
 - **H14-2, a folder per feature:** gather, review with appraisal, and scoping (#892, #894, #913); every feature has its folder.
 - **H14-3c, quiet live updates** (#897): a burst of events reloads each page once. With #889's load order (#898, #917), a run's events can no longer leave a page on old data.
 - **H14-4, wording and the demo walk:** the facts band in words (#901), fixes from a walk of both journeys at two window sizes and the README's quick start (#905), and the chat after scoping (#908).
+- **Focus:** closing a panel whose row left the filtered table focuses the cell shown last (#899).
 - **Tests:** #910, #911, #915.
 
 **Learned.** Two PRs that are each green can still break `main` together when one's test reads text the other changes (#897 and #901). Rebase-then-land does not catch it unless the second PR reruns CI on the new base.
 
 **Open.** The quality lane checks and fixes #514, #468 and #548 today. The UI lane walks both journeys once more. Then the freeze, and the rehearsal run on `main`. After the demo: #907 (fold the finished interview), #716, #559, #703, #699, #562.
 
-**needs-human.** Approve what the pages and eval lanes are waiting on. Two-person blind screening between real accounts (#562).
+**needs-human.** Approve what the pages and eval lanes are waiting on. Two-person blind screening between real accounts (#562). The five gaps left out of the mock-up work, still open.
 
 **Cost.** About **$21.50** of the $100 cap. No live call in this period.
 

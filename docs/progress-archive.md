@@ -379,3 +379,4 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-26 04:47Z | #796 tech debt | #886 | 1 | Quality session. The Disagreements panel leaves out a report settled by its study's link. | 21.50 |
 | 2026-12-26 04:55Z | #883 H14-3b | #884 | 2 | UI session. Only the rows near the view drawn in the Review and Appraisal grids. H14-3b is done. | 21.50 |
 | 2026-12-26 05:13Z | #780 tech debt | #882 | 3 | Quality session. Synthesis tests; the reporting form keeps focus after a save. | 21.50 |
+| 2026-12-26 05:49Z | progress | #896 | 1 | Lead. Progress for the night of 2026-12-26; H14-3b done. Recorded late. | 21.50 |
