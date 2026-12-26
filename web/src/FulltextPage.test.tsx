@@ -506,6 +506,36 @@ describe("the Full text step (H8-3)", () => {
     expect(posted(calls, "/studies/unlink")).toHaveLength(1);
   });
 
+  it("offers a linked report that is not at full text, so a new link can keep it (#853)", async () => {
+    // p-c is linked with p-a, which the page does not list (excluded at title and abstract)
+    const reports = [REPORTS[1], { ...REPORTS[2], study_reports: ["p-c", "p-a"] }, REPORTS[3]];
+    const calls = server(reports);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    expect(screen.getByText(/One of 2 reports of one study/)).toBeInTheDocument(); // not "a study of its own"
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    const kept = screen.getByRole("checkbox", { name: /Agent excluded \(not at full text\)/ });
+    expect(kept).toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Journal version" }));
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/studies")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/studies")[0].body).toMatchObject({ reports: ["p-c", "p-a", "p-d"] });
+    expect(posted(calls, "/studies/unlink")).toHaveLength(0); // nothing to take out: the link keeps p-a
+  });
+
+  it("takes out a linked report that is not at full text when it is unticked (#853)", async () => {
+    const reports = [REPORTS[1], { ...REPORTS[2], study_reports: ["p-c", "p-a", "p-d"], study: "p-c" }, { ...REPORTS[3], study: "p-c", study_reports: ["p-c", "p-a", "p-d"] }];
+    const calls = server(reports);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /Agent excluded \(not at full text\)/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/studies")).toHaveLength(1));
+    expect(posted(calls, "/studies/unlink")[0].body).toEqual({ by: "dana", reports: ["p-a"] });
+    expect(posted(calls, "/fulltext/studies")[0].body).toMatchObject({ reports: ["p-c", "p-d"] });
+  });
+
   it("shows the server's refusal of a link that would separate linked reports (#772)", async () => {
     server();
     const base = vi.mocked(fetch).getMockImplementation()!;

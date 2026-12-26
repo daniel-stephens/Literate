@@ -92,7 +92,10 @@ export function StudyLink({
   const [linking, setLinking] = useState(false);
   const [others, setOthers] = useState<string[]>(row.linked);
   const [primary, setPrimary] = useState(row.primaryReport);
-  const title = (id: string) => rows.find((r) => r.paper.id === id)?.paper.title ?? id;
+  const title = (id: string) => rows.find((r) => r.paper.id === id)?.paper.title ?? row.unlisted?.[id] ?? id;
+  // reports of this study that are not sought at full text (#853): they are offered too, so the
+  // person can keep them in the link or take them out
+  const unlisted = Object.entries(row.unlisted ?? {});
   const chosen = [row.paper.id, ...others];
   // the primary report the form will send: the one chosen, or this report once that is unticked
   const lead = chosen.includes(primary) ? primary : row.paper.id;
@@ -146,6 +149,16 @@ export function StudyLink({
                   {r.paper.title}
                 </label>
               ))}
+            {unlisted.map(([id, name]) => (
+              <label key={id}>
+                <input
+                  type="checkbox"
+                  checked={others.includes(id)}
+                  onChange={(e) => setOthers(e.target.checked ? [...others, id] : others.filter((x) => x !== id))}
+                />
+                {name} <span className="hint">(not at full text)</span>
+              </label>
+            ))}
           </fieldset>
           <fieldset className="criteria-pick">
             <legend>Primary report</legend>

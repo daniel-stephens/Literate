@@ -2512,6 +2512,8 @@ On the web (H8-3b) `FilterSteps` (`web/src/FulltextPage.tsx`) shows the Filter p
 the project's `checkpoints` include `filter.fulltext`. The Full text step draws its reports in the
 title/abstract page's `Queue`, which takes the step's own chips and flags; `web/src/fulltextView.ts`
 turns `GET …/fulltext` into its rows and mirrors `every_report_settled` for what needs the person.
+Each report carries `study_reports`, every report of its study, so the link form also offers a
+linked report that is not sought at full text, marked "(not at full text)" (#853).
 
 ## Independent blind screening (`literate.core.dual`, H8-4a)
 

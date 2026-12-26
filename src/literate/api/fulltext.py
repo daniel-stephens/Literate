@@ -91,7 +91,8 @@ def state(ctx: ApiContext, slug: str) -> dict[str, Any]:
     PRISMA counts.
 
     ``hidden`` says a report's agent verdict exists but waits for the person's blind decision
-    (H8-4); the verdict itself is left out."""
+    (H8-4); the verdict itself is left out. ``study_reports`` lists every report of the report's
+    study, including ones not sought at full text (#853)."""
     with ctx.locked(slug):
         store = ctx.store(slug)
         agent = shown_agent_decisions(store, FULLTEXT)  # no hidden verdict (H8-4)
@@ -103,6 +104,9 @@ def state(ctx: ApiContext, slug: str) -> dict[str, Any]:
         # a study keeps its id when its primary report moves to another study (#414), so the id
         # does not say which report is the primary one now
         primary = {r: s.primary_report for s in linked.values() for r in s.report_ids}
+        # every report of the study, listed here or not (#853): one excluded at title and abstract
+        # after it was linked is still in the study, and a link that leaves it out is refused
+        members = {r: list(s.report_ids) for s in linked.values() for r in s.report_ids}
         records = retrievals(store)
         reports = []
         listed = [p for p in fulltext_candidates(store) if p not in unseen]
@@ -120,6 +124,7 @@ def state(ctx: ApiContext, slug: str) -> dict[str, Any]:
                     "retrieval": retrieval,
                     "study": study.get(paper, paper),
                     "primary_report": primary.get(paper, paper),
+                    "study_reports": members.get(paper, [paper]),
                     "agent": agent[paper].model_dump(mode="json") if paper in agent else None,
                     "final": final[paper].model_dump(mode="json") if paper in final else None,
                     "hidden": paper in withheld,

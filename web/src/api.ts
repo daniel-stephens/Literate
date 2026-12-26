@@ -841,6 +841,9 @@ export interface FulltextReport {
   study: string;
   /** The study's primary report now (the report itself when unlinked; older servers omit it). */
   primary_report?: string;
+  /** Every report of the study, this one included, also ones not sought at full text (#853;
+   * older servers omit it). */
+  study_reports?: string[];
   agent: ScreeningRecord | null;
   final: { decision: ScreeningRecord; source: "person" | "agent" } | null;
   /** The agent's verdict exists but waits for the person's blind decision (H8-4; older servers omit it). */
