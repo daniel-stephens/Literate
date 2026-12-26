@@ -201,19 +201,19 @@ def agent_before_reveal(store: Store, stage: str = FILTER) -> dict[str, Decision
     return chosen
 
 
+def _blind_screen(d: Decision, stage: str) -> bool:
+    """Whether ``d`` is a person's blind screening decision at ``stage``, under any criteria: the
+    one test of what counts as blind, for :func:`blind_decisions` and :func:`record_verdict`."""
+    return d.stage == stage and d.blind and d.role == "screen" and is_person(d.by)
+
+
 def blind_decisions(store: Store, stage: str = FILTER) -> dict[str, Decision]:
     """Each paper's newest blind screening decision by a person at ``stage`` (adopted protocol
     versions), by paper id."""
     versions = screening_versions(store)
     found: dict[str, Decision] = {}
     for d in store.read("decisions"):
-        if (
-            d.stage == stage
-            and d.blind
-            and d.role == "screen"
-            and d.protocol_version in versions
-            and is_person(d.by)
-        ):
+        if _blind_screen(d, stage) and d.protocol_version in versions:
             found[d.paper_id] = d
     return found
 
@@ -284,7 +284,14 @@ def record_verdict(store: Store, decision: Decision) -> None:
     if not is_dual(store):
         return
     stage, paper = decision.stage, decision.paper_id
-    if paper in reveals(store, stage) or paper not in blind_decisions(store, stage):
+    # The common case first and cheaply: the agent screens a paper no person has decided yet.
+    # One pass over the decisions finds this paper's blind screens; the protocol versions and
+    # the events are read only when there is one (#822).
+    blind = [d for d in store.read("decisions") if d.paper_id == paper and _blind_screen(d, stage)]
+    if not blind:
+        return
+    versions = screening_versions(store)
+    if not any(d.protocol_version in versions for d in blind) or paper in reveals(store, stage):
         return
     store.append(
         "events",
