@@ -5,11 +5,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CanWrite, type Role } from "./access";
 import { api, type ProjectStatus } from "./api";
-import Attempts, { AttemptOf, familyOrder } from "./Attempts";
+import Attempts, { AttemptOf, familyOrder } from "./features/project/Attempts";
 import ChatPanel from "./features/chat/ChatPanel";
 import { DataUseLink } from "./DataUse";
 import FeedbackButton from "./Feedback";
-import ModelConnectionsButton from "./ModelConnections";
+import ModelConnectionsButton from "./features/project/ModelConnections";
 import { legacyHashRoute, linkProps, navigate, parseRoute, useRoute, type Route } from "./routes";
 import type { Session } from "./SignIn";
 import { onDemand } from "./components/onDemand";

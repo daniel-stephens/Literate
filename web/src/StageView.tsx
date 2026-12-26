@@ -7,7 +7,7 @@ import { CanWrite, type Role, READ_ONLY } from "./access";
 import AmendProtocol from "./AmendProtocol";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectEvents } from "./events";
-import DatabaseConnection from "./DatabaseConnection";
+import DatabaseConnection from "./features/project/DatabaseConnection";
 import Tabs, { panelId, TabPanel, tabId } from "./components/Tabs";
 import CriteriaTrial from "./CriteriaTrial";
 import DirectionCards from "./DirectionCards";
@@ -17,10 +17,10 @@ import Understanding from "./Understanding";
 import type { QueryEdits } from "./GatherPage";
 import { onDemand } from "./components/onDemand";
 import GoBack from "./GoBack";
-import LlmConnection, { LlmPill } from "./LlmConnection";
-import Members from "./Members";
+import LlmConnection, { LlmPill } from "./features/project/LlmConnection";
+import Members from "./features/project/Members";
 import PaperUpload from "./PaperUpload";
-import ProjectConfig from "./ProjectConfig";
+import ProjectConfig from "./features/project/ProjectConfig";
 import ProtocolDocument from "./ProtocolDocument";
 import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft, type ProtocolData } from "./protocolEdits";
@@ -44,7 +44,7 @@ import {
 // Each stage's page is loaded the first time it is looked at (H14-3a): the Project and Scoping
 // pages, where a review starts, come with the app.
 const GatherPage = onDemand(() => import("./GatherPage"));
-const FilterSteps = onDemand(async () => ({ default: (await import("./FulltextPage")).FilterSteps }));
+const FilterSteps = onDemand(async () => ({ default: (await import("./features/filter/FulltextPage")).FilterSteps }));
 const ReviewPage = onDemand(() => import("./ReviewPage"));
 const AppraisalPage = onDemand(() => import("./AppraisalPage"));
 const SynthesisPage = onDemand(() => import("./features/synthesis/SynthesisPage"));

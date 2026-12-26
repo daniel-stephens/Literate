@@ -1,4 +1,5 @@
 import { asReadOnlyMember } from "./readOnlyMember.testing";
+import { loadServerConfig } from "./data/serverConfig";
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -991,6 +992,36 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(await within(library).findByText(/Drop your PDFs here, or use Add PDFs/)).toBeInTheDocument();
   });
 
+  it("draws only the rows near the view of a long library, and finds any paper by title (H14-3b)", async () => {
+    const library = Array.from({ length: 3000 }, (_, i) => ({
+      id: `p-${i}`,
+      title: `Paper ${String(i).padStart(4, "0")}`,
+      year: 2020,
+      pages: 10,
+      has_pdf: true,
+      has_text: true,
+      source: "upload",
+      found_via: "upload",
+    }));
+    server({ status: { ...off("gather.upload", "not_started"), papers: 3000 }, draft: null, library });
+    await openGather();
+    const region = await screen.findByRole("region", { name: "Your library" }, { timeout: 5000 });
+    const table = await within(region).findByRole("table");
+    const papers = () => within(table).queryAllByRole("button", { name: /^Paper \d{4}$/ });
+    // the totals count every paper; the table draws a few dozen rows and leaves room for the rest
+    expect(region).toHaveTextContent("3000 papers");
+    expect(papers().length).toBeGreaterThan(10);
+    expect(papers().length).toBeLessThan(100);
+    expect(table.querySelector("tr[data-spacer]")).not.toBeNull();
+    // a screen reader hears all 3,000 rows and each drawn row's place (the header is row 1)
+    expect(table).toHaveAttribute("aria-rowcount", "3001");
+    expect(within(table).getByRole("button", { name: "Paper 0000" }).closest("tr")).toHaveAttribute("aria-rowindex", "2");
+    // a paper far down is drawn once the title box narrows the list to it
+    await userEvent.type(within(region).getByRole("searchbox"), "Paper 2999");
+    expect(papers().map((b) => b.textContent)).toEqual(["Paper 2999"]);
+    expect(table.querySelector("tr[data-spacer]")).toBeNull();
+  });
+
   it("lists the library as a table with totals, sorted by any column", async () => {
     const library = [
       { id: "p-1", title: "Beta study", year: 2024, pages: 10, has_pdf: true, has_text: true, source: "upload", found_via: "upload" },
@@ -1230,5 +1261,17 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(screen.queryByRole("group", { name: "Your decision" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve the library" })).not.toBeInTheDocument();
   });
+
 });
 
+describe("Gather page and the server's config", () => {
+  it("asks the server for its config once, through the page's shared request (#197)", async () => {
+    const calls = server({ status: status("gather.search", "drafting"), draft: null });
+    await loadServerConfig(); // another part of the page asked first
+    const asked = () => calls.filter((c) => c.method === "GET" && c.path === "/config").length;
+    expect(asked()).toBe(1);
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByText(/OpenAlex/)).toBeInTheDocument(); // the databases line, drawn
+    expect(asked()).toBe(1); // the Gather page used that answer, not a request of its own
+  });
+});

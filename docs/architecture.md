@@ -851,14 +851,13 @@ The members routes (`literate_server.routes.members`, H12-2b): `GET /projects/{s
 member: the members, and the caller's own `role`), `PUT /projects/{slug}/members/{username}` (body
 `role`; adds or re-roles) and `DELETE` of the same path (owners only, by `OWNER_ONLY`). Removing or
 demoting a project's last owner with an active account answers 409; an unknown or inactive account
-404 on `PUT` (an inactive member can still be removed). The `role` beside `members`, and in
-`GET /projects/{slug}`, is always the caller's own role. `GET /users` gives
-the active accounts' usernames (no emails) for the web UI's picker, to anyone logged in.
-`GET /projects/{slug}` also gives the caller's `role`. The web UI (`web/src/Members.tsx`, opened
-by the Members button of the stage header) lists the members; an owner adds, re-roles and removes
-them. For a read-only member, `CanWrite` (`web/src/access.ts`) is false and every
-`useCanAct(person)` with it: approve, run, upload and the other writes are disabled and the chat has
-no message box.
+404 on `PUT` (an inactive member can still be removed). The `role` beside `members`, and in `GET
+/projects/{slug}`, is always the caller's own role. `GET /users` gives the active accounts'
+usernames (no emails) for the web UI's picker, to anyone logged in. `GET /projects/{slug}` also
+gives the caller's `role`. The web UI (`web/src/features/project/Members.tsx`, opened by the Members
+button of the stage header) lists the members; an owner adds, re-roles and removes them. For a
+read-only member, `CanWrite` (`web/src/access.ts`) is false and every `useCanAct(person)` with it:
+approve, run, upload and the other writes are disabled and the chat has no message box.
 
 ### Attempts (`literate_server.routes.attempts`, `Store.branch`, H13-4a)
 
@@ -887,15 +886,15 @@ project, then every attempt made from it or from one of its attempts, breadth fi
 of the family the caller is not a member of are left out (`root` is `null` when that is the first
 one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or `null`. `GET
 /api/projects` adds `attempt_of`: for each listed attempt, the slug of the project it came from
-(H13-4b). The web UI (`web/src/Attempts.tsx`, H13-4b): an "Attempts" button beside the open review's
-name opens a dialog with the family, nested by parent, each with who made it, when and its stage;
-choosing one opens it. An owner or reviewer starts an attempt there (name and optional note) and
-lands in it; a read-only member sees no Start button. An attempt shows "attempt of <original>, from
-event N" beside its name in the header and on its card (the label's `title` has the words in full,
-for when the header cuts it short), and the project list puts attempts under their original. The
-folder store of the CLI cannot branch: `ProjectStore.branch` raises `AttemptsNotSupportedError`
-before writing anything. Migration `store/0006_attempts` adds the two nullable columns to `projects`
-and changes no row.
+(H13-4b). The web UI (`web/src/features/project/Attempts.tsx`, H13-4b): an "Attempts" button beside
+the open review's name opens a dialog with the family, nested by parent, each with who made it, when
+and its stage; choosing one opens it. An owner or reviewer starts an attempt there (name and
+optional note) and lands in it; a read-only member sees no Start button. An attempt shows "attempt
+of <original>, from event N" beside its name in the header and on its card (the label's `title` has
+the words in full, for when the header cuts it short), and the project list puts attempts under
+their original. The folder store of the CLI cannot branch: `ProjectStore.branch` raises
+`AttemptsNotSupportedError` before writing anything. Migration `store/0006_attempts` adds the two
+nullable columns to `projects` and changes no row.
 
 ### `by` is the logged-in user (`literate_server.actor`, H12-3)
 
@@ -964,18 +963,18 @@ removes it).
 
 A review's `config.yaml` names one by id (`connection`). Only an owner of the project may name a
 connection, and only one of their own (`routes.config.may_name`, 403/422); a reviewer saving the
-config may keep it. The review's LLM dialog (`web/src/LlmConnection.tsx`, H13-6c) lets an owner
-name one of their connections or clear it; while one is named it says runs use it and disables the
-provider and model fields, and a reviewer sees it and cannot save. When a run names no runtime or
-model, `runtime_chooser` asks the server's
-`connections.lookup.connection_for` for it: the row must still belong to an owner of the project,
-its address is checked again and its key decrypted (the only place a key is decrypted). It is built
-with the existing adapters (`literate.runtime.connection.ModelConnection.options`): `openai` and
-`anthropic` with the key and model, `openai-compatible` on `local` with its address. The tracker
-gets the connection's prices for its model. The cost estimate reads the row without its key:
-priced rows say `price_source: "connection"`, a row without prices `"unpriced"` (priced from the
-table or the fallback as a guess, `fits` only `maybe`), and a free one (zero prices, or an unpriced
-OpenAI-compatible server listed in `LITERATE_MODEL_HOSTS`) `"free"`.
+config may keep it. The review's LLM dialog (`web/src/features/project/LlmConnection.tsx`, H13-6c)
+lets an owner name one of their connections or clear it; while one is named it says runs use it and
+disables the provider and model fields, and a reviewer sees it and cannot save. When a run names no
+runtime or model, `runtime_chooser` asks the server's `connections.lookup.connection_for` for it:
+the row must still belong to an owner of the project, its address is checked again and its key
+decrypted (the only place a key is decrypted). It is built with the existing adapters
+(`literate.runtime.connection.ModelConnection.options`): `openai` and `anthropic` with the key and
+model, `openai-compatible` on `local` with its address. The tracker gets the connection's prices for
+its model. The cost estimate reads the row without its key: priced rows say `price_source:
+"connection"`, a row without prices `"unpriced"` (priced from the table or the fallback as a guess,
+`fits` only `maybe`), and a free one (zero prices, or an unpriced OpenAI-compatible server listed in
+`LITERATE_MODEL_HOSTS`) `"free"`.
 
 The base URL is user-supplied, so `connections.address.check_address` guards the server's network
 (`decisions/608.md`): link-local, multicast, reserved and unspecified addresses and the cloud
@@ -985,12 +984,12 @@ server's other user-supplied addresses (H13-6a2): a review's `local` `base_url` 
 …/config`, when it changes, and again when a run builds the runtime, through `runtime_chooser`'s
 `check_address`) and `POST /config/llm/check`'s `base_url`; both answer 422.
 
-The web's "Model connections" button (`web/src/ModelConnections.tsx`, H13-6c), in the header of
-every page for a logged-in person, opens a dialog over these routes: the list (provider, host,
-model, "key ending abcd" or "key saved", prices), add, edit and delete (after a second click). The
-key field is a password field, empty on edit (empty keeps the saved key; a checkbox removes the
-key of an OpenAI-compatible one) and cleared after each try; a refusal is shown in the server's
-words.
+The web's "Model connections" button (`web/src/features/project/ModelConnections.tsx`, H13-6c), in
+the header of every page for a logged-in person, opens a dialog over these routes: the list
+(provider, host, model, "key ending abcd" or "key saved", prices), add, edit and delete (after a
+second click). The key field is a password field, empty on edit (empty keeps the saved key; a
+checkbox removes the key of an OpenAI-compatible one) and cleared after each try; a refusal is shown
+in the server's words.
 
 ## HTTP API (`literate.api`, H1-4a; on Django since H10)
 
@@ -1182,7 +1181,8 @@ that works.
 The server's own config (`GET /api/config`) is the one thing several components on a page all
 need, so it has a shared loader: `loadServerConfig()` in `data/serverConfig.ts` gives every caller
 the same request, once per page load (#197), and forgets a request that failed so the next caller
-asks again. The LLM bar, the databases bar, the Configuration panel and the model check use it.
+asks again. The LLM bar, the databases bar, the Configuration panel, the model check and the
+Gather page's databases line use it.
 
 ### Shared components (`web/src/components/`, H14-2c)
 
@@ -1208,8 +1208,13 @@ again when it closes. A frame is a Tab stop, and because keys pressed inside a f
 page, a box that holds one puts a `TabEdge` at each end: focus leaving the frame lands on the edge,
 which sends it round. The paper viewer uses all of these (#762): Tab goes into the PDF, the
 scrolling text of the Text tab is a stop of its own, and `web/e2e/scoping.e2e.ts` checks the move
-into the frame in a browser; the evidence panel and the appraisal judgement panel are dialogs to a
-screen reader as well and do not yet keep Tab inside.
+into the frame in a browser. The evidence panel and the appraisal judgement panel do too (#762):
+`useTabInside`, a `TabEdge` at each end (both can show the PDF), and `useFocusBackAcross(chain)`,
+which gives focus back to the cell that opened the first panel even after Next, Previous, `j`,
+`k` or a recorded answer drew the panel anew (the panel carries `data-focus-chain`; while one is
+on the page the next keeps its opener, wherever focus is). Their paper text (`PaperSource`'s
+`.page-text`) is a stop of its own, and a closed `<details>`, such as the paper's note, is one
+stop, its summary: `tabStops` leaves out what it hides.
 
 `Tabs` (H14-1d) is a row of tabs over parts of one page, with `TabPanel` for each part: `<Tabs label
 prefix tabs selected onSelect>`. Left, Right, Home and End move between the tabs and select; the row
@@ -1253,6 +1258,22 @@ a line at the foot says "The draft is ready. Approve it or send it back on the l
 job runs; a read-only member reads "The draft is ready and waits for a decision."). Explore, Attach
 and Ask for changes stay. In every other state and stage the head is "Chat" with its hint. The
 styles are in `ChatPanel.css`.
+
+### Long lists: only the rows near the view (`web/src/components/visibleRows.ts`, H14-3b, #852)
+
+`useVisibleRows(count, { rowHeight, from, overscan, keep })` draws only the rows of a list near the
+view once it has more than `from` (120) rows; a shorter list is drawn whole. It finds the nearest
+ancestor that scrolls (`.stage-scroll`) or the window, measures on scroll and resize (once per
+frame), and learns the rows' height from the rows drawn. It returns `pieces`, in order: a row by
+its index, or room for the rows not drawn, which the list draws as an empty row of that height
+(`<tr data-spacer aria-hidden>` with one cell spanning the columns, or `<li data-spacer>`), so the
+page is as tall as the whole list. `keep` is a row drawn wherever the view is: the library table
+keeps the paper last opened, which the viewer gives focus back to, and the screening queue the paper
+open beside it. The scroller may be the list itself (the queue scrolls on its own); every scroll is
+caught on its way down, so it is followed whichever element scrolls. The rows' height is measured
+once: measured on every draw, rows of another height coming into view would change the room left
+for the others, move the scroll and draw other rows without end. Used by the library table and the
+screening queue; the answer grids follow.
 
 ### Chat panel, run button and live updates (H1-5b)
 
@@ -1735,12 +1756,12 @@ newest first. Any member who may write (owner or reviewer) may check the server'
 model connection the review already names; naming a connection needs an owner of the project and
 the connection to be theirs (403, else 422), as naming it in the config does (H13-6a2).
 
-The Filter page's "Check a model" panel (`web/src/ModelCheck.tsx`, H13-6c) offers the review's own
-model (no runtime, model or connection in the body), each ready runtime of the server with its
-default model, and, for an owner, their own connections; a size of 10 to 50 with the estimate for it
-(`GET …/cost-estimate?run=screening.model_check&size=N`, on the review's model) before it starts.
-It follows the job and lists the latest checks. It is not shown in a two-reviewer review, whose
-papers are decided blind: a check's disagreements show a person's decisions.
+The Filter page's "Check a model" panel (`web/src/features/filter/ModelCheck.tsx`, H13-6c) offers
+the review's own model (no runtime, model or connection in the body), each ready runtime of the
+server with its default model, and, for an owner, their own connections; a size of 10 to 50 with the
+estimate for it (`GET …/cost-estimate?run=screening.model_check&size=N`, on the review's model)
+before it starts. It follows the job and lists the latest checks. It is not shown in a two-reviewer
+review, whose papers are decided blind: a check's disagreements show a person's decisions.
 
 ## The decision record, bulk confirm and the manual path (H3-3)
 
@@ -2523,12 +2544,13 @@ person's include or exclude on every sought report not marked not retrieved or l
 study. `fulltext_counts` gives the PRISMA 2020 full-text boxes, and `literate.export.fulltext` writes
 `reports/fulltext_excluded.csv` (item 16b). The routes are in `literate.api.fulltext`.
 
-On the web (H8-3b) `FilterSteps` (`web/src/FulltextPage.tsx`) shows the Filter page as two steps when
-the project's `checkpoints` include `filter.fulltext`. The Full text step draws its reports in the
-title/abstract page's `Queue`, which takes the step's own chips and flags; `web/src/fulltextView.ts`
-turns `GET …/fulltext` into its rows and mirrors `every_report_settled` for what needs the person.
-Each report carries `study_reports`, every report of its study, so the link form also offers a
-linked report that is not sought at full text, marked "(not at full text)" (#853).
+On the web (H8-3b) `FilterSteps` (`web/src/features/filter/FulltextPage.tsx`) shows the Filter page
+as two steps when the project's `checkpoints` include `filter.fulltext`. The Full text step draws
+its reports in the title/abstract page's `Queue`, which takes the step's own chips and flags;
+`web/src/features/filter/fulltextView.ts` turns `GET …/fulltext` into its rows and mirrors
+`every_report_settled` for what needs the person. Each report carries `study_reports`, every report
+of its study, so the link form also offers a linked report that is not sought at full text, marked
+"(not at full text)" (#853).
 
 ## Independent blind screening (`literate.core.dual`, H8-4a)
 
@@ -2565,12 +2587,13 @@ title and abstract, then `fulltext_decision` and the same four prefixed `fulltex
 full-text phase (#415), empty for a paper not screened there or whose report was later marked
 not retrieved.
 
-On the web (H8-4b) `web/src/DualScreening.tsx` reads `GET /dual`: when `dual` is true, the Filter
-page and the Full text step offer no **Agree with the agent**, say "Hidden until you decide" for a
-paper in the filter view's `hidden` fact or a full-text report with `hidden: true`, and show the
-`Disagreements` panel (both decisions with their reasons, the phase figures, the adjudication form,
-and the API's message when `StageView` had an approval refused). Each disagreement carries
-`person_reason`, `agent_reason` and `adjudication_reason` (and the criteria) for it.
+On the web (H8-4b) `web/src/features/filter/DualScreening.tsx` reads `GET /dual`: when `dual` is
+true, the Filter page and the Full text step offer no **Agree with the agent**, say "Hidden until
+you decide" for a paper in the filter view's `hidden` fact or a full-text report with `hidden:
+true`, and show the `Disagreements` panel (both decisions with their reasons, the phase figures, the
+adjudication form, and the API's message when `StageView` had an approval refused). Each
+disagreement carries `person_reason`, `agent_reason` and `adjudication_reason` (and the criteria)
+for it.
 
 ## Synthesis plan (`literate.core.synthesis_plan`, H8-6a)
 

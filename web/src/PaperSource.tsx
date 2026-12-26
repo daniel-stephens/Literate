@@ -127,7 +127,9 @@ export default function PaperSource({ slug, paper, answer, choice, canTake, name
       {pane === "pdf" ? (
         <iframe key={shown} title={`PDF of ${paper.title}`} className="viewer-pdf" src={`${api.pdfUrl(slug, paper.id)}#page=${shown}`} />
       ) : (
-        <div className="page-text" ref={textPane}>
+        // it scrolls and may hold no control: a stop of its own, so the keyboard can reach it and
+        // scroll, also inside a panel that keeps Tab (#762)
+        <div className="page-text" ref={textPane} tabIndex={0} role="region" aria-label={`Text of ${paper.title}, page ${shown}`}>
           {pagesError ? (
             <p className="error">{pagesError}</p>
           ) : shownText === null ? (
