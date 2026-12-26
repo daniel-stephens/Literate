@@ -519,10 +519,40 @@ describe("ChatPanel", () => {
     render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
     expect(await screen.findByPlaceholderText("What should change in the draft?")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Draft the protocol" })).not.toBeInTheDocument();
+    // the Ink look of a draft to check (#836): the foot says where the decision is, and Attach stays
+    const ready = "The draft is ready. Approve it or send it back on the left.";
+    expect(await screen.findByText(ready)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Attach documents" })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Message"), "Add 2019");
     await userEvent.click(screen.getByRole("button", { name: "Ask for changes" }));
     expect(await screen.findByText("Revising the draft…")).toBeInTheDocument();
+    expect(screen.queryByText(ready)).not.toBeInTheDocument(); // not while the agent revises it
     expect(revised).toEqual([{ by: "dana", text: "Add 2019" }]);
+  });
+
+  it("keeps the plain Chat panel, with its hint, on another stage while the draft awaits review (#836)", async () => {
+    checkpoint = "scoping";
+    stageStatus = "awaiting_review";
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" viewing="gather" person="dana" />);
+    expect(await screen.findByRole("heading", { name: "Chat" })).toBeInTheDocument();
+    expect(screen.getByText("Ask for changes and the agent revises the draft. Approve it on the left when it is right.")).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Project chat" })).not.toHaveClass("checking");
+    expect(screen.queryByRole("heading", { name: "Scoping agent" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/The draft is ready/)).not.toBeInTheDocument();
+  });
+
+  it("tells a read-only member the draft waits for a decision, not to approve it (#836)", async () => {
+    checkpoint = "scoping";
+    stageStatus = "awaiting_review";
+    stub(() => [200, {}]);
+    render(
+      <CanWrite.Provider value={false}>
+        <ChatPanel slug="demo" viewing="scoping" person="rita" />
+      </CanWrite.Provider>,
+    );
+    expect(await screen.findByText("The draft is ready and waits for a decision.")).toBeInTheDocument();
+    expect(screen.queryByText(/Approve it or send it back/)).not.toBeInTheDocument();
   });
 
   it("gives the text back when an interview turn is refused", async () => {

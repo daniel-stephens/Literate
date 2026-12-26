@@ -4,8 +4,8 @@
 .chat.checking .chat-head { align-items: center; gap: 0.7rem; }
 .chat.checking .chat-head .logo { flex: none; background: var(--ok); color: var(--white); }
 .chat.checking .chat-head h2 { font-size: 1.05rem; }
-.agent-state { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8125rem; }
-.agent-state::before { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--ok); }
+.chat.checking .agent-state { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8125rem; }
+.chat.checking .agent-state::before { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--ok); }
 
 /* the person's own words are soft, the agent's stay white: the draft is what is being read */
 .chat.checking .message.user p { background: var(--accent-soft); color: var(--ink); border: 1px solid var(--accent-line); }

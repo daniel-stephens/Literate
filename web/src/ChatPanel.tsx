@@ -724,7 +724,11 @@ export default function ChatPanel({
         </div>
       </form>
       {/* what to do with the draft is said here, at the foot, not in the head's hint */}
-      {checking && jobId === null && <p className="chat-ready">The draft is ready. Approve it or send it back on the left.</p>}
+      {checking && jobId === null && (
+        <p className="chat-ready">
+          {canWrite ? "The draft is ready. Approve it or send it back on the left." : "The draft is ready and waits for a decision."}
+        </p>
+      )}
     </aside>
   );
 }
