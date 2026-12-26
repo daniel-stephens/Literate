@@ -1,6 +1,6 @@
 """The export files the web viewer's readers are tested against (H9-1b).
 
-``web/src/fileFormats.test.ts`` reads ``tests/fixtures/viewer/``: the PRISMA flowcharts and a BibTeX
+``web/src/features/synthesis/fileFormats.test.ts`` reads ``tests/fixtures/viewer/``: the PRISMA flowcharts and a BibTeX
 file. These tests write the same files with the real exporters and compare, so a change to what an
 exporter writes fails here until the fixtures (and with them the viewer's tests) are brought up to
 date: ``python tests/export/test_viewer_fixtures.py`` rewrites them.

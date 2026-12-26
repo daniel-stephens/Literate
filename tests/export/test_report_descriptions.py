@@ -1,6 +1,6 @@
 """Every file the Downloads panel can list says what it holds (H5-19, #452).
 
-The web UI's descriptions live in ``web/src/ReportsPanel.tsx`` (``ABOUT``); the file names come from
+The web UI's descriptions live in ``web/src/features/synthesis/ReportsPanel.tsx`` (``ABOUT``); the file names come from
 the export module. Reading the TypeScript source here makes a new export file without a description
 fail a test, which a list copied into the web tests would not.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 from literate.api.reports import REPORT_FILE
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES
 
-PANEL = Path(__file__).resolve().parents[2] / "web" / "src" / "ReportsPanel.tsx"
+PANEL = Path(__file__).resolve().parents[2] / "web" / "src" / "features" / "synthesis" / "ReportsPanel.tsx"
 
 
 def described() -> set[str]:
