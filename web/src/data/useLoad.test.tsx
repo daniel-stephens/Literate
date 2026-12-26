@@ -67,6 +67,21 @@ describe("useLoad (H14-2a)", () => {
     expect(result.current).toMatchObject({ data: "newest", error: null, loading: false });
   });
 
+  it("shows a reload's answer that arrives while a later reload still runs (#887)", async () => {
+    const { load, waiting } = held<string>();
+    const { result, rerender } = renderHook(({ revision }) => useLoad("a", load, { revision }), {
+      initialProps: { revision: 0 },
+    });
+    await act(async () => waiting[0].resolve("before the run"));
+    rerender({ revision: 1 }); // an event
+    rerender({ revision: 2 }); // the next one, before the first reload answers
+    await act(async () => waiting[1].resolve("after the run"));
+    // before #887 this answer was dropped when the second reload started
+    expect(result.current).toMatchObject({ data: "after the run", loading: true });
+    await act(async () => waiting[2].resolve("later still"));
+    expect(result.current).toMatchObject({ data: "later still", loading: false });
+  });
+
   it("ignores an answer that arrives after the component is gone", async () => {
     const { load, waiting } = held<string>();
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});

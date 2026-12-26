@@ -1,8 +1,8 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DualPhase, FulltextReport, ProjectStatus } from "../../api";
-import { dualBlockers } from "./DualScreening";
+import { dualBlockers, useDual } from "./DualScreening";
 import { FilterSteps } from "./FulltextPage";
 import StageView from "../../StageView";
 
@@ -435,5 +435,21 @@ describe("blind screening at full text (H8-4)", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Settle" }));
     await waitFor(() => expect(posted(calls, "/dual/adjudications")).toHaveLength(1));
     expect(posted(calls, "/dual/adjudications")[0].body).toMatchObject({ stage: "filter.fulltext", decision: "exclude", criterion: "E1", by: "dana" });
+  });
+});
+
+describe("useDual (#887)", () => {
+  it("shows a load that answers while a later one still runs", async () => {
+    const answers: ((value: Response) => void)[] = [];
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))));
+    const dual = (n: number) => new Response(JSON.stringify({ dual: true, phases: [{ stage: "filter", n }] }));
+    const { result, rerender } = renderHook(({ revision }) => useDual("demo", revision), { initialProps: { revision: 0 } });
+    rerender({ revision: 1 }); // an event before the first load answers
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[0](dual(1)));
+    // before #887 the first load was dropped once the second started
+    expect(result.current[0]?.phases[0]).toMatchObject({ n: 1 });
+    await act(async () => answers[1](dual(2)));
+    expect(result.current[0]?.phases[0]).toMatchObject({ n: 2 });
   });
 });

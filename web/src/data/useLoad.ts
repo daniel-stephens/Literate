@@ -3,6 +3,7 @@
 // failure in the API's words. No library and no cache (decisions/694.md).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useProjectEvents } from "../events";
+import { useLoadOrder } from "./useLoadOrder";
 
 /** What a component gets from `useLoad`. */
 export interface Loaded<T> {
@@ -28,8 +29,9 @@ interface Answer<T> {
  * Load with `load` and keep the answer. `key` says what is loaded (`"reports:demo"`): a new key
  * drops the data at once and loads again; a null key loads nothing. A changed `options.revision`
  * (a number or a string, compared by value) or a call to `reload` loads again and keeps the data on screen until the new answer arrives; a
- * reload that fails keeps the data and sets `error`. An answer that arrives after the key changed,
- * or after the component is gone, is ignored. `load` may be a new function on every render: the
+ * reload that fails keeps the data and sets `error`. An answer is shown unless a later load has
+ * answered already, even while a later load still runs (#887); one that arrives after the key
+ * changed, or after the component is gone, is ignored. `load` may be a new function on every render: the
  * one of the latest render is called when a load starts.
  */
 export function useLoad<T>(
@@ -45,23 +47,22 @@ export function useLoad<T>(
     latest.current = load;
   });
 
+  // an answer is shown unless a later load's has been, even while a later one runs (#887)
+  const order = useLoadOrder();
   useEffect(() => {
+    const { take } = order.start(key); // a new key, null included, drops the old key's loads
     if (key === null) return;
-    let current = true;
     new Promise<T>((resolve) => resolve(latest.current())).then(
       (data) => {
-        if (current) setAnswer({ key, revision, tick, data, error: null });
+        if (take()) setAnswer({ key, revision, tick, data, error: null });
       },
       (err: unknown) => {
-        if (!current) return;
+        if (!take()) return;
         const error = err instanceof Error ? err.message : String(err);
         setAnswer((old) => ({ key, revision, tick, data: old.key === key ? old.data : null, error }));
       },
     );
-    return () => {
-      current = false;
-    };
-  }, [key, revision, tick]);
+  }, [key, revision, tick, order]);
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
   const mine = key !== null && answer.key === key; // the answer on hand is for this key
