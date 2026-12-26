@@ -1,3 +1,4 @@
+import { asReadOnlyMember } from "./readOnlyMember.testing";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -355,9 +356,10 @@ describe("Appraisal page", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("records nothing without the person's name", async () => {
+  it("lets a read-only member record nothing", async () => {
     server("awaiting_review");
-    const grid = await open(" ");
+    asReadOnlyMember();
+    const grid = await open("rita");
     expect(within(within(grid).getAllByRole("rowheader")[0]).getByRole("button", { name: "Confirm all for this study" })).toBeDisabled();
     const panel = await openCell(/^4 for Long study/);
     expect(within(panel).getByRole("button", { name: /Confirm/ })).toBeDisabled();

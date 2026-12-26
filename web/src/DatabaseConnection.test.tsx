@@ -190,7 +190,7 @@ describe("DatabaseConnection", () => {
     await waitFor(() => expect(puts.at(-1)).toMatchObject({ databases: null }));
   });
 
-  it("tests without a name; changing what is used needs one", async () => {
+  it("lets a read-only member test the connection but not change what is used", async () => {
     stub(CONFIG);
     render(<CanWrite.Provider value={false}><DatabaseConnection slug="demo" person="dana" /></CanWrite.Provider>);
     await userEvent.click(await screen.findByRole("button", { name: "Manage…" }));

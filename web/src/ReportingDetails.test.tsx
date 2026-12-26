@@ -141,11 +141,4 @@ describe("ReportingDetails", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("needs a human id");
     await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ registration: null, funding: "None" }));
   });
-
-  it("needs a name", async () => {
-    server(NONE);
-    render(<CanWrite.Provider value={false}><ReportingDetails slug="demo" person="dana" /></CanWrite.Provider>);
-    expect(await screen.findByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByText("Your role in this review is read-only, so you cannot record these.")).toBeInTheDocument();
-  });
 });

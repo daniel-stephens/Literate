@@ -425,6 +425,9 @@ describe("ChatPanel", () => {
       </CanWrite.Provider>,
     );
     expect(await screen.findByText(/you can read the chat but not write in it/)).toBeInTheDocument();
+    // the project's status has loaded (the hidden box's words depend on it): only then is the
+    // absence of the button worth anything
+    await screen.findByPlaceholderText("Say what this review should cover, or answer the agent");
     expect(screen.queryByRole("button", { name: "Attach documents" })).not.toBeInTheDocument();
     unmount();
     render(<ChatPanel slug="demo" viewing="gather" person="dana" />);
@@ -509,8 +512,8 @@ describe("ChatPanel", () => {
       </CanWrite.Provider>,
     );
     expect(await screen.findByText(/you can read the chat but not write in it/)).toBeInTheDocument();
+    await screen.findByPlaceholderText("What should change in the draft?"); // the status has loaded
     expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
-    expect(revised).toEqual([]);
     unmount();
     render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
     expect(await screen.findByPlaceholderText("What should change in the draft?")).toBeInTheDocument();

@@ -350,7 +350,7 @@ describe("LlmConnection", () => {
     expect(within(dialog).getByRole("option", { name: /Anthropic API \(not available here\)/ })).toBeInTheDocument();
   });
 
-  it("closes the modal on Escape and needs a name to save", async () => {
+  it("closes the modal on Escape, and offers a read-only member no save", async () => {
     stub(DEFAULT_CONFIG, () => answer());
     render(<CanWrite.Provider value={false}><LlmConnection slug="demo" person="dana" /></CanWrite.Provider>);
     await userEvent.click(await screen.findByRole("button", { name: "Change…" }));

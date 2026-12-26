@@ -1,3 +1,4 @@
+import { asReadOnlyMember } from "./readOnlyMember.testing";
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -252,7 +253,7 @@ describe("Gather page", () => {
     expect(next.closest("ol.gather")).toBeNull();
   });
 
-  it("offers Next only with a name", async () => {
+  it("offers a read-only member no Next", async () => {
     server({
       status: { ...status("gather.upload", "awaiting_review"), role: "read-only" },
       draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
@@ -1106,7 +1107,8 @@ describe("Gather page with searching switched off (H2-16b)", () => {
       draft: null,
       library: [{ id: "p-1", title: "Kept", year: 2020, pages: 3, has_pdf: true, has_text: true, source: "upload", found_via: "upload" }],
     });
-    await openGather("");
+    asReadOnlyMember();
+    await openGather("rita");
     const region = screen.getByRole("region", { name: "Your library" });
     await within(region).findByRole("table");
     expect(within(region).getByLabelText("PDF files")).toBeDisabled();

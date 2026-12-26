@@ -127,7 +127,7 @@ describe("AmendProtocol", () => {
     expect(await screen.findByText(/Could not load the amendments: disk error/)).toBeInTheDocument();
   });
 
-  it("needs the person's name", () => {
+  it("offers a read-only member no amendment", () => {
     stub([]);
     render(<CanWrite.Provider value={false}><AmendProtocol slug="demo" person="dana" text={TEXT} revision={0} onDone={() => {}} /></CanWrite.Provider>);
     expect(screen.getByRole("button", { name: "Amend the protocol" })).toBeDisabled();

@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -96,10 +97,15 @@ describe("MissRate (H13-9b)", () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it("needs a name to draw, and shows a refusal", async () => {
+  it("offers a read-only member no draw, and shows a refusal", async () => {
     server({});
-    const unnamed = show(null, 5, "");
-    expect(within(unnamed.panel!).getByRole("button", { name: "Draw a sample" })).toBeDisabled();
+    render(
+      <CanWrite.Provider value={false}>
+        <MissRate slug="demo" person="rita" check={null} unchecked={5} titles={TITLES} onOpen={vi.fn()} onChanged={vi.fn()} blocked={null} />
+      </CanWrite.Provider>,
+    );
+    const readOnly = screen.getByRole("region", { name: "Miss-rate check" });
+    expect(within(readOnly).getByRole("button", { name: "Draw a sample" })).toBeDisabled();
     cleanup();
     const { panel, onChanged } = show(null, 5);
     await userEvent.click(within(panel!).getByRole("button", { name: "Draw a sample" }));

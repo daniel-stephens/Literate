@@ -93,7 +93,7 @@ describe("importing a database export (H8-2)", () => {
     expect(button).toBeEnabled();
   });
 
-  it("needs the person's name", async () => {
+  it("offers a read-only member no import", async () => {
     server();
     render(<CanWrite.Provider value={false}><ImportExport slug="demo" person="dana" canImport onChanged={() => {}} /></CanWrite.Provider>);
     await fillRequired();

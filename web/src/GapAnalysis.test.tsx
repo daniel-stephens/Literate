@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -75,7 +76,11 @@ describe("GapAnalysis (H13-2b)", () => {
       "POST /projects/demo/gaps/run": { job_id: "job-g" },
       "GET /projects/demo/jobs/job-g": { job_id: "job-g", state: "done", result: { ok: false, reason: "invalid_output: no gaps field" } },
     });
-    const unnamed = show(3, " ");
+    const unnamed = render(
+      <CanWrite.Provider value={false}>
+        <GapAnalysis slug="demo" person="rita" papers={3} />
+      </CanWrite.Provider>,
+    );
     expect(within(await panel()).getByRole("button", { name: "Run the gap analysis" })).toBeDisabled();
     unnamed.unmount();
     show(3);

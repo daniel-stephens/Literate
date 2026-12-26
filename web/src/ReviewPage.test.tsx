@@ -1,3 +1,4 @@
+import { asReadOnlyMember } from "./readOnlyMember.testing";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -473,9 +474,10 @@ describe("Review page", () => {
     await waitFor(() => expect(calls.find((c) => c.path === "/projects/demo/checkpoints/review/submit")?.body).toEqual({ by: "dana" }));
   });
 
-  it("checks nothing without the person's name", async () => {
+  it("lets a read-only member check nothing", async () => {
     server("awaiting_review", ANSWERED);
-    await open(" ");
+    asReadOnlyMember();
+    await open("rita");
     const panel = await openCell(/^Q1 for Second paper/);
     expect(within(panel).getByRole("button", { name: /Verify/ })).toBeDisabled();
     expect(within(panel).getByRole("button", { name: "Correct" })).toBeDisabled();
@@ -805,10 +807,10 @@ describe("Review page, paper by paper", () => {
     server("awaiting_review", ANSWERED, {}, "read-only");
     const { unmount } = render(<StageView slug="demo" person="rita" />);
     await screen.findByRole("region", { name: "Answers" });
-    const nameless = within(await row("LongBench", /Which benchmark/));
-    expect(nameless.getByRole("button", { name: "Accept" })).toBeDisabled();
-    expect(nameless.getByRole("button", { name: "Edit" })).toBeDisabled();
-    expect(nameless.getByRole("button", { name: "Not reported" })).toBeDisabled();
+    const readOnly = within(await row("LongBench", /Which benchmark/));
+    expect(readOnly.getByRole("button", { name: "Accept" })).toBeDisabled();
+    expect(readOnly.getByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(readOnly.getByRole("button", { name: "Not reported" })).toBeDisabled();
     expect(await screen.findByRole("button", { name: "Use selected text as the quote" })).toBeDisabled();
     unmount();
     server("approved", ANSWERED);

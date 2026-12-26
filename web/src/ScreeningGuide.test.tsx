@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -143,9 +144,14 @@ describe("ScreeningGuide (H3-4c)", () => {
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ by: "dana", text: "Synthetic emails count" });
   });
 
-  it("needs a name to adopt or add a note", async () => {
+  it("lets a read-only member neither adopt nor add a note", async () => {
     server({ [GUIDE]: { adopted: null, versions: [2] }, [NOTES]: { notes: [] }, "GET /projects/demo/screening/guide/2": V2 });
-    const panel = show(2, "");
+    render(
+      <CanWrite.Provider value={false}>
+        <ScreeningGuide slug="demo" person="rita" titles={TITLES} criteria={CRITERIA} decided={2} revision={0} />
+      </CanWrite.Provider>,
+    );
+    const panel = screen.getByRole("region", { name: "Your screening guide" });
     expect(await within(panel).findByRole("button", { name: "Adopt this guide" })).toBeDisabled();
     expect(within(panel).getByText("Your role in this review is read-only, so you cannot adopt it.")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Add note" })).toBeDisabled();
