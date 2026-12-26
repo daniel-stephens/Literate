@@ -33,8 +33,9 @@ test("the protocol page still scrolls after its code is fetched on Try again", a
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.locator(".protocol-page")).toBeVisible();
   // a short window, so the page's content is taller than its place: it scrolls, within the window
-  await page.setViewportSize({ width: 1280, height: 420 });
-  const sizes = await page.locator(".protocol-page").evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, bottom: el.getBoundingClientRect().bottom }));
-  expect(sizes.scroll).toBeGreaterThan(sizes.client);
-  expect(sizes.bottom).toBeLessThanOrEqual(420);
+  // (short enough that the page's content cannot fit, in the dev server and in the image alike)
+  await page.setViewportSize({ width: 1280, height: 260 });
+  await expect
+    .poll(() => page.locator(".protocol-page").evaluate((el) => el.scrollHeight > el.clientHeight && el.getBoundingClientRect().bottom <= 260))
+    .toBe(true);
 });
