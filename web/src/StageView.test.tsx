@@ -722,6 +722,49 @@ describe("StageView", () => {
     await waitFor(() => expect(screen.queryByText("Approved. Scoping is next.")).not.toBeInTheDocument());
   });
 
+  it("drops a notice when the review moved on again before the page loaded at all (#793)", async () => {
+    // the approval takes the review to Scoping, not started, and the agent starts drafting at once:
+    // the first load the page completes already shows drafting, which is not where the approval went
+    let now = status({ checkpoint: "project" });
+    mockApi((_method, path) => {
+      if (path.endsWith("/approve")) {
+        now = status({ checkpoint: "scoping", status: "drafting" }); // the next move, before any load
+        return [200, { approved: "project", checkpoint: "scoping", status: "not_started", done: false, brief_version: null }];
+      }
+      if (path === "/projects/demo") return [200, now];
+      if (path === "/projects/demo/checkpoints/project") {
+        return [200, { slug: "demo", checkpoint: "project", name: "Demo review", review_type: "scoping", settings: {} }];
+      }
+      if (path === "/projects/demo/checkpoints/scoping") return [200, { slug: "demo", checkpoint: "scoping", version: null }];
+      return [200, {}];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start scoping" }));
+    await screen.findByText("scoping · drafting");
+    // gone with that load, not left until the timer as though drafting were where it went (before
+    // #793 it stayed the full six seconds)
+    await waitFor(() => expect(screen.queryByText("Approved. Scoping is next.")).not.toBeInTheDocument(), { timeout: 2000 });
+  });
+
+  it("drops a send-back's notice when the agent is already drafting again before the page loads (#793)", async () => {
+    let now = status({ checkpoint: "scoping", status: "awaiting_review" });
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
+    mockApi((_method, path) => {
+      if (path.endsWith("/send-back")) {
+        now = status({ checkpoint: "scoping", status: "drafting" }); // the agent took the note at once
+        return [200, { checkpoint: "scoping", status: "sent_back" }];
+      }
+      if (path === "/projects/demo") return [200, now];
+      if (path === "/projects/demo/checkpoints/scoping") return [200, shown];
+      return [200, {}];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.type(await screen.findByLabelText("Note for the agent"), "Narrow the years");
+    await userEvent.click(screen.getByRole("button", { name: "Send back" }));
+    await screen.findByText("scoping · drafting");
+    await waitFor(() => expect(screen.queryByText("Sent back. The agent has your note.")).not.toBeInTheDocument(), { timeout: 2000 });
+  });
+
   it("drops a notice when the review comes back to the status it was at (sent back, then drafted again)", async () => {
     // scoping awaiting review → (sent back) sent_back → (the agent's next draft) awaiting review
     let now = status({ checkpoint: "scoping", status: "awaiting_review" });
