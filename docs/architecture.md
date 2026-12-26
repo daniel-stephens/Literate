@@ -1181,7 +1181,8 @@ that works.
 The server's own config (`GET /api/config`) is the one thing several components on a page all
 need, so it has a shared loader: `loadServerConfig()` in `data/serverConfig.ts` gives every caller
 the same request, once per page load (#197), and forgets a request that failed so the next caller
-asks again. The LLM bar, the databases bar, the Configuration panel and the model check use it.
+asks again. The LLM bar, the databases bar, the Configuration panel, the model check and the
+Gather page's databases line use it.
 
 ### Shared components (`web/src/components/`, H14-2c)
 

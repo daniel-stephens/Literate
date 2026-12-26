@@ -1,4 +1,5 @@
 import { asReadOnlyMember } from "./readOnlyMember.testing";
+import { loadServerConfig } from "./data/serverConfig";
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1229,6 +1230,16 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(screen.getByRole("button", { name: /Next: screen the papers/ })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Your decision" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve the library" })).not.toBeInTheDocument();
+  });
+
+  it("asks the server for its config once, through the page's shared request (#197)", async () => {
+    const calls = server({ status: status("gather.search", "drafting"), draft: null });
+    await loadServerConfig(); // another part of the page asked first
+    const asked = () => calls.filter((c) => c.method === "GET" && c.path === "/config").length;
+    expect(asked()).toBe(1);
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByText(/OpenAlex/)).toBeInTheDocument(); // the databases line, drawn
+    expect(asked()).toBe(1); // the Gather page used that answer, not a request of its own
   });
 });
 
