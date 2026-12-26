@@ -63,10 +63,14 @@ class ProtocolEdit(HumanAction):
 
 
 class ProtocolAmend(HumanAction):
-    """Body of an amendment: the person's id, the amended protocol (YAML) and why."""
+    """Body of an amendment: the person's id, the amended protocol (YAML) and why, and the
+    protocol version it was written against (``base_version``; #324). With it, an amendment of a
+    version since replaced is refused (409) instead of undoing the newer one; older clients send
+    none and are not checked."""
 
     text: str = Field(min_length=1)
     reason: str = Field(min_length=1)
+    base_version: int | None = Field(default=None, ge=1)
 
 
 class TalkIn(BaseModel):
@@ -172,7 +176,9 @@ def amend(ctx: ApiContext, slug: str, body: ProtocolAmend) -> dict[str, Any]:
     ``literate amend``)."""
     with ctx.writing(slug):
         project = ctx.flow(slug)
-        amendment = amend_protocol(project, body.text, body.reason, by=body.by)
+        amendment = amend_protocol(
+            project, body.text, body.reason, by=body.by, base_version=body.base_version
+        )
     return {
         **amendment.model_dump(mode="json"),
         "checkpoint": project.machine.current_checkpoint,

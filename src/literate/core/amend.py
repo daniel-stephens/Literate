@@ -174,13 +174,18 @@ def _go_back_to(current: str, changes: ProtocolChanges, old: Protocol, new: Prot
     return None
 
 
-def amend_protocol(flow: ProjectFlow, text: str, reason: str, by: str) -> Amendment:
+def amend_protocol(
+    flow: ProjectFlow, text: str, reason: str, by: str, base_version: int | None = None
+) -> Amendment:
     """Adopt the person's edited protocol ``text`` as the next version, with ``reason``.
+
+    ``base_version`` is the version the amendment was written against (#324): when another is in
+    force now, the amendment is refused instead of undoing the newer one; ``None`` checks nothing.
 
     Raises:
         ApprovalError: ``by`` is not a person's id.
-        TransitionError: scoping is not approved yet (edit the draft instead) or no protocol is
-            adopted.
+        TransitionError: scoping is not approved yet (edit the draft instead), no protocol is
+            adopted, or ``base_version`` is not the version in force.
         AmendError: the reason is blank or too long, or the text changes nothing.
         ProtocolError: the text is not a valid protocol. Nothing is written in any of these cases.
     """
@@ -194,6 +199,11 @@ def amend_protocol(flow: ProjectFlow, text: str, reason: str, by: str) -> Amendm
         raise TransitionError(
             f"the protocol can be amended once {PROTOCOL_CHECKPOINT} is approved; the project is "
             f"at {current} ({machine.status}): edit the draft instead"
+        )
+    if base_version is not None and base_version != adopted:
+        raise TransitionError(
+            f"this amendment was written against protocol v{base_version}, but v{adopted} is in "
+            "force now: read the current version and amend that"
         )
     why = " ".join(reason.split())
     if not why:
