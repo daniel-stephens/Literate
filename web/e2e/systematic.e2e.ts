@@ -236,7 +236,20 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await page.getByRole("button", { name: "Confirm all for this study" }).click();
   await expect(appraisal).toContainText("11 of 11 judgements confirmed or overridden");
   await expect(page.getByText("Ready to approve.")).toBeVisible();
-  await page.getByRole("button", { name: "Approve the appraisal" }).click();
+  // the decision bar is drawn over the grid's sticky first column, not under it (#855): the
+  // Approve button is what is at its own centre
+  const approve = page.getByRole("button", { name: "Approve the appraisal" });
+  // scroll so the study's sticky cell is behind the bar, where the screenshot showed it covering
+  await page.locator(".stage-scroll").evaluate((scroller) => {
+    const cell = scroller.querySelector(".answer-grid tbody .paper-col")!.getBoundingClientRect();
+    const bar = scroller.querySelector(".dock")!.getBoundingClientRect();
+    scroller.scrollTop += cell.top - bar.top - 4;
+  });
+  const at = (await approve.boundingBox())!;
+  expect(
+    await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.textContent ?? null, [at.x + at.width / 2, at.y + at.height / 2]),
+  ).toBe("Approve the appraisal");
+  await approve.click();
 
   // Synthesis: the plan, approved before certainty is rated, then the report and sign-off
   await expectPlace(page, "Synthesis", "synthesis · not started", "protocol v1", "6 papers");
