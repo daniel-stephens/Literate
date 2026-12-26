@@ -134,10 +134,15 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
     () => (view ? view.studies.map(withGaps).map((s, i) => ({ s, i })).sort((a, b) => urgency(a.s) - urgency(b.s) || a.i - b.i).map((x) => x.s) : []),
     [view],
   );
-  // a grid of thousands of studies draws only the rows near its view (H14-3b). The study whose
-  // cell was opened last stays drawn: the panel gives focus back to that cell when it closes (#762)
+  // a grid of thousands of studies draws only the rows near its view (H14-3b). The study whose cell
+  // opened the panel stays drawn while it is open and after: the panel gives focus back to that
+  // cell when it closes (#762), even after stepping or confirming on to other studies
   const [kept, setKept] = useState<string | null>(null);
-  if (open !== null && open.study !== kept) setKept(open.study);
+  const [wasOpen, setWasOpen] = useState(false);
+  if ((open !== null) !== wasOpen) {
+    setWasOpen(open !== null);
+    if (open !== null) setKept(open.study);
+  }
   const { ref: rowsRef, pieces } = useVisibleRows(rows.length, { rowHeight: 120, keep: rows.findIndex((r) => r.study_id === kept) });
   // the order j and k walk: row by row, each study's judgements as the API orders them
   const queue = useMemo(() => rows.flatMap((s) => s.judgements.map((r) => ({ study: s.study_id, item: r.item_id, open: isOpen(r) }))), [rows]);

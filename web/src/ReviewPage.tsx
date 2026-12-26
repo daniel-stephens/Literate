@@ -560,9 +560,14 @@ function Controls({
 function Grid({ rows, onOpen, open }: { rows: ReviewRow[]; onOpen: (cell: CellRef) => void; open: string | null }) {
   const questions = rows[0]?.cells.map((c) => c.question) ?? [];
   // a grid of thousands of papers draws only the rows near its view (H14-3b). The paper whose cell
-  // was opened last stays drawn: the panel gives focus back to that cell when it closes (#762)
+  // opened the panel stays drawn while it is open and after: the panel gives focus back to that
+  // cell when it closes (#762), even after stepping to other papers with j and k
   const [kept, setKept] = useState<string | null>(null);
-  if (open !== null && open !== kept) setKept(open);
+  const [wasOpen, setWasOpen] = useState(false);
+  if ((open !== null) !== wasOpen) {
+    setWasOpen(open !== null);
+    if (open !== null) setKept(open);
+  }
   const { ref: rowsRef, pieces } = useVisibleRows(rows.length, { rowHeight: 72, keep: rows.findIndex((r) => r.paper.id === kept) });
   return (
     <div className="grid-scroll">

@@ -107,6 +107,7 @@ function server(state: ProjectStatus["status"], draft: unknown, routes: Record<s
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+  vi.restoreAllMocks();
 });
 
 async function open(person = "dana") {
@@ -630,7 +631,14 @@ describe("Review page, the summary table over the whole window (H9-1c)", () => {
 
   it("draws only the grid rows near its view in a long review, and gives focus back to the opened cell (H14-3b)", async () => {
     const library = Array.from({ length: 600 }, (_, i) => ({ id: `p-${i}`, title: `Paper ${String(i).padStart(3, "0")}`, has_pdf: true, has_text: true }));
-    const draft = { ...ANSWERED, included: library.map((p) => p.id), answers: library.map((p) => answer(p.id, "Q1")) };
+    // every Q1 is due for the person's check, so j steps from paper to paper
+    const draft = {
+      ...ANSWERED,
+      included: library.map((p) => p.id),
+      answers: library.map((p) => answer(p.id, "Q1")),
+      calibration: { ...ANSWERED.calibration, sample: [] },
+      checks_due: library.map((p) => `${p.id} Q1`),
+    };
     server("awaiting_review", draft, {}, undefined, library);
     const grid = await open();
     const titles = () => within(grid).queryAllByRole("rowheader").map((th) => th.textContent?.slice(0, 9));
@@ -642,16 +650,21 @@ describe("Review page, the summary table over the whole window (H9-1c)", () => {
     const cell = within(grid).getByRole("button", { name: /^Q1 for Paper 002\b/ });
     await userEvent.click(cell);
     await screen.findByRole("dialog");
+    // step on to other papers: focus still goes back to the cell the panel was opened from
+    await userEvent.keyboard("j");
+    await userEvent.keyboard("j");
+    expect(screen.getByRole("dialog")).not.toHaveAccessibleName(/Paper 002/); // stepped to another paper
     vi.spyOn(HTMLTableSectionElement.prototype, "getBoundingClientRect").mockReturnValue({ top: -72 * 500 } as DOMRect);
     await act(async () => {
       document.dispatchEvent(new Event("scroll"));
       await new Promise((done) => requestAnimationFrame(() => done(null)));
     });
     expect(titles()).toContain("Paper 500");
+    // each drawn row says its place in the whole grid (the header is row 1)
+    expect(within(grid).getAllByRole("rowheader").find((th) => th.textContent?.startsWith("Paper 500"))!.closest("tr")).toHaveAttribute("aria-rowindex", "502");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(within(grid).getByRole("button", { name: /^Q1 for Paper 002\b/ })).toHaveFocus();
-    vi.restoreAllMocks();
   });
 
   it("leaves full screen when the person chooses Paper by paper, and does not come back to it", async () => {
