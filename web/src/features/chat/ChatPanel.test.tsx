@@ -211,6 +211,37 @@ describe("ChatPanel", () => {
     vi.useRealTimers();
   });
 
+  it("closes the interview once scoping is approved: no pending question, a line on what to ask now", async () => {
+    checkpoint = "gather";
+    history = [
+      message("user", "LLMs on long documents"),
+      { ...message("agent", "Which years should the review cover?"), stage: "scoping", why: "The years bound what is searched.", example: "2020 to date." },
+    ];
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByText("Which years should the review cover?")).toBeInTheDocument();
+    expect(await screen.findByText("Scoping is approved. Ask about the review here.")).toBeInTheDocument();
+    expect(screen.queryByText(/Why I ask/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/For example/)).not.toBeInTheDocument();
+  });
+
+  it("says nothing of the interview closing while the draft awaits review, or once a later message follows", async () => {
+    checkpoint = "scoping";
+    stageStatus = "awaiting_review";
+    history = [{ ...message("agent", "Which years should the review cover?"), why: "The years bound what is searched." }];
+    stub(() => [200, {}]);
+    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" />);
+    expect(await screen.findByText(/Why I ask/)).toBeInTheDocument(); // the interview is still open
+    expect(screen.queryByText(/Scoping is approved/)).not.toBeInTheDocument();
+    unmount();
+    checkpoint = "gather";
+    stageStatus = "not_started";
+    history = [...history, { ...message("agent", "The library has 3 papers."), stage: "gather" }];
+    render(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByText("The library has 3 papers.")).toBeInTheDocument();
+    expect(screen.queryByText(/Scoping is approved/)).not.toBeInTheDocument();
+  });
+
   it("tells the person what to ask on a stage past scoping (H14-4)", async () => {
     checkpoint = "gather";
     stub(() => [200, {}]);
