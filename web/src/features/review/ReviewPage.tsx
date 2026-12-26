@@ -25,6 +25,7 @@ import {
   reviewRows,
   rowMatches,
   type CellRef,
+  type PaperOnScreen,
   type ReviewChip,
   type ReviewFacts,
   type ReviewRow,
@@ -41,6 +42,8 @@ interface Props {
   active?: boolean;
   /** Told whether an answer or a note is being typed and not saved, so the page is kept (#316). */
   onUnsaved?: (unsaved: boolean) => void;
+  /** Told the paper the workspace shows, null when it shows none (H5-12). */
+  onPaper?: (paper: PaperOnScreen | null) => void;
 }
 
 /** The cell before ``current`` that needs the person: ``nextCell`` on the grid read backwards. */
@@ -61,7 +64,7 @@ function savedLayout(): Layout {
   }
 }
 
-export default function ReviewPage({ slug, person, status, revision, onChanged, active = true, onUnsaved }: Props) {
+export default function ReviewPage({ slug, person, status, revision, onChanged, active = true, onUnsaved, onPaper }: Props) {
   // what an action or a finished run said (a failure, or what to do next); a failed load is
   // `loaded.error`
   const [said, setSaid] = useState<string | null>(null);
@@ -377,6 +380,8 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
             <PaperReview
               rows={byTitle}
               onEditing={setEditOpen}
+              // kept mounted behind another stage, its paper is not on screen
+              onPaper={active ? onPaper : undefined}
               slug={slug}
               person={person}
               editable={editable}

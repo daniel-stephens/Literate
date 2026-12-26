@@ -17,6 +17,7 @@ import { linkProps } from "./routes";
 import Understanding from "./features/scoping/Understanding";
 import type { QueryEdits } from "./features/gather/GatherPage";
 import { onDemand } from "./components/onDemand";
+import type { PaperOnScreen } from "./reviewView";
 import GoBack from "./GoBack";
 import LlmConnection, { LlmPill } from "./features/project/LlmConnection";
 import Members from "./features/project/Members";
@@ -89,13 +90,15 @@ interface Props {
   onStray?: () => void;
   /** Told the caller's role in the project once it is known (H12-2b). */
   onRole?: (role: Role | undefined) => void;
+  /** Told the paper on show in the Review workspace, null when none is (H5-12). */
+  onPaper?: (paper: PaperOnScreen | null) => void;
 }
 
 /** How many model changes the warning lists: a provider moving a name step by step can flip
  * between two models many times (H13-12). */
 const MODEL_CHANGES_SHOWN = 3;
 
-export default function StageView({ slug, person, view: shownView, onView, onStray, onRole }: Props) {
+export default function StageView({ slug, person, view: shownView, onView, onStray, onRole, onPaper }: Props) {
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -501,6 +504,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                 onChanged={() => setRevision((n) => n + 1)}
                 active={viewing === "review"}
                 onUnsaved={setReviewUnsaved}
+                onPaper={onPaper}
               />
             </div>
           )}

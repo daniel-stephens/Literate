@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ReviewPage from "./ReviewPage";
+import App from "../../App";
 import StageView from "../../StageView";
 import type { ProjectStatus } from "../../api";
 
@@ -1107,5 +1108,61 @@ describe("Review page, paper by paper", () => {
     if (screen.queryByRole("dialog")) await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(within(grid).getByRole("button", { name: /^Needs you/ })).toHaveFocus();
+  });
+});
+
+describe("the chat beside the workspace (H5-12)", () => {
+  const ABOUT = "About the paper on screen:";
+  const REPLY = { ok: true, reply: "It does.", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 };
+
+  /** The whole app on the Review stage, with the chat (which starts hidden there) opened. */
+  async function openApp(draft: unknown = ANSWERED) {
+    window.history.replaceState(null, "", "/reviews/demo/review");
+    const calls = server("awaiting_review", draft, {
+      "GET /projects": { projects: ["demo"] },
+      "GET /projects/demo/chat": { messages: [] },
+      "POST /projects/demo/chat": REPLY,
+    });
+    render(<App session={{ account: { username: "dana", admin: false }, logOut: () => {} }} />);
+    await screen.findByRole("combobox", { name: "Paper" });
+    await userEvent.click(await screen.findByRole("button", { name: "Open chat" }));
+    return calls;
+  }
+
+  const chat = () => screen.getByRole("complementary", { name: "Project chat" });
+  const ask = (text: string) => userEvent.type(within(chat()).getByRole("textbox", { name: "Message" }), `${text}{Enter}`);
+  const sent = (calls: Call[]) => calls.filter((c) => c.method === "POST" && c.path === "/projects/demo/chat").map((c) => c.body);
+
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("says which paper is on screen and sends it, and follows the person to another paper", async () => {
+    const calls = await openApp();
+    expect(within(chat()).getByText(ABOUT).parentElement).toHaveTextContent("LongBench paper");
+    await ask("what is it?");
+    await waitFor(() => expect(sent(calls)).toEqual([{ text: "what is it?", paper: "p-long" }]));
+    await userEvent.click(screen.getByRole("button", { name: "Next →" }));
+    expect(within(chat()).getByText(ABOUT).parentElement).toHaveTextContent("Second paper");
+    await ask("and this?");
+    await waitFor(() => expect(sent(calls)[1]).toEqual({ text: "and this?", paper: "p-two" }));
+  });
+
+  it("sends no paper from the summary table, which shows none", async () => {
+    const calls = await openApp();
+    await userEvent.click(screen.getByRole("button", { name: "Summary table" }));
+    expect(within(chat()).queryByText(ABOUT)).toBeNull();
+    await ask("how many?");
+    await waitFor(() => expect(sent(calls)).toEqual([{ text: "how many?" }]));
+  });
+
+  it("stops on leaving Review, also while the page is kept for a note not saved (#316)", async () => {
+    const calls = await openApp();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Note on this paper" }), "x");
+    const stages = screen.getByRole("navigation", { name: "Review stages" });
+    await userEvent.click(within(stages).getByRole("button", { name: /Filter/ }));
+    await waitFor(() => expect(within(chat()).queryByText(ABOUT)).toBeNull());
+    await ask("where are we?");
+    await waitFor(() => expect(sent(calls)).toEqual([{ text: "where are we?" }]));
+    await userEvent.click(within(stages).getByRole("button", { name: /^Review/ }));
+    expect(await within(chat()).findByText(ABOUT)).toBeInTheDocument(); // and is told again on return
   });
 });

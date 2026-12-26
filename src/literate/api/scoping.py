@@ -137,6 +137,8 @@ class ChatIn(BaseModel):
     """Body of a chat message."""
 
     text: str
+    paper: str | None = None
+    """The id of the paper on the person's screen, when one is (the Review workspace, H5-12)."""
     runtime: str | None = None
     model: str | None = None
 
@@ -465,14 +467,17 @@ def detach(ctx: ApiContext, slug: str, name: str, by: str) -> dict[str, Any]:
 
 def chat(ctx: ApiContext, slug: str, body: ChatIn) -> dict[str, Any]:
     """``POST /chat``: one chat turn: the reply and any proposed command (a failed turn is
-    ``ok: false``)."""
+    ``ok: false``). A ``paper`` not in the library is refused before anything is written or paid
+    for."""
     if not body.text.strip() or len(body.text) > MAX_MESSAGE:  # before a runtime is built
         raise InputError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
     refuse_nul(body.text, "a message")
     with ctx.writing(slug):  # the turn writes the chat, events and costs
         project = ctx.flow(slug)
+        if body.paper is not None and not project.store.has_paper(body.paper):
+            raise RecordNotFoundError(f"no paper {body.paper!r} in {slug}")
         tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
-        reply = chat_turn(project, runtime, tracker, body.text, model=model)
+        reply = chat_turn(project, runtime, tracker, body.text, paper=body.paper, model=model)
     return {
         "ok": reply.ok,
         "reply": reply.reply,
