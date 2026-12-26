@@ -111,7 +111,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const counts = useRef({ seq: 0 });
   // Where the notice's action took the review ("checkpoint status"): given by the action's own
   // answer where it has one (approve, send back, approve the queries), else read from the first
-  // load of the status after the notice was said (#793).
+  // load of the status that started after the notice was said (#793, #887).
   const [arrived, setArrived] = useState<{ seq: number; place: string } | null>(null);
   const setNotice = useCallback((text: string | null, to?: { checkpoint: string; status: string }) => {
     if (text === null) return setSaid(null);
@@ -228,7 +228,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   }, [saidSeq, setNotice]);
 
   // A notice belongs to the place (checkpoint and status) its action took the review to: the one
-  // its answer gave, or else the place shown by the first load of the status that completes after
+  // its answer gave, or else the place shown by the first load of the status that started after
   // it was said, which is the same place when the action moved nothing. Once a load after the
   // notice shows another place, it is out of date and goes, without waiting for the timer above:
   // the agent starts drafting, the searches finish and the review is back where it was, another
