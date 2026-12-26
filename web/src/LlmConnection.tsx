@@ -1,7 +1,8 @@
 // The review's LLM connection: a status bar on the Project page (active or not, which provider and
 // model, Test and Change) and a modal to change it, with a provider dropdown, the address of a
 // local server, a model dropdown filled from what the provider lists, and Test connection.
-// LlmPill is the same status, small, for the stage header.
+// LlmPill is the same status, small, for the stage header; with a model connection named it says so
+// without the connection's name, and tests nothing.
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type LlmCheck, type ModelConnection, type ReviewConfig, type ServerConfig } from "./api";
 import { loadServerConfig } from "./data/serverConfig";
