@@ -1238,11 +1238,38 @@ describe("StageView", () => {
       await screen.findByText("Scoping · not started"); // where the approval took the review
       expect(screen.getByText(said)).toBeInTheDocument();
       api.set(status({ checkpoint: "scoping", status: "drafting" })); // the review moves on
+      const before = api.heldPaths.length;
       act(() => FakeEventSource.emit("stage.start_drafting"));
-      await waitFor(() => expect(api.heldPaths.length).toBeGreaterThan(2));
+      // the event's reload starts once its burst is over (H14-3c): wait for that read to be held
+      await waitFor(() => expect(api.heldPaths.length).toBeGreaterThan(before));
       act(() => api.release("/projects/demo/checkpoints/scoping"));
       await screen.findByText("Scoping · agent drafting");
       await waitFor(() => expect(screen.queryByText(said)).not.toBeInTheDocument());
+    });
+  });
+
+  describe("quiet live updates (H14-3c)", () => {
+    it("reads the review once for a burst of events, not once per event", async () => {
+      const at = status({ checkpoint: "gather.upload", status: "drafting" });
+      mockApi((method, path) => {
+        if (method === "GET" && path === "/projects/demo") return [200, at];
+        if (method === "GET" && path === "/projects/demo/checkpoints/gather.upload")
+          return [200, { slug: "demo", checkpoint: "gather.upload", papers: [] }];
+        return [200, {}];
+      });
+      render(<StageView slug="demo" person="dana" />);
+      await screen.findByTestId("position"); // the review is shown (not its pill's words, #901)
+      const reads = () => calls.filter((c) => c.method === "GET" && c.path === "/projects/demo").length;
+      await waitFor(() => expect(reads()).toBeGreaterThan(0));
+      const before = reads();
+      // an agent run records several events within a moment, each its own message on the stream
+      for (const kind of ["job.queued", "agent.run", "agent.run", "stage.submit", "job.done"]) {
+        act(() => FakeEventSource.emit(kind));
+        await act(async () => {}); // each event drawn on its own: a read per event would start here
+      }
+      await waitFor(() => expect(reads()).toBe(before + 1));
+      await new Promise((resolve) => setTimeout(resolve, 600)); // past the burst: no read per event
+      expect(reads()).toBe(before + 1);
     });
   });
 });
