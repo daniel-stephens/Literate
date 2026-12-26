@@ -2297,7 +2297,7 @@ available, so it does not exercise the truncation rule; the fake-runtime tests d
 
 ## The head-to-head eval (`literate.eval_headtohead`, `literate eval-headtohead`, `make eval-headtohead`, #716)
 
-`literate eval-headtohead screen --key eval/headtohead/<review> --papers <folder> [--slug S] [--model M] [--max-usd X]`
+`literate eval-headtohead screen --key eval/headtohead/<review> --papers <folder> [--slug S] [--model M] [--max-usd X] [--repeats N]`
 runs a systematic project on a published review's included and excluded papers and scores the
 agents' screening against the review's decisions (#924, part 1 of #716). The answer key
 (`eval/headtohead/README.md`) is the review's `protocol.yaml` and a `papers.yaml` of each paper's
@@ -2310,7 +2310,12 @@ Cohen's kappa, PABAK and MCC per stage and combined (a paper dropped at title/ab
 `unsure` and undecided count as kept. The run is estimated first on a throwaway project (scoping,
 title/abstract, and full text for every paper) and refused with nothing written above `--max-usd`;
 the result is `eval/results/<date>-<slug>.json`. `make eval-headtohead H2H_KEY=... H2H_PAPERS=...`
-is live and never part of `make check`.
+is live and never part of `make check`. With `--repeats N` (`H2H_REPEATS`, #925) the screen runs N
+times, in the projects `<slug>-r1` … `<slug>-rN`, and the result is a `RepeatedResult`: every run's
+result, the cap, and per stage each measure's n, mean, minimum and maximum (`spread`). `--max-usd`
+covers all N runs: the first refuses when N times its estimate is above it, and a later run that
+what is left of the cap no longer covers is not started; the runs made are kept, and `stopped`
+says why. `LITERATE_BUDGET_USD` caps each run on its own.
 
 ## Checkpoint views (`literate.core.views`, H5-1a)
 

@@ -562,8 +562,12 @@ class RepeatedResult(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     repeats: int
+    max_usd: float
+    """The cap the person set for all the runs (each run's own ``max_usd`` is what was left)."""
     runs: tuple[HeadToHeadResult, ...]
     spread: dict[str, dict[str, Spread]]
+    stopped: str | None = None
+    """Why fewer than ``repeats`` runs were made: a later run the rest of the cap did not cover."""
     total_cost_usd: float
 
 
@@ -603,7 +607,9 @@ def run_repeated(
 
     ``max_usd`` covers all the runs: the first refuses, with nothing written, when ``repeats``
     times its estimate is above it, and each later run checks the runs left against what is left
-    of ``max_usd`` after the spend so far, so runs that cost more than estimated stop early.
+    of ``max_usd`` after the spend so far. When a later run is refused (the runs so far cost more
+    than estimated), the loop stops there: the runs already made are kept, with their spread, and
+    ``stopped`` says why.
 
     Raises:
         EvalError: ``repeats`` is below 1, one of the slugs is taken, or the first run refused.
@@ -615,10 +621,11 @@ def run_repeated(
     if taken:
         raise EvalError(f"project {taken[0]} exists; the eval never overwrites")
     results: list[HeadToHeadResult] = []
+    stopped = None
     for i, name in enumerate(slugs):
         left = max_usd - sum(r.total_cost_usd for r in results)
-        results.append(
-            run_screen(
+        try:
+            result = run_screen(
                 root,
                 key_dir,
                 papers_dir,
@@ -629,10 +636,17 @@ def run_repeated(
                 preflight=preflight if i == 0 else None,
                 runs=repeats - i,
             )
-        )
+        except EvalError as exc:
+            if i == 0:
+                raise  # nothing was run or written
+            stopped = f"run {i + 1} of {repeats} refused: {exc}"
+            break
+        results.append(result)
     return RepeatedResult(
         repeats=repeats,
+        max_usd=max_usd,
         runs=tuple(results),
         spread=spread(results),
+        stopped=stopped,
         total_cost_usd=round(sum(r.total_cost_usd for r in results), 6),
     )

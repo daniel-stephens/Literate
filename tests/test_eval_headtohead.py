@@ -369,12 +369,77 @@ def test_the_spread_matches_a_hand_computed_case() -> None:
 
 
 def test_repeated_runs_on_the_fake_runtime(tmp_path: Path, papers: Path) -> None:
+    """#925 review: three runs whose decisions differ (the agent's title/abstract verdict on
+    delta is exclude, include, then unsure): each run is scored on its own and the spread is
+    theirs, not one run's repeated."""
+    calls = {"n": 0}
+
+    def varying(tracker: Any) -> FakeRuntime:
+        calls["n"] += 1  # each run builds a runtime twice: for its estimate, then to run
+        run = (calls["n"] - 1) // 2
+        delta = ["exclude", "include", "unsure"][run]
+
+        def script(messages: list[Any]) -> FakeTurn:
+            first = messages[0].content
+            if (
+                "Criteria:\n" in first
+                and "Full text:" not in first
+                and "Study text of delta." in first
+            ):
+                met, ex = VERDICTS[delta]
+                checks = [{"id": "I1", "verdict": met, "reason": "r"}]
+                checks.append({"id": "E1", "verdict": ex, "reason": "r"})
+                return FakeTurn.final({"checks": checks, "reason": "r", "confidence": 0.9})
+            return _script(messages)
+
+        return FakeRuntime(script, tracker)
+
     root = tmp_path / "projects"
-    result = run_repeated(root, KEY, papers, _runtime, repeats=2, slug="rep", model="fake-1")
-    assert [r.slug for r in result.runs] == ["rep-r1", "rep-r2"]
-    assert (root / "rep-r1").is_dir() and (root / "rep-r2").is_dir()
-    kappa = result.spread["combined"]["kappa"]
-    assert (kappa.n, kappa.mean, kappa.min, kappa.max) == (2, 0.5, 0.5, 0.5)  # the same script
+    result = run_repeated(root, KEY, papers, varying, repeats=3, slug="rep", model="fake-1")
+    assert [r.slug for r in result.runs] == ["rep-r1", "rep-r2", "rep-r3"]
+    assert all((root / r.slug).is_dir() for r in result.runs) and result.stopped is None
+    kappas = [r.screening.title_abstract.kappa for r in result.runs]  # type: ignore[union-attr]
+    assert kappas[0] != kappas[1]  # the runs did differ
+    got = result.spread["title_abstract"]["kappa"]
+    assert got.n == 3 and (got.min, got.max) == (min(kappas), max(kappas))  # type: ignore[type-var]
+    assert got.mean == round(sum(kappas) / 3, 3)  # type: ignore[arg-type]
+    assert result.max_usd == 2.0
+
+
+def test_a_later_run_the_cap_no_longer_covers_keeps_the_runs_made(
+    tmp_path: Path, papers: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#925 review: run 1 costs more than its estimate, so what is left of the cap does not cover
+    the two runs left: run 1 is kept with its spread, the reason is recorded, no -r2 project is
+    made, and the command writes the file and exits 1."""
+    from literate.cli import main
+
+    def dear(tracker: Any) -> FakeRuntime:  # every call 100 times the default tokens
+        return FakeRuntime(
+            lambda m: _script(m).model_copy(update={"tokens_in": 10_000, "tokens_out": 5_000}),
+            tracker,
+        )
+
+    probe = run_screen(tmp_path / "probe", KEY, papers, dear, model="gpt-4.1-mini", max_usd=100)
+    high, spend = probe.estimate_high_usd, probe.total_cost_usd
+    assert spend > high * 1.2  # one run costs more than its estimate
+    # three runs fit the estimate; after run 1, what is left covers one more run but not the
+    # two left, so run 2 is refused (it would start if it checked only itself)
+    cap = 2 * high + spend - 0.1 * high
+    root = tmp_path / "projects"
+    result = run_repeated(root, KEY, papers, dear, repeats=3, slug="dear", model="gpt-4.1-mini",
+                          max_usd=cap)  # fmt: skip
+    assert [r.slug for r in result.runs] == ["dear-r1"] and not (root / "dear-r2").exists()
+    assert result.stopped is not None and result.stopped.startswith("run 2 of 3 refused:")
+    assert result.spread["title_abstract"]["kappa"].n == 1 and result.max_usd == cap
+    monkeypatch.setattr("literate.cli.make_runtime", lambda name, tracker, **kw: dear(tracker))
+    out = tmp_path / "dear.json"
+    args = ["screen", "--key", str(KEY), "--papers", str(papers), "--slug", "dear-cli"]
+    args += ["--runtime", "fake", "--model", "gpt-4.1-mini", "--max-usd", f"{cap:.6f}"]
+    args += ["--out", str(out), "--repeats", "3"]
+    assert main(["--projects-dir", str(tmp_path / "cli"), "eval-headtohead", *args]) == 1
+    written = RepeatedResult.model_validate_json(out.read_text())
+    assert len(written.runs) == 1 and written.stopped is not None
 
 
 def test_the_cap_covers_every_repeated_run(tmp_path: Path, papers: Path) -> None:

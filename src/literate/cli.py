@@ -1291,11 +1291,12 @@ def _eval_headtohead_repeated(args: argparse.Namespace, out: Output) -> int:
     except OSError as exc:
         raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
     out.fact("result", str(target))
-    out.fact("stopped", [r.stopped for r in result.runs])
+    out.fact("stopped", result.stopped)
+    out.fact("runs_stopped", [r.stopped for r in result.runs])
     for stage, measures in result.spread.items():
         out.fact(stage, {m: s.model_dump() for m, s in measures.items()})
     out.fact("total_cost_usd", result.total_cost_usd)
-    if all(r.stopped is None for r in result.runs):
+    if result.stopped is None and all(r.stopped is None for r in result.runs):
         return EXIT_OK
     out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
     return EXIT_FAILED

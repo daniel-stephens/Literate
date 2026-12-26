@@ -113,9 +113,9 @@ eval-replication:
 
 ## eval-headtohead: the head-to-head eval's screening half (SPEC §6, #716): a systematic project on a
 ## published review's included and excluded papers, scored against its decisions. Needs an answer key
-## (H2H_KEY) and its PDFs (H2H_PAPERS). Live, estimated first and refused above H2H_MAX_USD; capped
-## by LITERATE_BUDGET_USD; not part of `check`. H2H_REPEATS runs it that many times and reports each
-## measure's mean and range; H2H_MAX_USD covers all of them.
+## (H2H_KEY) and its PDFs (H2H_PAPERS). Live, estimated first and refused above H2H_MAX_USD; each run
+## capped by LITERATE_BUDGET_USD; not part of `check`. H2H_REPEATS runs it that many times and reports
+## each measure's mean and range; H2H_MAX_USD covers all of them.
 H2H_SLUG ?= eval-headtohead-$(shell date -u +%Y%m%d-%H%M)
 H2H_MAX_USD ?= 2.00
 H2H_REPEATS ?= 1
