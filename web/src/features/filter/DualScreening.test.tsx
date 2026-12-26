@@ -392,6 +392,18 @@ describe("blind screening at full text (H8-4)", () => {
     expect(panel).not.toHaveTextContent("Approval waits for both");
   });
 
+  it("still counts an unlinked report without a blind decision beside one its link settled (#796)", async () => {
+    // p-b is settled by its study's link; p-z is a report of its own, undecided: approval waits for it
+    const other = { paper: "p-b", retrieval: "retrieved" as const, study: "p-a", agent: null, final: null, hidden: false };
+    const alone = { paper: "p-z", retrieval: "retrieved" as const, study: "p-z", agent: null, final: null, hidden: false };
+    const both = { ...FULL, without_blind: ["p-b", "p-z"], disagreements: [] };
+    server({ checkpoint: "filter.fulltext", reports: [...SHOWN, other, alone], phases: [PHASE, both] });
+    fulltext("awaiting_review");
+    const panel = await screen.findByRole("region", { name: "Disagreements" });
+    expect(panel).toHaveTextContent("1 paper without your blind decision");
+    expect(panel).toHaveTextContent("Approval waits for both");
+  });
+
   it("hides the verdict until the person decides, then shows it, with no agreement", async () => {
     const calls = server({ checkpoint: "filter.fulltext", reports: HIDDEN, afterReports: SHOWN, phases: [PHASE, FULL], settled: [PHASE, FULL] });
     fulltext();
