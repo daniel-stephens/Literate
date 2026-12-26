@@ -8,7 +8,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import "./ChatInterview.css";
 import { CanWrite, READ_ONLY } from "../../access";
 import { RUNTIME_LABEL, useReviewConfig } from "../../reviewConfig";
-import { stageOf } from "../../stages";
+import { stageIndex, stageOf } from "../../stages";
 import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "../../api";
 import { useProjectEvents } from "../../events";
 
@@ -107,6 +107,12 @@ export default function ChatPanel({
     place?.checkpoint === "scoping" && place.status !== "awaiting_review" && place.status !== "approved";
   // a draft awaiting review: a message asks for changes, and the agent drafts the next version
   const revisable = place?.checkpoint === "scoping" && place.status === "awaiting_review";
+  // once scoping is approved the interview is over: its last question is no longer pending, so it
+  // loses its "Why I ask / For example" and a line after it says what the chat is for now
+  const scopingDone =
+    place !== null &&
+    (stageIndex(place.checkpoint) > stageIndex("scoping") || (place.checkpoint === "scoping" && place.status === "approved"));
+  const interviewLast = messages.length > 0 && messages[messages.length - 1].stage === "scoping";
   // on Scoping with a draft to check: the state the Ink mock-up's agent panel was signed off in
   const checking = revisable && onScoping;
 
@@ -564,18 +570,24 @@ export default function ChatPanel({
               </button>
             )}
             {m.quote && <p className="message-quote">You said: “{m.quote}”</p>}
-            {m.why && (
+            {m.why && !scopingDone && (
               <p className="message-aside">
                 <strong>Why I ask:</strong> {m.why}
               </p>
             )}
-            {m.example && (
+            {m.example && !scopingDone && (
               <p className="message-aside">
                 <strong>For example:</strong> {m.example}
               </p>
             )}
           </li>
         ))}
+        {scopingDone && interviewLast && jobId === null && (
+          <li className="message agent">
+            <span className="who">Literate</span>
+            <p>Scoping is approved. Ask about this stage.</p>
+          </li>
+        )}
         {askToConfirm && (
           <li className="message confirm">
             <span className="confirm-buttons">
