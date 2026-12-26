@@ -17,6 +17,7 @@ import {
   type ServerConfig,
   type SnowballDraft,
 } from "./api";
+import { loadServerConfig } from "./data/serverConfig";
 import { useLoad } from "./data/useLoad";
 import GoBack from "./GoBack";
 import ImportExport from "./ImportExport";
@@ -265,8 +266,9 @@ interface StepProps {
 
 function Databases({ slug, onConfigure }: { slug: string; onConfigure: () => void }) {
   const { config, error } = useReviewConfig(slug);
-  // the server's connectors, for their names; if they cannot be read the line below just says less
-  const connectors = useLoad("config", () => api.config());
+  // the server's connectors, for their names; if they cannot be read the line below just says less.
+  // The page's one request for the server's config, shared with the rest of the page (#197)
+  const connectors = useLoad("config", loadServerConfig);
   const server: ServerConfig | null = Array.isArray(connectors.data?.connectors) ? connectors.data : null;
   if (error) {
     return (
