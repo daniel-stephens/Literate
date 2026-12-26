@@ -269,8 +269,8 @@ describe("Review page", () => {
     await waitFor(() => expect(asked).toBe(true));
     fireEvent.click(within(grid).getByRole("button", { name: "Q2 for Second paper" })); // the panel covers the grid
     const second = await screen.findByRole("dialog", { name: /^Q2 for Second paper/ });
-    // the person starts an answer of their own there: a form, with a quote from the page and a typed
-    // reason ("Correct" waits for the check; taking selected text as the quote does not)
+    // the person starts an answer of their own there: a form, with a quote from the page and more
+    // typed after it ("Correct" waits for the check; taking selected text as the quote does not)
     // the page's line is split here, as this answer's own quote ("for retrieval") is marked in it
     const text = await within(second).findByText("A second benchmark");
     const range = document.createRange();
