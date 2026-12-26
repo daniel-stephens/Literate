@@ -341,9 +341,9 @@ items:
     title: "Real routes and one fixed layout"
     milestone: H14
     depends_on: [H10-6]
-    status: open
+    status: done
     issue: 589
-    pr: 650
+    pr: 777
   - id: H14-2
     title: "A folder per feature, a data-fetching layer, shared components"
     milestone: H14
@@ -354,7 +354,8 @@ items:
     title: "Speed: code on demand, visible rows only, quiet live updates"
     milestone: H14
     depends_on: [H14-2]
-    status: todo
+    status: open
+    issue: 803
   - id: H14-4
     title: "A pass over wording, empty states, errors and keyboard use"
     milestone: H14

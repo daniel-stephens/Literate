@@ -2,6 +2,7 @@
 // decision. An exclusion names exactly one reason, a protocol criterion or "other" in words
 // (PRISMA 2020 item 16b); a report marked not retrieved is never assessed, so it has no form.
 import { useState, type ReactNode } from "react";
+import { cannot } from "./access";
 import { HiddenVerdict } from "./DualScreening";
 import { DECISION_WORDS, VERDICT_WORDS, type Criterion, type DecisionValue } from "./filterView";
 import { OTHER, type FulltextRow } from "./fulltextView";
@@ -190,7 +191,7 @@ export default function FulltextReport({
                 </button>
               )}
             </div>
-            {!named && <p className="hint">Enter your name at the top to record decisions.</p>}
+            {!named && <p className="hint">{cannot("record decisions")}</p>}
           </form>
         )}
       </section>

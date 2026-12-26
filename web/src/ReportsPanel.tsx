@@ -4,6 +4,7 @@
 // (View, H5-18). "Export now" writes the export files from the review as it stands; it never moves a
 // stage.
 import { useState } from "react";
+import "./ReportsPanel.css";
 import { api, type ReportFile } from "./api";
 import { useLoad } from "./data/useLoad";
 import FileView from "./FileView";

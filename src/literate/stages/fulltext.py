@@ -23,7 +23,7 @@ from literate.core.decisions import (
     fulltext_candidates,
     latest_agent_decisions,
 )
-from literate.core.dual import BLIND_NOTE, is_dual
+from literate.core.dual import BLIND_NOTE, is_dual, record_verdict
 from literate.core.flow import ProjectFlow
 from literate.core.fulltext import (
     FulltextCounts,
@@ -49,6 +49,7 @@ from literate.stages.filter import (
     FilterOutcome,
     ScreeningOutcome,
     criteria_text,
+    shown_counts,
 )
 from literate.tools.registry import shorten
 
@@ -154,8 +155,8 @@ def screen_report(
     except ScreeningError as exc:
         return _failed(store, paper_id, "invalid_output", f"invalid_output: {exc}", result)
     decision, criterion, reason = exclusion_reason(screening, other)
-    store.append(
-        "decisions",
+    record_verdict(
+        store,
         Decision(
             paper_id=paper_id,
             stage=CHECKPOINT,
@@ -257,7 +258,11 @@ def run_fulltext(
         summary = f"filter.fulltext: {tally.sought} reports sought; {BLIND_NOTE}"
     flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     return FilterOutcome(
-        ok=True, stop_reason="completed", screened=screened, counts=counts, cost_usd=cost
+        ok=True,
+        stop_reason="completed",
+        screened=screened,
+        counts=shown_counts(store, counts),
+        cost_usd=cost,
     )
 
 
@@ -303,8 +308,8 @@ def _failed(
 
 
 def _hand_over(store: Store, paper_id: str, failure: str) -> None:
-    store.append(
-        "decisions",
+    record_verdict(
+        store,
         Decision(
             paper_id=paper_id,
             stage=CHECKPOINT,
@@ -356,7 +361,7 @@ def _stop(
         ok=False,
         stop_reason=stop_reason,
         screened=screened,
-        counts=_counts(fulltext_counts(store)),
+        counts=shown_counts(store, _counts(fulltext_counts(store))),
         missing=tuple(p for p in sought if p not in final),
         reason=reason,
         cost_usd=cost,

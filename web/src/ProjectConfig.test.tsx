@@ -1,6 +1,9 @@
+import { CanWrite } from "./access";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import DatabaseConnection from "./DatabaseConnection";
+import LlmConnection from "./LlmConnection";
 import ProjectConfig from "./ProjectConfig";
 import type { ReviewConfig, ServerConfig } from "./api";
 
@@ -97,6 +100,24 @@ describe("ProjectConfig", () => {
     expect(alerts[0]).toHaveTextContent("LITERATE_RUNTIME='x'");
   });
 
+  it("asks the server for its config once for the whole Project page (#197)", async () => {
+    stub(CONFIG, { runtime: "openai", model: "gpt-4.1", databases: ["arxiv"] });
+    render(
+      <>
+        <LlmConnection slug="demo" person="dana" />
+        <DatabaseConnection slug="demo" person="dana" />
+        <ProjectConfig slug="demo" person="dana" spent={2} />
+      </>,
+    );
+    // the Configuration panel and the databases bar have drawn from the server's config; the LLM
+    // bar's button is there whatever it says, so it only shows that bar is on the page
+    expect(await screen.findByText(/the server's default/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Manage…" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Change…" })).toBeInTheDocument();
+    const asked = vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/config");
+    expect(asked).toHaveLength(1);
+  });
+
   it("keeps Tab inside the budget dialog, and gives focus back on Escape (H14-2c2)", async () => {
     stub(CONFIG, { runtime: "openai", model: "gpt-4.1", databases: ["arxiv"] });
     render(<ProjectConfig slug="demo" person="dana" spent={2} />);
@@ -134,9 +155,13 @@ describe("ProjectConfig", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("refuses an amount above the ceiling or below what was spent, and needs a name", async () => {
+  it("refuses an amount above the ceiling or below what was spent, and a read-only member's save", async () => {
     stub(CONFIG);
-    const { rerender } = render(<ProjectConfig slug="demo" person="dana" spent={3} />);
+    const { rerender } = render(
+      <CanWrite.Provider value={true}>
+        <ProjectConfig slug="demo" person="dana" spent={3} />
+      </CanWrite.Provider>,
+    );
     await userEvent.click(await screen.findByRole("button", { name: "Change budget…" }));
     const dialog = screen.getByRole("dialog");
     const amount = within(dialog).getByLabelText("Budget (USD)");
@@ -152,9 +177,13 @@ describe("ProjectConfig", () => {
     await userEvent.clear(amount);
     await userEvent.type(amount, "5");
     expect(save).toBeEnabled();
-    rerender(<ProjectConfig slug="demo" person="" spent={3} />);
+    rerender(
+      <CanWrite.Provider value={false}>
+        <ProjectConfig slug="demo" person="dana" spent={3} />
+      </CanWrite.Provider>,
+    );
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByText("Enter your name above to change the budget.")).toBeInTheDocument();
+    expect(screen.getByText("Your role in this review is read-only, so you cannot change the budget.")).toBeInTheDocument();
   });
 
   it("goes back to the server's default, and a lowered ceiling wins", async () => {

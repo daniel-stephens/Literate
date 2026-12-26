@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach } from "vitest";
+import { forgetServerConfig } from "./data/serverConfig";
 
 // jsdom has no EventSource: a stand-in that tests can drive with FakeEventSource.emit(kind, data?).
 export class FakeEventSource {
@@ -62,4 +63,5 @@ globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
 
 afterEach(() => {
   FakeEventSource.instances = [];
+  forgetServerConfig(); // each test's server answers for itself
 });

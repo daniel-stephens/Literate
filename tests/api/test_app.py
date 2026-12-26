@@ -276,6 +276,7 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/projects/{slug}/fulltext/confirmations"),
         ("POST", "/projects/{slug}/fulltext/retrievals"),
         ("POST", "/projects/{slug}/fulltext/studies"),
+        ("POST", "/projects/{slug}/fulltext/studies/unlink"),
         ("POST", "/projects/{slug}/dual/adjudications"),
         ("POST", "/projects/{slug}/appraisal/run"),
         ("POST", "/projects/{slug}/appraisal/confirm"),

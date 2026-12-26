@@ -1,4 +1,5 @@
 // The synthesis plan and certainty panels of a systematic review's Synthesis page (H8-6b, #386).
+import { CanWrite } from "./access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -78,7 +79,7 @@ const APPROVED = { version: 1, plan: PLAN, by: "dana", time: "2026-12-13T10:00:0
 type Call = { method: string; path: string; body: unknown };
 
 /** A fake API serving ``state``; ``refuse`` answers a POST/PUT path with a 422 and that reason. */
-function server(state: { view: SynthesisPlanView }, refuse: Record<string, string> = {}) {
+function server(state: { view: SynthesisPlanView; papers?: { id: string; title: string }[] }, refuse: Record<string, string> = {}) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -95,6 +96,7 @@ function server(state: { view: SynthesisPlanView }, refuse: Record<string, strin
       if (path === "/projects/demo/jobs/job-1") return json({ job_id: "job-1", state: "done", result: { ok: true } });
       if (path === "/projects/demo/synthesis-plan/approve") return json({ approved: {} });
       if (path === "/projects/demo/certainty/override") return json({ version: 2 });
+      if (path === "/projects/demo/papers" && state.papers) return json({ papers: state.papers });
       if (path === "/projects/demo/reporting") return json({ registration: null, funding: null, competing_interests: null });
       return json({ detail: `unexpected ${method} ${path}` }, 404);
     }),
@@ -175,11 +177,15 @@ describe("Synthesis plan (systematic)", () => {
     expect(screen.getByRole("form", { name: "Edit the plan" })).toBeInTheDocument();
   });
 
-  it("approval needs a person's name", async () => {
+  it("offers a read-only member no approval", async () => {
     const calls = server({ view: view({ latest: { version: 1, plan: PLAN } }) });
-    render(<Page person="" />);
+    render(
+      <CanWrite.Provider value={false}>
+        <Page />
+      </CanWrite.Provider>,
+    );
     expect(await screen.findByRole("button", { name: "Approve plan v1" })).toBeDisabled();
-    expect(screen.getByText(/Enter your name above first. Approving a plan records who/)).toBeInTheDocument();
+    expect(screen.getByText(/read-only\. Approving a plan records who/)).toBeInTheDocument();
     expect(sent(calls, "POST", "/projects/demo/synthesis-plan/approve")).toHaveLength(0);
   });
 
@@ -228,6 +234,22 @@ describe("Certainty (adapted from GRADE)", () => {
     expect(sent(calls, "POST", "/projects/demo/certainty/run")).toHaveLength(1);
   });
 
+  it("names the studies a rating rests on by their papers' titles, and by id until the library is read", async () => {
+    const papers = [
+      { id: "p-long", title: "LongBench" },
+      { id: "p-two", title: "A second benchmark" },
+    ];
+    server({ view: rated([row("O1")]), papers });
+    const { unmount } = render(<Page />);
+    const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
+    expect(await within(defects).findByText("Studies: LongBench; A second benchmark")).toBeInTheDocument();
+    unmount();
+    server({ view: rated([row("O1")]) }); // a server that does not give the library: the ids stand in
+    render(<Page />);
+    const again = await screen.findByRole("region", { name: "Certainty of Defects" });
+    expect(within(again).getByText("Studies: p-long; p-two")).toBeInTheDocument();
+  });
+
   it("shows each row's start, domains with reasons, appraisal records and computed default", async () => {
     const notAssessed = row("O2", {
       domains: { ...row("O2").domains, risk_of_bias: domain("not_assessed", "No appraisal records for these studies.") },
@@ -257,7 +279,7 @@ describe("Certainty (adapted from GRADE)", () => {
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     const override = within(defects).getByRole("button", { name: "Override" });
     expect(override).toBeDisabled();
-    expect(within(defects).getByText("An override needs your name and a reason.")).toBeInTheDocument();
+    expect(within(defects).getByText("An override needs a reason.")).toBeInTheDocument();
     await userEvent.selectOptions(within(defects).getByLabelText("Certainty for Defects"), "moderate");
     await userEvent.type(within(defects).getByLabelText("Reason for Defects"), "large consistent effect");
     await userEvent.click(override);
@@ -302,12 +324,18 @@ describe("Certainty (adapted from GRADE)", () => {
     expect(sent(calls, "POST", "/projects/demo/certainty/override")[0].body).toMatchObject({ outcome: "O1", level: null });
   });
 
-  it("an override with no name is not sent", async () => {
+  it("a read-only member cannot override a rating, and is told it is their role (#823)", async () => {
     const calls = server({ view: rated([row("O1")]) });
-    render(<Page person="" />);
+    render(
+      <CanWrite.Provider value={false}>
+        <Page />
+      </CanWrite.Provider>,
+    );
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     await userEvent.type(within(defects).getByLabelText("Reason for Defects"), "why");
     expect(within(defects).getByRole("button", { name: "Override" })).toBeDisabled();
+    // a reason is typed, so it is not the reason that is missing
+    expect(within(defects).getByText("Your role in this review is read-only, so you cannot override a rating.")).toBeInTheDocument();
     expect(sent(calls, "POST", "/projects/demo/certainty/override")).toHaveLength(0);
   });
 

@@ -20,6 +20,7 @@ from literate.api.fulltext import (
     RetrievalIn,
     RunFulltext,
     StudyLink,
+    StudyUnlink,
 )
 
 
@@ -55,3 +56,8 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     def link(request: HttpRequest, slug: str, body: StudyLink) -> dict[str, Any]:
         """Link reports of one study; they count as one study."""
         return routes.link_study(ctx, slug, body)
+
+    @api.post("/projects/{slug}/fulltext/studies/unlink")
+    def unlink(request: HttpRequest, slug: str, body: StudyUnlink) -> dict[str, Any]:
+        """Take reports out of the studies they are linked in."""
+        return routes.unlink_study(ctx, slug, body)

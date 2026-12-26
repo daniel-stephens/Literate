@@ -255,7 +255,7 @@ describe("the frame (H14-1c1)", () => {
     expect(facts).toHaveTextContent("gather.upload · not started");
     expect(facts).toHaveTextContent("protocol v1");
     expect(facts).toHaveTextContent("0 papers");
-    expect(facts).toHaveTextContent("$0.0000 spent");
+    expect(facts).toHaveTextContent("$0.00 spent");
     expect(within(facts).getByRole("button", { name: /^Members/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
     await stageHeading("Scoping");

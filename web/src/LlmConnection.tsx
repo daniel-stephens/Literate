@@ -1,13 +1,15 @@
 // The review's LLM connection: a status bar on the Project page (active or not, which provider and
 // model, Test and Change) and a modal to change it, with a provider dropdown, the address of a
 // local server, a model dropdown filled from what the provider lists, and Test connection.
-// LlmPill is the same status, small, for the stage header.
+// LlmPill is the same status, small, for the stage header; with a model connection named it says so
+// without the connection's name, and tests nothing.
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type LlmCheck, type ModelConnection, type ReviewConfig, type ServerConfig } from "./api";
+import { loadServerConfig } from "./data/serverConfig";
 import Dialog from "./components/Dialog";
 import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "./reviewConfig";
-import { useCanAct, type Role } from "./access";
+import { useCanAct, type Role, cannot } from "./access";
 
 const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
 const NO_TOOLS =
@@ -65,8 +67,7 @@ function useServerConfig(): ServerConfig | null {
   const [server, setServer] = useState<ServerConfig | null>(null);
   useEffect(() => {
     let current = true;
-    api
-      .config()
+    loadServerConfig()
       .then((loaded) => {
         if (current && Array.isArray(loaded?.runtimes)) setServer(loaded);
       })
@@ -81,7 +82,23 @@ function useServerConfig(): ServerConfig | null {
 /** The small status for the stage header; clicking it opens the Project page. */
 export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void }) {
   const { config } = useReviewConfig(slug);
-  const { result, checking, error } = useLlmStatus(config);
+  const named = config?.connection ?? null;
+  // runs use the named connection, so the review's own provider and model are not tested (#615)
+  const { result, checking, error } = useLlmStatus(named === null ? config : null);
+  if (named !== null) {
+    return (
+      <button
+        type="button"
+        className="llm-pill"
+        onClick={onOpen}
+        title="Runs on a model connection: not tested here"
+        aria-label="LLM connection: runs on a model connection"
+      >
+        <span className="dot" aria-hidden="true" />
+        LLM · model connection
+      </button>
+    );
+  }
   const { tone, word } = stateOf(result, checking, error);
   const model = result?.model ?? config?.model ?? null;
   return (
@@ -204,12 +221,13 @@ function LlmModal({
   // image and audio models too)
   const listed = local ? (check?.active ? check.models : []) : (info?.models ?? []).map((m) => m.id);
 
-  /** Drop the shown result, and any test still running for the old provider or address. */
+  /** Drop the shown result or failure, and any test still running for the old provider or address. */
   function forget() {
     latest.current += 1;
     asked.current = "";
     setCheck(null);
     setTesting(false);
+    setError(null); // a failed test was of the old provider or address too
   }
 
   /** Test ``chosen`` (default: the model field); a first local test also picks the first model. */
@@ -400,7 +418,7 @@ function LlmModal({
           {error}
         </p>
       )}
-      {!named && <p className="error">Enter your name above to change the connection.</p>}
+      {!named && <p className="hint">{cannot("change the connection")}</p>}
       <div className="modal-actions">
         <button type="button" className="secondary" disabled={testing || connection !== null} onClick={() => void test()}>
           {testing ? "Testing…" : "Test connection"}

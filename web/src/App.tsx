@@ -12,9 +12,12 @@ import FeedbackButton from "./Feedback";
 import ModelConnectionsButton from "./ModelConnections";
 import { legacyHashRoute, linkProps, navigate, parseRoute, useRoute, type Route } from "./routes";
 import type { Session } from "./SignIn";
-import ProtocolPage from "./ProtocolPage";
+import { onDemand } from "./components/onDemand";
 import StageView from "./StageView";
-import { positionIn, stagesFor, summary } from "./stages";
+import { positionIn, stagesFor, summary, spentLabel } from "./stages";
+
+// the protocol page is looked at now and then: its code loads when it is opened (H14-3a)
+const ProtocolPage = onDemand(() => import("./ProtocolPage"));
 
 /** The review an old link names (`/#demo`, from before the routes), when the address is one:
  * only the home page's hash is. A malformed hash (`/#%`) names none and shows the home page. */
@@ -264,7 +267,7 @@ function ProjectCard({
   const here = status ? positionIn(rail, status.checkpoint) : -1;
   const waiting = status?.status === "awaiting_review";
   return (
-    <li className={depth > 0 ? "attempt-card" : undefined} style={depth > 0 ? { marginLeft: `${Math.min(depth, 3) * 1.5}rem` } : undefined}>
+    <li className={depth > 0 ? `attempt-card depth-${Math.min(depth, 3)}` : undefined}>
       {/* a link, so a review opens in a new tab too */}
       <a
         className={`project-card${waiting ? " waiting" : ""}`}
@@ -300,7 +303,7 @@ function ProjectCard({
             <span>
               {status.papers} {status.papers === 1 ? "paper" : "papers"}
             </span>
-            <span>${status.spent_usd.toFixed(2)} spent</span>
+            <span>{spentLabel(status.spent_usd)}</span>
           </span>
         )}
       </a>

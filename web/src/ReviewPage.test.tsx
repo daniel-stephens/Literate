@@ -1,3 +1,4 @@
+import { asReadOnlyMember } from "./readOnlyMember.testing";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,8 +6,9 @@ import ReviewPage from "./ReviewPage";
 import StageView from "./StageView";
 import type { ProjectStatus } from "./api";
 
-function status(state: ProjectStatus["status"]): ProjectStatus {
+function status(state: ProjectStatus["status"], role?: ProjectStatus["role"]): ProjectStatus {
   return {
+    role,
     slug: "demo",
     name: "Demo review",
     review_type: "scoping",
@@ -74,7 +76,7 @@ const ANSWERED = {
 
 type Call = { method: string; path: string; body: unknown };
 
-function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}) {
+function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}, role?: ProjectStatus["role"]) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -83,7 +85,7 @@ function server(state: ProjectStatus["status"], draft: unknown, routes: Record<s
       const path = url.replace(/^\/api/, "");
       calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
-      if (method === "GET" && path === "/projects/demo") return json(status(state));
+      if (method === "GET" && path === "/projects/demo") return json(status(state, role));
       if (method === "GET" && path === "/projects/demo/checkpoints/review") return json(draft);
       if (method === "GET" && path === "/projects/demo/papers") return json({ papers: LIBRARY });
       const pages = /^\/projects\/demo\/papers\/([^/]+)\/pages$/.exec(path);
@@ -247,6 +249,51 @@ describe("Review page", () => {
       expect(calls.find((c) => c.path === "/projects/demo/answers/verify")?.body).toEqual({ by: "dana", paper: "p-two", question: "Q1" }),
     );
     expect(await screen.findByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
+  });
+
+  it("leaves another answer's panel alone when a check returns after the person moved to it (#770)", async () => {
+    const calls = server("awaiting_review", ANSWERED, { "POST /projects/demo/answers/verify": { recorded: {} } });
+    // the check's answer is held back until the person has opened another answer
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let release = () => {};
+    let asked = false;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/answers/verify")) {
+        asked = true;
+        await held;
+      }
+      return base(url, init);
+    });
+    const grid = await open();
+    const first = await openCell(/^Q1 for Second paper/);
+    await userEvent.click(within(first).getByRole("button", { name: /^Verify/ }));
+    await waitFor(() => expect(asked).toBe(true));
+    fireEvent.click(within(grid).getByRole("button", { name: "Q2 for Second paper" })); // the panel covers the grid
+    const second = await screen.findByRole("dialog", { name: /^Q2 for Second paper/ });
+    // the person starts an answer of their own there: a form, with a quote from the page and more
+    // typed after it ("Correct" waits for the check; taking selected text as the quote does not)
+    // the page's line is split here, as this answer's own quote ("for retrieval") is marked in it
+    const text = await within(second).findByText("A second benchmark");
+    const range = document.createRange();
+    range.setStart(text.firstChild!, 2);
+    range.setEnd(text.firstChild!, 18);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    await userEvent.click(within(second).getByRole("button", { name: "Use selected text as the quote" }));
+    const form = within(second).getByRole("form", { name: "Your answer" });
+    await userEvent.type(within(form).getByLabelText("Quote"), " and more");
+    const reads = () => calls.filter((c) => c.path === "/projects/demo/checkpoints/review").length;
+    const before = reads();
+    release();
+    // the check is recorded (the page reads the answers again, once more than before the release) ...
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    // ... and the person is still where they went, with what they were typing: not moved on to the next
+    // answer that needs them, and their form not closed by the late answer
+    const still = screen.getByRole("dialog", { name: /^Q2 for Second paper/ });
+    expect(screen.queryByRole("dialog", { name: /^Q2 for LongBench paper/ })).not.toBeInTheDocument();
+    const kept = within(still).getByRole("form", { name: "Your answer" });
+    expect(within(kept).getByLabelText("Quote")).toHaveValue("second benchmark and more");
   });
 
   it("corrects an answer with the listed categories, a quote and a page", async () => {
@@ -472,13 +519,14 @@ describe("Review page", () => {
     await waitFor(() => expect(calls.find((c) => c.path === "/projects/demo/checkpoints/review/submit")?.body).toEqual({ by: "dana" }));
   });
 
-  it("checks nothing without the person's name", async () => {
+  it("lets a read-only member check nothing", async () => {
     server("awaiting_review", ANSWERED);
-    await open(" ");
+    asReadOnlyMember();
+    await open("rita");
     const panel = await openCell(/^Q1 for Second paper/);
     expect(within(panel).getByRole("button", { name: /Verify/ })).toBeDisabled();
     expect(within(panel).getByRole("button", { name: "Correct" })).toBeDisabled();
-    expect(within(panel).getByText(/Enter your name at the top/)).toBeInTheDocument();
+    expect(within(panel).getByText(/read-only, so you cannot check answers/)).toBeInTheDocument();
   });
 });
 
@@ -800,14 +848,14 @@ describe("Review page, paper by paper", () => {
     expect(within(answer).getByText("LongBench")).toBeInTheDocument();
   });
 
-  it("changes nothing without a name, and offers no edits once approved", async () => {
-    server("awaiting_review", ANSWERED);
-    const { unmount } = render(<StageView slug="demo" person="" />);
+  it("lets a read-only member change nothing, and offers no edits once approved", async () => {
+    server("awaiting_review", ANSWERED, {}, "read-only");
+    const { unmount } = render(<StageView slug="demo" person="rita" />);
     await screen.findByRole("region", { name: "Answers" });
-    const nameless = within(await row("LongBench", /Which benchmark/));
-    expect(nameless.getByRole("button", { name: "Accept" })).toBeDisabled();
-    expect(nameless.getByRole("button", { name: "Edit" })).toBeDisabled();
-    expect(nameless.getByRole("button", { name: "Not reported" })).toBeDisabled();
+    const readOnly = within(await row("LongBench", /Which benchmark/));
+    expect(readOnly.getByRole("button", { name: "Accept" })).toBeDisabled();
+    expect(readOnly.getByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(readOnly.getByRole("button", { name: "Not reported" })).toBeDisabled();
     expect(await screen.findByRole("button", { name: "Use selected text as the quote" })).toBeDisabled();
     unmount();
     server("approved", ANSWERED);

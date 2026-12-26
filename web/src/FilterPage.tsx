@@ -3,7 +3,7 @@
 // per-criterion checklist and the person's decision. A calibration paper the person has not
 // labelled hides the agent's verdict, so the label is the person's own (rule 5). Approve and
 // Send back stay in the decision dock; this page says what still blocks approval.
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import { useLoad } from "./data/useLoad";
@@ -12,7 +12,7 @@ import { MAX_REASON, reasonLength, withCriteria } from "./reasonLines";
 import BlindCheck from "./BlindCheck";
 import MissRate from "./MissRate";
 import ModelCheck from "./ModelCheck";
-import { Disagreements, HiddenVerdict, dualPhase, useDual } from "./DualScreening";
+import { Disagreements, HiddenVerdict, dualBlockers, dualPhase, useDual } from "./DualScreening";
 import LearningRounds from "./LearningRounds";
 import ScreeningGuide from "./ScreeningGuide";
 import { Working } from "./PaperUpload";
@@ -164,6 +164,7 @@ export default function FilterPage({ slug, person, status, revision, onChanged, 
         <Controls
           status={status}
           ready={ready}
+          blind={dualBlockers(phase, (paper) => ready.undecided.includes(paper), dualError)}
           sample={facts.calibration.sample.length}
           screened={facts.decisions.length + facts.hidden.length}
           papers={rows.length}
@@ -439,6 +440,7 @@ function Progress({
 function Controls({
   status,
   ready,
+  blind,
   sample,
   screened,
   papers,
@@ -451,6 +453,8 @@ function Controls({
 }: {
   status: ProjectStatus;
   ready: ReturnType<typeof readiness>;
+  /** What blind screening still asks for (a two-reviewer review); none otherwise. */
+  blind: string[];
   sample: number;
   screened: number;
   papers: number;
@@ -471,6 +475,7 @@ function Controls({
       toScreen > 0 && `${count(toScreen, "calibration paper")} not screened by the agent yet: resume the run`,
       ready.undecided.length > 0 && `${count(ready.undecided.length, "paper")} ${ready.undecided.length === 1 ? "has" : "have"} no decision`,
       ready.due.length > 0 && `${count(ready.due.length, "decision")} ${ready.due.length === 1 ? "needs" : "need"} your check`,
+      ...blind,
     ].filter(Boolean) as string[];
     return <Blockers blockers={blockers} ready="Every paper has a decision and every required check is done." />;
   }
@@ -884,7 +889,7 @@ function Screen({
                 </button>
               )}
             </div>
-            {!named && <p className="hint">Enter your name at the top to record decisions.</p>}
+            {!named && <p className="hint">{cannot("record decisions")}</p>}
           </form>
         )}
       </section>

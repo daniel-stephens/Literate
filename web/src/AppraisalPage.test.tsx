@@ -1,5 +1,7 @@
+import { asReadOnlyMember } from "./readOnlyMember.testing";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { CHECK_WORDS } from "./reviewView";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AppraisalPage from "./AppraisalPage";
 import StageView from "./StageView";
@@ -355,14 +357,15 @@ describe("Appraisal page", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("records nothing without the person's name", async () => {
+  it("lets a read-only member record nothing", async () => {
     server("awaiting_review");
-    const grid = await open(" ");
+    asReadOnlyMember();
+    const grid = await open("rita");
     expect(within(within(grid).getAllByRole("rowheader")[0]).getByRole("button", { name: "Confirm all for this study" })).toBeDisabled();
     const panel = await openCell(/^4 for Long study/);
     expect(within(panel).getByRole("button", { name: /Confirm/ })).toBeDisabled();
     expect(within(panel).getByRole("button", { name: "Override" })).toBeDisabled();
-    expect(within(panel).getByText(/Enter your name at the top/)).toBeInTheDocument();
+    expect(within(panel).getByText(/read-only, so you cannot confirm judgements/)).toBeInTheDocument();
   });
 
   it("takes a quote from another report of a linked study", async () => {
@@ -427,6 +430,119 @@ describe("Appraisal page", () => {
         { by: "dana", study: "p-long", item: "4", judgement: "no", reason: "The paper does not say.", quote: null, paper: null, page: null },
       ]),
     );
+  });
+
+  it("shows a person's judgement from before a send-back beside the agent's new draft, to start from (#395)", async () => {
+    const before = { judgement: "no", reason: "No control group is described.", quote: null, paper_id: null, page: null, quote_check: null, by: "lee", at: "2026-12-20T10:00:00Z", confirmed: false };
+    const redone = {
+      tool: TOOL,
+      studies: [
+        study("p-long", [
+          judgement("p-long", "4", { earlier: before }),
+          judgement("p-long", "1", { earlier: null }),
+          // a person's current judgement shows no earlier one, whatever the server sends
+          judgement("p-long", "5", { by: "dana", earlier: before }),
+        ]),
+      ],
+    };
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/override": { recorded: {} } }, redone);
+    await open();
+    let panel = await openCell(/^1 for Long study/);
+    expect(within(panel).queryByRole("region", { name: "The judgement before this draft" })).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    panel = await openCell(/^5 for Long study/);
+    expect(within(panel).queryByRole("region", { name: "The judgement before this draft" })).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    panel = await openCell(/^4 for Long study/);
+    const was = within(panel).getByRole("region", { name: "The judgement before this draft" });
+    expect(within(was).getByRole("heading", { name: "Before this draft: No" })).toBeInTheDocument();
+    expect(was).toHaveTextContent("lee's own judgement");
+    expect(was).toHaveTextContent("The new draft gives a different answer.");
+    expect(within(was).getByText("No control group is described.")).toBeInTheDocument();
+    expect(was.querySelector("time")).toHaveAttribute("datetime", "2026-12-20T10:00:00Z");
+    // the earlier judgement fills the person's own form; nothing is recorded until they save
+    await userEvent.click(within(was).getByRole("button", { name: "Start from it" }));
+    const form = within(panel).getByRole("form", { name: "Your judgement" });
+    expect(within(form).getByLabelText("Judgement")).toHaveValue("no");
+    expect(within(form).getByLabelText("Reason (required)")).toHaveValue("No control group is described.");
+    expect(posted(calls, "/projects/demo/appraisal/override")).toEqual([]);
+    await userEvent.click(within(form).getByRole("button", { name: "Save my judgement" }));
+    await waitFor(() =>
+      expect(posted(calls, "/projects/demo/appraisal/override")).toEqual([
+        { by: "dana", study: "p-long", item: "4", judgement: "no", reason: "No control group is described.", quote: null, paper: null, page: null },
+      ]),
+    );
+  });
+
+  it("shows the earlier judgement of an item the agent could not judge this time, and one the person had confirmed (#395)", async () => {
+    const agreed = { judgement: "yes", reason: "The paper says so.", quote: "We ran a controlled experiment", paper_id: "p-long", page: 1, quote_check: "exact", by: "lee", at: "2026-12-20T10:00:00Z", confirmed: true };
+    const redone = {
+      tool: TOOL,
+      studies: [
+        study("p-long", [judgement("p-long", "1", { earlier: agreed })], {
+          needs_person: [{ item_id: "4", category: null, reason: "no valid answer", earlier: { ...agreed, confirmed: false } }],
+        }),
+      ],
+    };
+    server("awaiting_review", {}, redone);
+    await open();
+    let panel = await openCell(/^1 for Long study/);
+    let was = within(panel).getByRole("region", { name: "The judgement before this draft" });
+    expect(was).toHaveTextContent("lee confirmed the agent's draft of the time");
+    expect(was).toHaveTextContent("The new draft gives the same answer.");
+    expect(within(was).getByText(/We ran a controlled experiment/)).toHaveTextContent("p. 1");
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    panel = await openCell(/^4 for Long study/);
+    was = within(panel).getByRole("region", { name: "The judgement before this draft" });
+    expect(was).not.toHaveTextContent(/The new draft gives/); // there is no new answer to compare with
+    // the form is open already (the agent could not judge): once the person types, Start from it
+    // would replace their words, so it is off until they clear them
+    const own = within(panel).getByRole("form", { name: "Your judgement" });
+    await userEvent.type(within(own).getByLabelText("Reason (required)"), "My own words");
+    expect(within(was).getByRole("button", { name: "Start from it" })).toBeDisabled();
+    await userEvent.clear(within(own).getByLabelText("Reason (required)"));
+    await userEvent.click(within(was).getByRole("button", { name: "Start from it" }));
+    const form = within(panel).getByRole("form", { name: "Your judgement" });
+    expect(within(form).getByLabelText("Judgement")).toHaveValue("yes");
+    expect(within(form).getByLabelText(/Quote/)).toHaveValue("We ran a controlled experiment");
+  });
+
+  it("cites the report an earlier quote came from, and says when that quote was not found (#395)", async () => {
+    const other = { judgement: "yes", reason: "The companion paper says so.", quote: "a claim nobody can find", paper_id: "p-two", page: 2, quote_check: "not_found", by: "lee", at: "2026-12-20T10:00:00Z", confirmed: false };
+    const redone = { tool: TOOL, studies: [study("p-long", [judgement("p-long", "4", { earlier: other })], { report_ids: ["p-long", "p-two"] })] };
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/override": { recorded: {} } }, redone);
+    await open();
+    const panel = await openCell(/^4 for Long study/);
+    const was = within(panel).getByRole("region", { name: "The judgement before this draft" });
+    expect(within(was).getByText(/a claim nobody can find/)).toHaveTextContent("p. 2, Second study"); // not the draft's report
+    expect(was).toHaveTextContent(`${CHECK_WORDS.not_found} when it was checked against that report.`);
+    await userEvent.click(within(was).getByRole("button", { name: "Start from it" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Save my judgement" }));
+    await waitFor(() =>
+      expect(posted(calls, "/projects/demo/appraisal/override")).toEqual([
+        { by: "dana", study: "p-long", item: "4", judgement: "yes", reason: "The companion paper says so.", quote: "a claim nobody can find", paper: "p-two", page: 2 },
+      ]),
+    );
+  });
+
+  it("cites the draft's report again on Override after Start from it was cancelled (#395)", async () => {
+    const other = { judgement: "yes", reason: "The companion paper says so.", quote: "a claim nobody can find", paper_id: "p-two", page: 2, quote_check: "not_found", by: "lee", at: "2026-12-20T10:00:00Z", confirmed: false };
+    const redone = { tool: TOOL, studies: [study("p-long", [judgement("p-long", "4", { earlier: other })], { report_ids: ["p-long", "p-two"] })] };
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/override": { recorded: {} } }, redone);
+    await open();
+    const panel = await openCell(/^4 for Long study/);
+    const was = within(panel).getByRole("region", { name: "The judgement before this draft" });
+    await userEvent.click(within(was).getByRole("button", { name: "Start from it" }));
+    expect(within(panel).getByLabelText("Report")).toHaveValue("p-two");
+    await userEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Override" }));
+    const form = within(panel).getByRole("form", { name: "Your judgement" });
+    await userEvent.selectOptions(within(form).getByLabelText("Judgement"), "yes"); // an answer that needs a quote shows the report
+    expect(within(form).getByLabelText("Report")).toHaveValue("p-long"); // the draft's quote is from the draft's report
+    await userEvent.type(within(form).getByLabelText("Reason (required)"), "The draft's quote says so.");
+    await userEvent.click(within(form).getByRole("button", { name: "Save my judgement" }));
+    await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/override")).toHaveLength(1));
+    expect(posted(calls, "/projects/demo/appraisal/override")[0]).toMatchObject({ item: "4", judgement: "yes", paper: "p-long" });
   });
 
   it("corrects a study's design with a reason", async () => {

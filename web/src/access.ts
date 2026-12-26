@@ -12,3 +12,12 @@ export const CanWrite = createContext(true);
 export function useCanAct(person: string): boolean {
   return useContext(CanWrite) && person.trim() !== "";
 }
+
+/** Said beside a control that is off because the person's role is read-only. A logged-in person
+ * always has a name (H12-3), so a control that is off "for want of a name" is off for this. */
+export const READ_ONLY = "Your role in this review is read-only.";
+
+/** The same, naming what the role does not allow: "…read-only, so you cannot upload." */
+export function cannot(what: string): string {
+  return `Your role in this review is read-only, so you cannot ${what}.`;
+}

@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -858,3 +859,106 @@ def test_a_failure_recorded_in_part_fails_its_checkpoint_with_its_own_error(
     job = client.get(f"/projects/demo/jobs/{job_id}").json()
     assert (job["state"], job["error"]) == ("failed", own)
     assert [kind for kind, _ in _job_events(backend)].count(JOB_FAILED) == 1
+
+
+# ---- two branches of the late end (#740) ---------------------------------------------------------
+
+
+def test_a_late_end_fails_the_checkpoint_when_the_row_was_still_owed(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#740 R2-2: the job lost its database and neither its event nor its row could be written,
+    so the project stayed busy and no other run can have started. When the database is back the
+    late end fails the row and the checkpoint the job left drafting, with the job's own error."""
+    from django.db import OperationalError
+
+    from literate_server import jobs
+
+    sent = _lose_messages(monkeypatch)
+
+    def connection_drops(env: JobEnv, args: dict[str, Any]) -> None:
+        StageMachine(env.store).start_drafting("scoping", by="the agent")
+        raise OperationalError("the connection dropped")
+
+    monkeypatch.setitem(core_jobs._KINDS, api_jobs.SCOPING_RUN, connection_drops)
+    job_id = client.post("/projects/demo/checkpoints/scoping/run", json={}).json()["job_id"]
+    away, started = _outage(monkeypatch, whole_database=True)
+    with pytest.raises(ConnectionError):
+        jobs.execute(sent[0], worker="host:1:1")
+    assert client.get(f"/projects/demo/jobs/{job_id}").json()["state"] == "running"  # still busy
+    assert StageMachine(backend.open("demo")).status == "drafting"
+    assert [kind for kind, _ in _job_events(backend)] == [JOB_QUEUED, JOB_STARTED]
+    away.clear()  # the database is back
+    (thread,) = started
+    thread.join(timeout=20)
+    assert not thread.is_alive()
+    job = client.get(f"/projects/demo/jobs/{job_id}").json()
+    assert job["state"] == "failed" and "the connection dropped" in str(job)
+    machine = StageMachine(backend.open("demo"))
+    assert machine.status == "failed"  # the checkpoint too, not left drafting for ever
+    fails = [e for e in machine.history() if e.kind == "stage.fail" and e.stage == "scoping"]
+    assert fails and "the connection dropped" in str(fails[-1].data)  # with the job's error
+    events = _job_events(backend)
+    assert [kind for kind, _ in events] == [JOB_QUEUED, JOB_STARTED, JOB_FAILED]
+    assert "the connection dropped" in str(events[-1][1])
+
+
+def test_a_late_end_waits_while_another_process_holds_the_row(
+    backend: ApiBackend,
+    client: TestClient,  # noqa: F811
+    factory: Factory,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#740 R2-3: the row is still running but locked by another process (a recovery looking at
+    it): the late end writes nothing, looks again, and writes once the lock is released."""
+    from django.db import connections, transaction
+
+    from literate_server import jobs
+    from literate_server.store import models as m
+
+    sent = _lose_messages(monkeypatch)
+    monkeypatch.setattr(jobs, "LATE_RETRY_SECONDS", 0.02)
+    monkeypatch.setattr(jobs, "LATE_RETRIES", 500)
+    job_id = _start_and_stop(client, factory, sent, "")  # a row left running
+    row = m.JobRow.objects.select_related("project").get(job_id=job_id)
+    held, release = threading.Event(), threading.Event()
+
+    def hold() -> None:  # another connection takes the row and keeps it
+        try:
+            with transaction.atomic():
+                list(m.JobRow.objects.select_for_update().filter(pk=row.pk))
+                held.set()
+                release.wait(timeout=30)
+        finally:
+            connections.close_all()
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    assert held.wait(timeout=10)
+    calls: list[str] = []
+    looks: list[int] = []
+    real_filter = m.JobRow.objects.filter
+
+    def counting_filter(*args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("pk") == row.pk and "state" in kwargs:
+            looks.append(1)
+        return real_filter(*args, **kwargs)
+
+    monkeypatch.setattr(m.JobRow.objects, "filter", counting_filter)
+    try:
+        thread = jobs._end_later(
+            row, jobs.RUNNING, lambda: calls.append("append"), lambda: calls.append("save")
+        )
+        assert thread is not None
+        time.sleep(0.5)  # some twenty looks, each finding the row held
+        assert calls == [] and thread.is_alive()
+        # it skipped the locked row and looked again: a blocking wait would be one look, stuck
+        assert (looked := len(looks)) >= 3, looked
+    finally:
+        release.set()
+        holder.join(timeout=10)
+    thread.join(timeout=20)
+    assert not thread.is_alive() and calls == ["append", "save"]  # once, both in one go

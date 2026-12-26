@@ -8,7 +8,7 @@ import { useCanAct } from "./access";
 import { useMemo, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "./api";
 import { useLoad } from "./data/useLoad";
-import { Disagreements, dualPhase, useDual } from "./DualScreening";
+import { Disagreements, dualBlockers, dualPhase, useDual } from "./DualScreening";
 import FilterPage, { Queue } from "./FilterPage";
 import { DECISION_WORDS, filterFacts } from "./filterView";
 import FulltextReport from "./FulltextReport";
@@ -194,7 +194,11 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
         (jobId !== null ? (
           <Working text="The agent is reading the full text of each report…" />
         ) : status.status === "awaiting_review" ? (
-          <Blockers blockers={fulltextBlockers(rows)} ready="Every report is decided by you or marked not retrieved." />
+          <Blockers
+            // every report without a blind decision is either listed by fulltextBlockers as
+            // needing one, or settled by its study's link, which the server does not wait for
+            blockers={[...fulltextBlockers(rows), ...dualBlockers(phase, () => true, dualError)]}
+            ready="Every report is decided by you or marked not retrieved." />
         ) : status.status !== "approved" ? (
           <section className="screen-controls" aria-label="Full-text screening">
             <p>
@@ -311,9 +315,38 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
                 editable={editable}
                 named={named}
                 busy={busy}
-                onLink={(reports, primary) =>
-                  void act(() => api.linkStudy(slug, by, reports, primary), `Linked ${reports.length} reports as one study.`)
-                }
+                onLink={(reports, primary) => {
+                  // an unticked report is taken out first: the server refuses a link that would
+                  // separate linked reports without being asked (#772)
+                  const out = row.linked.filter((id) => !reports.includes(id));
+                  const linked = reports.length > 1;
+                  // this report leaves its study for another: it alone is taken out, and the
+                  // reports it leaves stay linked to each other (#795)
+                  const leaving = linked && out.length > 0 && !row.linked.some((id) => reports.includes(id));
+                  const unlink = out.length === 0 ? [] : !linked || leaving ? [row.paper.id] : out;
+                  void act(
+                    async () => {
+                      if (unlink.length > 0) await api.unlinkStudy(slug, by, unlink);
+                      try {
+                        if (linked) await api.linkStudy(slug, by, reports, primary);
+                      } catch (err) {
+                        if (unlink.length > 0) {
+                          // the unlink stands: read the studies again, so the form shows them as
+                          // they are now and a retry does not unlink the same reports again
+                          setReload((n) => n + 1);
+                          onChanged();
+                        }
+                        throw err;
+                      }
+                    },
+                    [
+                      unlink.length > 0 && (unlink[0] === row.paper.id ? "Took this report out of its study." : `Took ${unlink.length} out of the study.`),
+                      linked && `Linked ${reports.length} reports as one study.`,
+                    ]
+                      .filter(Boolean)
+                      .join(" "),
+                  );
+                }}
               />
             </FulltextReport>
           )}

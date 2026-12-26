@@ -28,7 +28,7 @@ from literate.core.decisions import (
     latest_human_decisions,
     require_person,
 )
-from literate.core.dual import BLIND_NOTE, is_dual
+from literate.core.dual import BLIND_NOTE, is_dual, record_verdict
 from literate.core.flow import ProjectFlow
 from literate.core.guide import AdoptedGuide, adopted_guide, guide_message
 from literate.core.holdout import below_message, check_state, record_check
@@ -105,7 +105,8 @@ class FilterOutcome(BaseModel):
     counts: dict[str, int] = {}
     """Current decisions by value (``include``, ``exclude``, ``unsure``) after the run. A
     full-text run takes them from :func:`~literate.core.fulltext.fulltext_counts`, so ``include``
-    counts the reports of included studies, one the agent excluded but its study keeps too."""
+    counts the reports of included studies, one the agent excluded but its study keeps too.
+    Empty in a two-reviewer review (:func:`shown_counts`): they would give hidden verdicts away."""
     missing: tuple[str, ...] = ()
     """Papers left without a current decision; for ``needs_labels``, the sample papers to label."""
     reason: str | None = None
@@ -191,8 +192,8 @@ def screen_paper(
         screening = checklist_from_output(result.output, protocol)
     except ScreeningError as exc:
         return _failed(store, paper_id, "invalid_output", f"invalid_output: {exc}", result)
-    store.append(
-        "decisions",
+    record_verdict(
+        store,
         Decision(
             paper_id=paper_id,
             stage=CHECKPOINT,
@@ -360,7 +361,7 @@ def run_filter(
         return FilterOutcome(
             ok=False,
             stop_reason="needs_labels",
-            counts=_counts(latest_agent_decisions(store)),
+            counts=shown_counts(store, _counts(latest_agent_decisions(store))),
             missing=tuple(unlabelled),
             reason=(
                 f"needs_labels: {len(unlabelled)} of {len(sample)} calibration papers need a "
@@ -375,7 +376,7 @@ def run_filter(
         return FilterOutcome(
             ok=False,
             stop_reason="needs_labels",
-            counts=_counts(latest_agent_decisions(store)),
+            counts=shown_counts(store, _counts(latest_agent_decisions(store))),
             reason=f"needs_labels: {waiting}",
         )
     checking = list(check.papers) if check.status == "pending" else []
@@ -385,7 +386,7 @@ def run_filter(
         return FilterOutcome(
             ok=False,
             stop_reason="needs_labels",
-            counts=_counts(latest_agent_decisions(store)),
+            counts=shown_counts(store, _counts(latest_agent_decisions(store))),
             missing=tuple(blind),
             reason=(
                 f"needs_labels: label the {len(blind)} blind check papers before the agent "
@@ -474,14 +475,18 @@ def run_filter(
         summary = f"filter: {len(papers)} papers screened; {BLIND_NOTE}"
     flow.submit(CHECKPOINT, summary=summary, by=AGENT_ID)
     return FilterOutcome(
-        ok=True, stop_reason="completed", screened=screened, counts=counts, cost_usd=cost
+        ok=True,
+        stop_reason="completed",
+        screened=screened,
+        counts=shown_counts(store, counts),
+        cost_usd=cost,
     )
 
 
 def _hand_over(store: Store, paper_id: str, failure: str, guide: AdoptedGuide | None) -> None:
     """Record the agent's ``unsure`` on a paper it could not screen, for a person to decide."""
-    store.append(
-        "decisions",
+    record_verdict(
+        store,
         Decision(
             paper_id=paper_id,
             stage=CHECKPOINT,
@@ -560,6 +565,13 @@ def _stale_reason(stale: list[str]) -> str:
     )
 
 
+def shown_counts(store: Store, counts: dict[str, int]) -> dict[str, int]:
+    """``counts`` as a run's outcome may carry them: none in a two-reviewer review, where they
+    are the agent's verdicts by decision and two runs of one paper each would give a hidden
+    verdict away through the change (#415). The job's result is this outcome."""
+    return {} if is_dual(store) else counts
+
+
 def _counts(current: dict[str, Decision]) -> dict[str, int]:
     counts = {"include": 0, "exclude": 0, "unsure": 0}
     for decision in current.values():
@@ -577,7 +589,7 @@ def _stop(
         ok=False,
         stop_reason=stop_reason,
         screened=screened,
-        counts=_counts(current),
+        counts=shown_counts(flow.store, _counts(current)),
         missing=tuple(p for p in flow.store.list_papers() if p not in current),
         reason=reason,
         cost_usd=cost,

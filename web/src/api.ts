@@ -708,6 +708,25 @@ export interface AppraisalTool {
   categories: { id: string; name: string; criteria: AppraisalCriterion[] }[];
 }
 
+/** A person's judgement of an item from before the study's newest agent run (#395): after a
+ * send-back the run replaces every item, and this is what the person had decided. */
+export interface AppraisalEarlier {
+  judgement: string;
+  reason: string;
+  quote: string | null;
+  /** The report the quote and page belong to: a study can have several, and it may not be the
+   * one the new draft cites. */
+  paper_id: string | null;
+  page: number | null;
+  /** How the earlier quote checked against that report. */
+  quote_check: "exact" | "fuzzy" | "wrong_page" | "not_found" | null;
+  by: string;
+  /** ISO time it was made. */
+  at: string;
+  /** True when the person agreed with the agent's draft of the time, false for their own override. */
+  confirmed: boolean;
+}
+
 /** One criterion's current judgement of one study: the agent's draft or a person's. */
 export interface AppraisalRecord {
   id: string;
@@ -722,6 +741,8 @@ export interface AppraisalRecord {
   quote_check: "exact" | "fuzzy" | "wrong_page" | "not_found" | null;
   by: string;
   confirms: string | null;
+  /** Set only beside an agent's draft; absent from older servers. */
+  earlier?: AppraisalEarlier | null;
 }
 
 /** An item the agent did not judge validly (H8-10): a person judges it, as in an override. */
@@ -729,6 +750,8 @@ export interface AppraisalGap {
   item_id: string;
   category: string | null;
   reason: string;
+  /** Absent from older servers. */
+  earlier?: AppraisalEarlier | null;
 }
 
 /** An included study with its design and its judgements, failed quotes and unquoted answers first. */
@@ -1113,7 +1136,7 @@ export const api = {
   approve: (slug: string, checkpoint: string, by: string) =>
     call<Approved>("POST", `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/approve`, { by }),
   sendBack: (slug: string, checkpoint: string, by: string, note: string) =>
-    call<{ status: Status }>(
+    call<{ checkpoint: string; status: Status }>(
       "POST",
       `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/send-back`,
       { by, note },
@@ -1386,6 +1409,9 @@ export const api = {
   /** Link reports of one study, naming its primary report; they count as one study. */
   linkStudy: (slug: string, by: string, reports: string[], primary: string) =>
     call<{ study: unknown }>("POST", `/projects/${enc(slug)}/fulltext/studies`, { by, reports, primary }),
+  /** Take reports out of the studies they are linked in; the others stay linked (#772). */
+  unlinkStudy: (slug: string, by: string, reports: string[]) =>
+    call<{ studies: unknown[] }>("POST", `/projects/${enc(slug)}/fulltext/studies/unlink`, { by, reports }),
   /** Independent blind screening: agreement and disagreements per screening phase (H8-4). */
   dual: (slug: string) => call<DualState>("GET", `/projects/${enc(slug)}/dual`),
   /** Settle a disagreement; ``by`` names the adjudicator, who may differ from the screener. */

@@ -174,9 +174,16 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .account { flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.4rem 0.6rem; color: var(--frame-soft); font-size: 0.875rem; white-space: nowrap; }
 .account strong { color: var(--frame-text); }
 /* the app inside the session wrapper keeps the full height (hidden under the form while logged out) */
-.session { height: 100%; min-height: 0; }
+/* #root is a column: a banner above the app (a log-out that failed) takes its own height and the
+   app the rest, so the app's bottom is never pushed out of the window (#537) */
+#root { display: flex; flex-direction: column; }
+#root > .banner { flex: none; }
+.session { flex: 1 1 0; min-height: 0; }
 .session[hidden] { display: none; }
-.sign-in { max-width: 24rem; margin: 12vh auto 2rem; padding: 0 1.25rem; }
+/* the log-in page and the data-use page scroll when they are taller than the window: body does not
+   scroll (#537) */
+#root:has(> .sign-in, > .data-use) { overflow-y: auto; }
+.sign-in { flex: none; width: 100%; max-width: 24rem; margin: 12vh auto 2rem; padding: 0 1.25rem; }
 .sign-in h1 { display: flex; align-items: center; gap: 0.6rem; font-size: 1.5rem; }
 .sign-in-form { display: grid; gap: 0.9rem; padding: 1.25rem; background: var(--white); border: 1px solid var(--line-strong); border-radius: 0.75rem; }
 .sign-in-form h2 { margin: 0; font-size: 1.15rem; }
@@ -1462,7 +1469,8 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 
 /* "Where your papers go" (H12-4b, DataUse.tsx) */
 .data-use-link { flex: none; font-size: 0.875rem; white-space: nowrap; }
-.data-use { max-width: 44rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.5; }
+/* width: #root is a flex column, where auto side margins would shrink the page to its content */
+.data-use { flex: none; width: 100%; max-width: 44rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.5; }
 .data-use h2 { font-size: 1.15rem; margin-top: 1.75rem; }
 .data-use dt { font-weight: 600; margin-top: 0.6rem; }
 .data-use dd { margin: 0.15rem 0 0; }
@@ -1523,6 +1531,10 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 .attempt-form { display: flex; flex-direction: column; gap: 0.6rem; }
 .attempt-form label { display: flex; flex-direction: column; gap: 0.25rem; }
 .attempt-card .project-card { border-left: 3px solid var(--line); }
+/* an attempt sits under what it came from, a step in for each level, up to three */
+.attempt-card.depth-1 { margin-left: 1.5rem; }
+.attempt-card.depth-2 { margin-left: 3rem; }
+.attempt-card.depth-3 { margin-left: 4.5rem; }
 
 /* The progress bar at the top of a stage page (H13-3): papers done and papers left. */
 .stage-progress { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 1rem; }

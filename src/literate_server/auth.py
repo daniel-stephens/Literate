@@ -92,7 +92,7 @@ def register(api: NinjaAPI) -> None:
         if user is None:
             ratelimit.record_failure(body.username, address)
             raise HttpError(401, WRONG_LOGIN)
-        ratelimit.clear(body.username)
+        ratelimit.clear(body.username, address)
         auth.login(request, user)
         return _account(request)
 

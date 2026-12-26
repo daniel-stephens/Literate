@@ -201,8 +201,21 @@ describe("ChatPanel", () => {
     });
     expect(await screen.findByText("Should multimodal documents count?")).toBeInTheDocument();
     expect(screen.queryByTestId("running")).not.toBeInTheDocument();
-    expect(screen.getByText(/Ask for changes and the agent revises the draft/)).toBeInTheDocument();
+    // with a draft to check the panel names the agent, and says at its foot where the decision is
+    expect(screen.getByRole("heading", { name: "Scoping agent" })).toBeInTheDocument();
+    expect(screen.getByText("Revises the draft when you ask")).toBeInTheDocument();
+    expect(screen.getByText("The draft is ready. Approve it or send it back on the left.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Chat" })).not.toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Project chat" })).toHaveClass("checking");
+    expect(screen.getByRole("button", { name: "Explore" })).toBeInTheDocument(); // still offered
     vi.useRealTimers();
+  });
+
+  it("tells the person what to ask on a stage past scoping (H14-4)", async () => {
+    checkpoint = "gather";
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByText("Ask about the review, its papers or what to do next.")).toBeInTheDocument();
   });
 
   it.each(["project", "scoping", "gather", "filter", "review", "synthesis"])(
@@ -211,10 +224,12 @@ describe("ChatPanel", () => {
       checkpoint = at;
       stub(() => [200, {}]);
       render(<ChatPanel slug="demo" />);
+      // Filter and Review start with it hidden (the owner's choice): opened, it is the same panel
+      if (at === "filter" || at === "review") await userEvent.click(await screen.findByRole("button", { name: "Open chat" }));
       expect(await screen.findByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
       expect(screen.queryByRole("button", { name: /Open chat/ })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Hide chat" })).toBeInTheDocument();
-      expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus(); // loading does not move focus
+      if (at !== "filter" && at !== "review") expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus(); // loading does not move focus
     },
   );
 
@@ -347,6 +362,70 @@ describe("ChatPanel", () => {
     expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
   });
 
+  it("starts hidden on Filter and Review, open elsewhere, and keeps each choice apart", async () => {
+    stub(() => [200, {}]);
+    for (const stage of ["filter", "review"]) {
+      const cramped = render(<ChatPanel slug="demo" viewing={stage} />);
+      expect(await screen.findByRole("button", { name: "Open chat" })).toBeInTheDocument();
+      expect(screen.queryByRole("complementary", { name: "Project chat" })).not.toBeInTheDocument();
+      cramped.unmount();
+    }
+    const gather = render(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+    gather.unmount();
+    // one click opens it on Filter, and it stays open there and on Review next time
+    const filter = render(<ChatPanel slug="demo" viewing="filter" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open chat" }));
+    expect(screen.getByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+    expect(localStorage.getItem("literate.chat.hidden.cramped")).toBe("0");
+    filter.unmount();
+    const review = render(<ChatPanel slug="demo" viewing="review" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+    // hiding it there does not hide it on the other stages
+    await userEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+    review.unmount();
+    expect(localStorage.getItem("literate.chat.hidden")).toBeNull();
+    render(<ChatPanel slug="demo" viewing="synthesis" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+  });
+
+  it("counts nothing as new that was read on another stage, and moves no focus on a stage change (#845)", async () => {
+    stub(() => [200, {}]);
+    const { rerender } = render(<ChatPanel slug="demo" viewing="filter" />);
+    // opened with the button on Filter: the cursor goes to the box; hidden again
+    await userEvent.click(await screen.findByRole("button", { name: "Open chat" }));
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+    // moving to Gather shows the panel without taking the focus
+    const rail = document.createElement("button");
+    document.body.append(rail);
+    rail.focus();
+    rerender(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByRole("textbox", { name: "Message" })).not.toHaveFocus();
+    expect(rail).toHaveFocus();
+    rail.remove();
+    // a reply comes while the panel is hidden on Filter: 1 new; it is read on Gather, where the
+    // panel is open; back on Filter, nothing is counted as new
+    rerender(<ChatPanel slug="demo" viewing="filter" />);
+    history = [...history, message("agent", "A new reply.")];
+    act(() => FakeEventSource.emit("agent.run"));
+    expect(await screen.findByRole("button", { name: "Open chat, 1 new" })).toBeInTheDocument();
+    rerender(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByText("A new reply.")).toBeInTheDocument();
+    rerender(<ChatPanel slug="demo" viewing="filter" />);
+    expect(await screen.findByRole("button", { name: "Open chat" })).toBeInTheDocument();
+  });
+
+  it("goes from open to hidden as the person moves from Gather to Filter, and back", async () => {
+    stub(() => [200, {}]);
+    const { rerender } = render(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+    rerender(<ChatPanel slug="demo" viewing="filter" />);
+    expect(await screen.findByRole("button", { name: "Open chat" })).toBeInTheDocument();
+    rerender(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+  });
+
   it("shows the panel when the browser's storage cannot be read or written", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("denied");
@@ -416,13 +495,19 @@ describe("ChatPanel", () => {
     expect(sent.at(-1)).toMatchObject({ method: "DELETE", url: "/api/projects/demo/attachments/notes.md?by=dana" });
   });
 
-  it("needs a name to attach, and offers it only beside the Scoping page", async () => {
+  it("offers a read-only member nothing to attach with, and others only beside the Scoping page", async () => {
     checkpoint = "scoping";
     stub(() => [200, {}]);
-    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person=" " />);
-    const button = await screen.findByRole("button", { name: "Attach documents" });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", "Enter your name above to attach documents");
+    const { unmount } = render(
+      <CanWrite.Provider value={false}>
+        <ChatPanel slug="demo" viewing="scoping" person="rita" />
+      </CanWrite.Provider>,
+    );
+    expect(await screen.findByText(/you can read the chat but not write in it/)).toBeInTheDocument();
+    // the project's status has loaded (the hidden box's words depend on it): only then is the
+    // absence of the button worth anything
+    await screen.findByPlaceholderText("Say what this review should cover, or answer the agent");
+    expect(screen.queryByRole("button", { name: "Attach documents" })).not.toBeInTheDocument();
     unmount();
     render(<ChatPanel slug="demo" viewing="gather" person="dana" />);
     await openChat();
@@ -499,24 +584,53 @@ describe("ChatPanel", () => {
       }
       return base(url as string, init);
     });
-    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person="" />);
-    await userEvent.type(await screen.findByLabelText("Message"), "Add 2019");
-    expect(screen.getByRole("button", { name: "Ask for changes" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Ask for changes" })).toHaveAttribute(
-      "title",
-      "Enter your name above to ask for changes",
+    // a read-only member reads the chat and is offered no way to ask for changes
+    const { unmount } = render(
+      <CanWrite.Provider value={false}>
+        <ChatPanel slug="demo" viewing="scoping" person="rita" />
+      </CanWrite.Provider>,
     );
-    await userEvent.keyboard("{Enter}");
-    expect(screen.getByRole("alert")).toHaveTextContent("Enter your name above to ask for changes to the draft.");
-    expect(revised).toEqual([]);
+    expect(await screen.findByText(/you can read the chat but not write in it/)).toBeInTheDocument();
+    await screen.findByPlaceholderText("What should change in the draft?"); // the status has loaded
+    expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
     unmount();
     render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
     expect(await screen.findByPlaceholderText("What should change in the draft?")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Draft the protocol" })).not.toBeInTheDocument();
+    // the Ink look of a draft to check (#836): the foot says where the decision is, and Attach stays
+    const ready = "The draft is ready. Approve it or send it back on the left.";
+    expect(await screen.findByText(ready)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Attach documents" })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Message"), "Add 2019");
     await userEvent.click(screen.getByRole("button", { name: "Ask for changes" }));
     expect(await screen.findByText("Revising the draft…")).toBeInTheDocument();
+    expect(screen.queryByText(ready)).not.toBeInTheDocument(); // not while the agent revises it
     expect(revised).toEqual([{ by: "dana", text: "Add 2019" }]);
+  });
+
+  it("keeps the plain Chat panel, with its hint, on another stage while the draft awaits review (#836)", async () => {
+    checkpoint = "scoping";
+    stageStatus = "awaiting_review";
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" viewing="gather" person="dana" />);
+    expect(await screen.findByRole("heading", { name: "Chat" })).toBeInTheDocument();
+    expect(screen.getByText("Ask for changes and the agent revises the draft. Approve it on the left when it is right.")).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Project chat" })).not.toHaveClass("checking");
+    expect(screen.queryByRole("heading", { name: "Scoping agent" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/The draft is ready/)).not.toBeInTheDocument();
+  });
+
+  it("tells a read-only member the draft waits for a decision, not to approve it (#836)", async () => {
+    checkpoint = "scoping";
+    stageStatus = "awaiting_review";
+    stub(() => [200, {}]);
+    render(
+      <CanWrite.Provider value={false}>
+        <ChatPanel slug="demo" viewing="scoping" person="rita" />
+      </CanWrite.Provider>,
+    );
+    expect(await screen.findByText("The draft is ready and waits for a decision.")).toBeInTheDocument();
+    expect(screen.queryByText(/Approve it or send it back/)).not.toBeInTheDocument();
   });
 
   it("gives the text back when an interview turn is refused", async () => {

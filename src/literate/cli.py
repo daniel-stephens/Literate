@@ -409,7 +409,7 @@ def _run_filter(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int
     out.fact(
         "counts",
         outcome.counts,
-        "counts: " + ", ".join(f"{n} {k}" for k, n in outcome.counts.items()),
+        _counts_line(outcome.counts),
     )
     out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
     if outcome.ok:
@@ -729,7 +729,7 @@ def cmd_rescreen(args: argparse.Namespace, out: Output) -> int:
         out.flush()
         sys.stderr.write(f"literate: the re-screen stopped: {outcome.reason}\n")
         return EXIT_FAILED
-    out.fact("counts", outcome.counts)
+    out.fact("counts", outcome.counts, _counts_line(outcome.counts))
     return EXIT_OK
 
 
@@ -1699,6 +1699,12 @@ def build_parser() -> argparse.ArgumentParser:
         later.add_argument("rest", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
         later.set_defaults(func=cmd_not_yet)
     return parser
+
+
+def _counts_line(counts: dict[str, int]) -> str:
+    """A screening run's counts as text; a two-reviewer review's run carries none (#415)."""
+    shown = ", ".join(f"{n} {k}" for k, n in counts.items())
+    return "counts: " + (shown or "not shown in a two-reviewer review")
 
 
 def main(argv: Sequence[str] | None = None) -> int:

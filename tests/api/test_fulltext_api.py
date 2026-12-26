@@ -98,6 +98,39 @@ def test_a_studys_primary_report_is_given_after_it_moves(
     assert after["uns"] == after["nopdf"] == ("inc", "uns")
 
 
+def test_a_separating_link_is_refused_and_reports_can_be_unlinked(
+    client: TestClient,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """#772: a link that would leave out reports of its primary report's study is a 422 naming
+    them; ``…/studies/unlink`` takes reports out, and the others stay linked."""
+    to_fulltext(tmp_path)
+    url = "/projects/sys/fulltext/studies"
+
+    def studies_now() -> dict[str, str]:
+        reports = client.get("/projects/sys/fulltext").json()["reports"]
+        return {r["paper"]: r["study"] for r in reports}
+
+    made = client.post(
+        url, json={"by": HUMAN, "reports": ["inc", "uns", "nopdf"], "primary": "inc"}
+    )
+    assert made.status_code == 200
+    refused = client.post(url, json={"by": HUMAN, "reports": ["inc", "exc"], "primary": "inc"})
+    assert refused.status_code == 422, refused.text
+    assert (
+        "(uns)" in refused.text
+        and "(nopdf)" in refused.text
+        and "unlink them first" in refused.text
+    )
+    assert studies_now() == {"inc": "inc", "nopdf": "inc", "uns": "inc"}
+    out = client.post(f"{url}/unlink", json={"by": HUMAN, "reports": ["nopdf"]})
+    assert out.status_code == 200 and [s["study_id"] for s in out.json()["studies"]] == ["nopdf"]
+    assert studies_now() == {"inc": "inc", "nopdf": "nopdf", "uns": "inc"}
+    again = client.post(f"{url}/unlink", json={"by": HUMAN, "reports": ["nopdf"]})
+    assert again.status_code == 422 and "not linked to another report" in again.text
+    assert client.post(f"{url}/unlink", json={"by": HUMAN, "reports": []}).status_code == 422
+
+
 def test_a_hidden_title_and_abstract_verdict_is_in_no_count(
     client: TestClient,  # noqa: F811
     tmp_path: Path,

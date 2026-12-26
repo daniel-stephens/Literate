@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -155,6 +156,51 @@ describe("LlmConnection", () => {
     expect(await screen.findByText("LLM connection: Check failed")).toBeInTheDocument();
   });
 
+  it("says the check failed when a check that passed is run again and cannot be asked (#191)", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
+        if (url === "/api/config/llm/check") {
+          calls += 1;
+          return calls === 1 ? json(answer()) : json({ detail: "boom" }, 500);
+        }
+        if (url === "/api/projects/demo/config") return json(DEFAULT_CONFIG);
+        return json(SERVER);
+      }),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    expect(await screen.findByText("LLM connection: Active")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Test" }));
+    // the older success is dropped: the bar does not go on saying Active
+    expect(await screen.findByText("LLM connection: Check failed")).toBeInTheDocument();
+    expect(screen.queryByText("LLM connection: Active")).not.toBeInTheDocument();
+    expect(calls).toBe(2);
+  });
+
+  it("drops a failed test's message when the address changes (#191)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
+        if (url === "/api/config") return json(SERVER);
+        if (url === "/api/projects/demo/config") return json({ ...DEFAULT_CONFIG, runtime: "local", model: "a" });
+        if (JSON.parse(String(init?.body)).base_url === null) return json(answer({ runtime: "local", model: "a" }));
+        return json({ detail: "the old address did not answer" }, 500);
+      }),
+    );
+    render(<LlmConnection slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = screen.getByRole("dialog");
+    const address = within(dialog).getByRole("textbox", { name: /Server address/ });
+    await userEvent.type(address, "http://old:1/v1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("the old address did not answer");
+    await userEvent.type(address, "2"); // another address: the failure was not about this one
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("shows only the newest test when models are picked quickly", async () => {
     const pending: ((value: LlmCheck) => void)[] = [];
     let checks = 0;
@@ -304,9 +350,9 @@ describe("LlmConnection", () => {
     expect(within(dialog).getByRole("option", { name: /Anthropic API \(not available here\)/ })).toBeInTheDocument();
   });
 
-  it("closes the modal on Escape and needs a name to save", async () => {
+  it("closes the modal on Escape, and offers a read-only member no save", async () => {
     stub(DEFAULT_CONFIG, () => answer());
-    render(<LlmConnection slug="demo" person="" />);
+    render(<CanWrite.Provider value={false}><LlmConnection slug="demo" person="dana" /></CanWrite.Provider>);
     await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
@@ -386,6 +432,20 @@ describe("LlmPill", () => {
     const onOpen = vi.fn();
     render(<LlmPill slug="demo" onOpen={onOpen} />);
     const pill = await screen.findByRole("button", { name: "LLM connection: Active, llama3.1" });
+    await userEvent.click(pill);
+    expect(onOpen).toHaveBeenCalled();
+  });
+
+  it("says a named model connection runs, and tests no provider and model (#615)", async () => {
+    const checks = vi.fn(() => answer({ runtime: "local", model: "llama3.1", model_listed: true }));
+    stub({ ...DEFAULT_CONFIG, runtime: "local", model: "llama3.1", connection: 7 }, checks);
+    const onOpen = vi.fn();
+    render(<LlmPill slug="demo" onOpen={onOpen} />);
+    const pill = await screen.findByRole("button", { name: "LLM connection: runs on a model connection" });
+    expect(pill).toHaveTextContent("LLM · model connection");
+    expect(pill).not.toHaveTextContent("llama3.1");
+    expect(pill.className).toBe("llm-pill");  // no verdict colour
+    expect(checks).not.toHaveBeenCalled();
     await userEvent.click(pill);
     expect(onOpen).toHaveBeenCalled();
   });

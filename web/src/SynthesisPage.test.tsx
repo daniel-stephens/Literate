@@ -1,3 +1,4 @@
+import { asReadOnlyMember } from "./readOnlyMember.testing";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -155,11 +156,12 @@ describe("Synthesis page", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("needs a name before it runs", async () => {
+  it("offers a read-only member no run", async () => {
     server(status("not_started"), NO_REPORT);
-    await open("");
+    asReadOnlyMember();
+    await open("rita");
     expect(await screen.findByRole("button", { name: "Write the report" })).toBeDisabled();
-    expect(screen.getByText("Enter your name above first.")).toBeInTheDocument();
+    expect(screen.getByText("Your role in this review is read-only.")).toBeInTheDocument();
   });
 
   it("says the review is complete without terminal commands, with the report and its downloads", async () => {

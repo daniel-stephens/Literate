@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DualPhase, FulltextReport, ProjectStatus } from "./api";
+import { dualBlockers } from "./DualScreening";
 import { FilterSteps } from "./FulltextPage";
 import StageView from "./StageView";
 
@@ -143,13 +144,15 @@ function server({
       }
       if (key === "GET /projects/demo/fulltext") return json({ reports: changed ? afterReports : reports, counts: COUNTS });
       if (key === "POST /projects/demo/checkpoints/filter/approve") return json({ detail: REFUSED }, 409);
+      // the status pill's own connection check is a POST too, and records nothing: only a decision
+      // or an adjudication, below, changes what the server then answers
+      if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
       if (method === "POST") {
         changed = true;
         return json({ recorded: [], adjudication: {} });
       }
       if (path === "/config") return json({ runtimes: [], connectors: [], problems: [] });
       if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: null });
-      if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
       if (key === "GET /projects/demo/screening/guide") return json({ adopted: null, versions: [] });
       if (key === "GET /projects/demo/screening/rounds") {
         return json({ rounds: [], sample: [], labelled: [], size: 20, can_start: false, classic: false, why_not: "label first", waiting: null, disagreements: [] });
@@ -172,6 +175,39 @@ async function openFilter(person = "dana") {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("what blind screening still asks for before approval", () => {
+  it("names the papers without a blind decision and the open disagreements, and nothing once settled", () => {
+    // the page's "Before you can approve" must not say Ready while approval waits for these
+    expect(dualBlockers(PHASE)).toEqual(["1 paper without your blind decision", "1 disagreement to settle (below)"]);
+    expect(dualBlockers(SETTLED)).toEqual([]);
+    expect(dualBlockers(null)).toEqual([]); // a review that screens alone
+    // a paper the page already lists, or one the server does not wait for, is not counted again
+    expect(dualBlockers(PHASE, (paper) => paper === "p-b")).toEqual(["1 disagreement to settle (below)"]);
+    expect(dualBlockers(PHASE, () => false, "it is locked")).toHaveLength(1);
+  });
+
+  const before = () => screen.findByRole("region", { name: "Before you approve" });
+
+  it("is listed on the Filter page, which does not say Ready, and a paper is not listed twice", async () => {
+    // review of #774, R1-2 and R1-4: p-b has no decision at all, which the page's own line says
+    server({ state: "awaiting_review" });
+    await openFilter();
+    const block = await before();
+    await waitFor(() => expect(block).toHaveTextContent("1 disagreement to settle (below)"));
+    expect(block).toHaveTextContent("1 paper has no decision");
+    expect(block).not.toHaveTextContent("without your blind decision");
+    expect(block).not.toHaveTextContent("Ready to approve");
+  });
+
+  it("does not say Ready on the Filter page when blind screening could not be read", async () => {
+    server({ state: "awaiting_review", dual: "error", draft: REVEALED });
+    await openFilter();
+    const block = await before();
+    await waitFor(() => expect(block).toHaveTextContent("Blind screening could not be loaded"));
+    expect(block).not.toHaveTextContent("Ready to approve");
+  });
+});
 
 describe("blind screening at title and abstract (H8-4)", () => {
   it("says the withheld verdict is hidden until you decide, and offers no agreement", async () => {
@@ -323,11 +359,34 @@ describe("blind screening at full text (H8-4)", () => {
     disagreements: [{ ...PHASE.disagreements[0], person: "include", agent: "exclude", agent_criterion: "E1", settled: false }],
   };
 
-  function fulltext() {
+  function fulltext(state: ProjectStatus["status"] = "drafting") {
     return render(
-      <FilterSteps slug="demo" person="dana" status={status("filter.fulltext", "drafting")} revision={0} onChanged={() => {}} />,
+      <FilterSteps slug="demo" person="dana" status={status("filter.fulltext", state)} revision={0} onChanged={() => {}} />,
     );
   }
+
+  it("lists an open disagreement before approval, and does not say Ready", async () => {
+    server({ checkpoint: "filter.fulltext", reports: SHOWN, phases: [PHASE, FULL] });
+    fulltext("awaiting_review");
+    const block = await screen.findByRole("region", { name: "Before you approve" });
+    await waitFor(() => expect(block).toHaveTextContent("1 disagreement to settle (below)"));
+    expect(block).not.toHaveTextContent("Ready to approve");
+  });
+
+  it("says Ready when the only report without a blind decision is one the server does not wait for", async () => {
+    // review of #774, R1-1: a report of a linked study settled by another report stays in
+    // `without_blind`, but neither the server nor the page's own check waits for it
+    // p-b is a second report of p-a's study, which the person included: p-b itself is undecided
+    const other = { paper: "p-b", retrieval: "retrieved" as const, study: "p-a", agent: null, final: null, hidden: false };
+    const linked = { ...FULL, without_blind: ["p-b"], disagreements: [] };
+    server({ checkpoint: "filter.fulltext", reports: [...SHOWN, other], phases: [PHASE, linked] });
+    fulltext("awaiting_review");
+    await screen.findByRole("region", { name: "Disagreements" }); // blind screening has been read
+    const block = await screen.findByRole("region", { name: "Before you approve" });
+    expect(block).toHaveTextContent("Ready to approve");
+    expect(block).not.toHaveTextContent("needs your decision");
+    expect(block).not.toHaveTextContent("without your blind decision");
+  });
 
   it("hides the verdict until the person decides, then shows it, with no agreement", async () => {
     const calls = server({ checkpoint: "filter.fulltext", reports: HIDDEN, afterReports: SHOWN, phases: [PHASE, FULL], settled: [PHASE, FULL] });

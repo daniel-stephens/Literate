@@ -289,3 +289,44 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-25 10:06Z | #513 tech debt | #729 | 2 | Quality session. Write a job's end late after a long outage; fail a half-recorded failure's checkpoint. | 21.30 |
 | 2026-12-25 12:12Z | #697 H9-1d3b | #734 | 2 | Pages session. Asked for its view, the scoping agent must give a recommendation. | 21.30 |
 | 2026-12-25 12:13Z | #448 tech debt | #739 | 1 | Quality session. One place for the schema-breach wording; test the correction sent. | 21.30 |
+| 2026-12-25 12:32Z | #691 H13-7b | #731 | 2 | Pages session. A protocol page: every version, who did what to it, and what each stage did under it. | 21.30 |
+| 2026-12-25 12:41Z | #457 tech debt | #735 | 1 | Pages session. Test that a vanished export file closes the viewer. | 21.30 |
+| 2026-12-25 12:45Z | #308 #182 tech debt | #741 | 1 | Pages session. The Gather view's counts with no plan file left; deferred Gather page tests. | 21.30 |
+| 2026-12-25 12:45Z | #724 H9-1d5 | #725 | 2 | Pages session. The Scoping chat opens itself, confirms with a button, and shows quotes, why and example. | 21.30 |
+| 2026-12-25 12:49Z | #398 tech debt | #743 | 2 | Quality session. Full-text run counts from fulltext_counts; retrievals read once. | 21.30 |
+| 2026-12-25 12:56Z | #435 tech debt | #742 | 1 | Quality session. Non-finite and oversized number answers get a correction turn. | 21.30 |
+| 2026-12-25 13:02Z | #695 tech debt | #744 | 2 | Quality session. Replication eval keeps its finds, prints unjudged, and a real budget stop. | 21.30 |
+| 2026-12-25 13:07Z | #736 H14-2d0 | #745 | 2 | UI session. A component's styles next to the component: index.css first, Dialog.css as the example. | 21.30 |
+| 2026-12-25 13:10Z | #738 tech debt | #746 | 1 | Pages session. The evidence panel says why a check was refused. | 21.30 |
+| 2026-12-25 13:32Z | #243 tech debt | #750 | 1 | Pages session. Query edits survive a failed save; Approve queries waits for them. | 21.30 |
+| 2026-12-25 13:34Z | #728 H9-1d6 | #749 | 1 | Pages session. On the Scoping page the person edits a summary line or an earlier answer. | 21.30 |
+| 2026-12-25 13:42Z | #726 tech debt | #751 | 1 | UI session. The citation pressed stays clear of the stacked evidence panel. | 21.30 |
+| 2026-12-25 13:45Z | #414 tech debt | #753 | 1 | Pages session. A linked study's current primary report after a relink. | 21.30 |
+| 2026-12-25 13:54Z | #444 tech debt | #755 | 1 | Pages session. The screeners sentence, reporting-bias items and the certainty refusal say what is recorded. | 21.30 |
+| 2026-12-25 13:57Z | #704 query agent | #748 | 2 | Quality session. Semantic Scholar and Crossref queries are plain words. | 21.50 |
+| 2026-12-25 14:23Z | #737 H14-2c2 | #757 | 2 | UI session. The LLM connection, databases and budget dialogs use Dialog. | 21.50 |
+| 2026-12-25 14:31Z | #316 tech debt | #754 | 3 | Pages session. The Review page asks before unsaved work is dropped. | 21.50 |
+| 2026-12-25 14:42Z | #595 query plan | #752 | 3 | Quality session. A person's own queries are kept through a redraft. | 21.50 |
+| 2026-12-25 14:48Z | #420 tech debt | #759 | 3 | Quality session. A design's negation counts only where it is about the randomization. | 21.50 |
+| 2026-12-25 14:49Z | #766 fix | #771 | 1 | UI session. The Scoping chat's buttons stay inside the agent panel. | 21.50 |
+| 2026-12-25 14:55Z | #760 H14-2b2 | #765 | 2 | UI session. The Filter page loads with useLoad. | 21.50 |
+| 2026-12-25 15:02Z | #758 tech debt | #764 | 2 | Pages session. A new link does not replace the study that kept its primary's id. | 21.50 |
+| 2026-12-25 17:13Z | #776 fix | #779 | 2 | UI session. Downloads first on the Done page; the empty registration form folds after sign-off. | 21.50 |
+| 2026-12-25 17:27Z | #747 tech debt | #769 | 2 | Pages session. Record "not registered"; a turn with several answers for a question is told what to do. | 21.50 |
+| 2026-12-25 17:39Z | #775 fix | #778 | 3 | UI session. Seven stage segments on one line, a readable note field, notices that go when the review moves on. | 21.50 |
+| 2026-12-25 17:57Z | #791 fix | #792 | 1 | Pages session. Fix main: the registration form's on-record check reads the not-registered field. | 21.50 |
+| 2026-12-25 18:13Z | #781 H14-2 | #783 | 1 | UI session. The Full text page loads with useLoad. | 21.50 |
+| 2026-12-25 18:16Z | #787 H14-2 | #788 | 2 | UI session. The Review page loads with useLoad. | 21.50 |
+| 2026-12-25 18:17Z | #784 H14-2 | #786 | 1 | UI session. The Appraisal page loads with useLoad. | 21.50 |
+| 2026-12-25 18:21Z | #397 tech debt | #767 | 3 | Quality session. One index of the library per batch of uploads. | 21.50 |
+| 2026-12-25 18:26Z | #395 tech debt | #785 | 1 | Quality session. A missing criterion of the chosen categories gets a correction turn. | 21.50 |
+| 2026-12-25 18:40Z | #763 H14-1d | #777 | 2 | UI session. The Scoping page's parts as tabs: Protocol, Directions, Sources. H14-1 is done. | 21.50 |
+| 2026-12-25 18:41Z | #773 demo walk | #774 | 4 | Pages session. Approval readiness counts open blind-screening work; studies by title; the protocol page's back link. Approved in round 3; round 4 was a second review of the approved PR, before the merge. | 21.50 |
+| 2026-12-25 18:49Z | #197 tech debt | #789 | 1 | UI session. One request for the server's config per page. | 21.50 |
+| 2026-12-25 18:51Z | #546 log-in limits | #709 | 2 | Quality session. Log-in limits per username and address, with a bounded total per username. Merged on the owner's yes. | 21.50 |
+| 2026-12-25 18:54Z | #790 H14-2 | #794 | 1 | UI session. The Gather page loads with useLoad. | 21.50 |
+| 2026-12-25 18:55Z | #415 tech debt | #782 | 3 | Quality session. A two-reviewer review's agreement figures in methods.md are the Disagreements panel's. | 21.50 |
+| 2026-12-25 19:00Z | #804 chore | #805 | 1 | Lead. The run's live spending cap is $50, raised from $25 by the owner. | 21.50 |
+| 2026-12-25 19:07Z | #634 tech debt | #797 | 2 | UI session. One class for an attempt card's indent; no folder id on the stage page. | 21.50 |
+| 2026-12-25 19:32Z | #762 tech debt | #798 | 2 | UI session. The paper viewer keeps Tab inside and gives focus back; shared focus hooks. | 21.50 |
+| 2026-12-25 19:36Z | #815 tech debt | #806 | 1 | Quality session. MMAT end to end on the fake runtime (#395). | 21.50 |

@@ -1,0 +1,16 @@
+/* The Downloads list beside the chat panel (about 37rem of room at a 1280px window): the four
+   columns of index.css squeezed each file's description to a word a line. Below 44rem of its own
+   width a file takes two lines: its name, date and View, then what it is. */
+.reports { container-type: inline-size; }
+.report-files a { color: var(--accent); font-weight: 600; text-underline-offset: 2px; }
+@container (max-width: 44rem) {
+  .report-files li { grid-template-columns: 1fr auto auto; grid-template-areas: "name when view" "about about about"; row-gap: 0.15rem; }
+  .report-files li > :first-child { grid-area: name; overflow-wrap: anywhere; }
+  .report-files li > .about { grid-area: about; }
+  .report-files li > .when { grid-area: when; }
+  .report-files li > :last-child { grid-area: view; }
+}
+/* at a phone's width one column, as index.css has it for a narrow window */
+@container (max-width: 26rem) {
+  .report-files li { grid-template-columns: 1fr; grid-template-areas: "name" "when" "about" "view"; }
+}

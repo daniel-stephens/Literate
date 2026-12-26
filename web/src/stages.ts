@@ -124,8 +124,9 @@ export function nextStep(status: ProjectStatus): NextStep {
     switch (status.status) {
       case "awaiting_review":
         return {
-          title: "Read the protocol, then decide",
-          body: "Approve it to move on to gathering papers. Not right yet? Answer the agent's questions or say what should change in the chat, and it drafts the next version. You can also edit it yourself.",
+          // drawn as one line over scoping's three steps (StageView's CheckTheDraft), not as a box
+          title: "Check the draft",
+          body: "Read the draft, try its criteria on your papers, then approve it or send it back.",
           tone: "you",
         };
       case "drafting":
@@ -149,7 +150,7 @@ export function nextStep(status: ProjectStatus): NextStep {
       default:
         return {
           title: "Talk your review through in the chat",
-          body: "Say what it should cover and why. The agent asks what it needs, one or two questions at a time, and keeps what it understood below. When it looks right, press Draft the protocol. Not sure yet? Press Explore for a few directions to choose from.",
+          body: "Say what it should cover and why. The agent asks what it needs, one or two questions at a time, and keeps what it understood below. When it looks right, press Draft the protocol. Not sure yet? Press Explore for a few directions to choose from; they show up under Directions.",
           tone: "you",
         };
     }
@@ -358,10 +359,11 @@ function gatherStep(status: ProjectStatus): NextStep {
   const drafting = status.status === "drafting";
   if (!searchOn(status)) {
     if (checkpoint === "gather.upload") {
-      return awaiting
+      // an empty library has no Next to press (the page shows it only with papers)
+      return awaiting && status.papers > 0
         ? {
-            title: "Check the library, then approve",
-            body: "Approve it to move on to screening the papers. Drop more PDFs on the library below to add papers.",
+            title: "Check the library, then go on",
+            body: "Next: screen the papers, below, approves it with your name and moves on to screening. Drop more PDFs on the library to add papers.",
             tone: "you",
           }
         : {
@@ -379,8 +381,8 @@ function gatherStep(status: ProjectStatus): NextStep {
   if (checkpoint === "gather.upload") {
     return awaiting
       ? {
-          title: "Check the library, then approve",
-          body: "Approve it to move on to the database searches. Upload more in the Library panel to add papers.",
+          title: "Check the library, then go on",
+          body: "Next: search the databases, below, approves it with your name and the agent drafts a query for each database. Upload more in the Library panel to add papers.",
           tone: "you",
         }
       : {
@@ -433,4 +435,10 @@ const APPROVE_WHAT: Record<string, string> = {
 /** The approve button's words at `checkpoint` (`Approve the screening`, …). */
 export function approveLabel(checkpoint: string): string {
   return `Approve ${APPROVE_WHAT[checkpoint] ?? checkpoint}`;
+}
+
+/** What the review has spent on agent calls: cents, or "under $0.01" for a little more than none. */
+export function spentLabel(usd: number): string {
+  if (usd > 0 && usd < 0.005) return "under $0.01 spent";
+  return `$${usd.toFixed(2)} spent`;
 }

@@ -49,6 +49,24 @@ export function dualPhase(state: DualState | null, stage: string): DualPhase | n
   return state.phases.find((p) => p.stage === stage) ?? null;
 }
 
+/** What blind screening still asks for before approval, one line each: the page's "Before you
+ * can approve" must not say "Ready" while the panel below says approval waits.
+ *
+ * ``said`` answers true for a paper the page's own lines already deal with: one it lists as
+ * needing a decision, or one the server does not wait for (a report of a linked study that is
+ * settled by another report). Such a paper is not listed a second time, nor as work that is not
+ * required. ``problem`` is why blind screening could not be read: the page cannot say Ready. */
+export function dualBlockers(phase: DualPhase | null, said: (paper: string) => boolean = () => false, problem: string | null = null): string[] {
+  if (problem) return ["Blind screening could not be loaded, so what approval waits for is not known: reload the page"];
+  if (!phase) return [];
+  const open = phase.disagreements.filter((d) => !d.settled).length;
+  const missing = phase.without_blind.filter((paper) => !said(paper)).length;
+  return [
+    missing > 0 && `${count(missing, "paper")} without your blind decision`,
+    open > 0 && `${count(open, "disagreement")} to settle (below)`,
+  ].filter(Boolean) as string[];
+}
+
 const percent = (value: number | null) => (value === null ? "–" : `${Math.round(value * 100)}%`);
 
 /** What the agent's panel says while the server withholds its verdict. */

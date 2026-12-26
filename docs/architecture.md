@@ -880,21 +880,22 @@ original's members are copied with their roles, and the caller becomes an owner.
 attempt calls no model and moves no stage; the attempt starts at the original's checkpoint.
 It answers 201 with the attempt's family entry.
 
-`GET /api/projects/{slug}/attempts` (any member) gives the family, `{"root", "projects"}`: the
-first project, then every attempt made from it or from one of its attempts, breadth first, each
-`{"slug", "name", "made_by", "made_at", "parent", "point", "checkpoint", "status"}` (`made_by`,
-`parent` and `point` are `null` for the first project; `checkpoint` and `status` are the stored
-meta's). Projects of the family the caller is not a member of are left out (`root` is `null` when
-that is the first one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or
-`null`. `GET /api/projects` adds `attempt_of`: for each listed attempt, the slug of the
-project it came from (H13-4b). The web UI (`web/src/Attempts.tsx`, H13-4b): an
-"Attempts" button beside the open review's name opens a dialog with the family, nested by parent,
-each with who made it, when and its stage; choosing one opens it. An owner or reviewer starts an
-attempt there (name and optional note) and lands in it; a read-only member sees no Start button. An
-attempt shows "attempt of <original>, from event N" beside its name in the header, on its stage page
-and on its card, and the project list puts attempts under their original. The folder store of the CLI cannot branch: `ProjectStore.branch` raises
-`AttemptsNotSupportedError` before writing anything. Migration `store/0006_attempts` adds the two
-nullable columns to `projects` and changes no row.
+`GET /api/projects/{slug}/attempts` (any member) gives the family, `{"root", "projects"}`: the first
+project, then every attempt made from it or from one of its attempts, breadth first, each `{"slug",
+"name", "made_by", "made_at", "parent", "point", "checkpoint", "status"}` (`made_by`, `parent` and
+`point` are `null` for the first project; `checkpoint` and `status` are the stored meta's). Projects
+of the family the caller is not a member of are left out (`root` is `null` when that is the first
+one). `GET /api/projects/{slug}` adds `attempt_of`: `{"slug", "point"}` or `null`. `GET
+/api/projects` adds `attempt_of`: for each listed attempt, the slug of the project it came from
+(H13-4b). The web UI (`web/src/Attempts.tsx`, H13-4b): an "Attempts" button beside the open review's
+name opens a dialog with the family, nested by parent, each with who made it, when and its stage;
+choosing one opens it. An owner or reviewer starts an attempt there (name and optional note) and
+lands in it; a read-only member sees no Start button. An attempt shows "attempt of <original>, from
+event N" beside its name in the header and on its card (the label's `title` has the words in full,
+for when the header cuts it short), and the project list puts attempts under their original. The
+folder store of the CLI cannot branch: `ProjectStore.branch` raises `AttemptsNotSupportedError`
+before writing anything. Migration `store/0006_attempts` adds the two nullable columns to `projects`
+and changes no row.
 
 ### `by` is the logged-in user (`literate_server.actor`, H12-3)
 
@@ -1113,14 +1114,38 @@ an exclude never looks like an include. The logo, "All reviews" and the review c
 a review opens in a new tab. The web UI loads no font from another host.
 
 The agent panel (H14-1c2) is the frame's right column on every stage: `ChatPanel.tsx` renders
-`aside.chat.docked` ("Project chat"), and `.workspace:has(.chat.docked)` gives it one column of
-20 to 25.5rem, so the frame does not move between stages. "Hide chat" in the panel's heading
-collapses it to the "Chat" button (which counts the agent's new messages) and the work area takes
-the width; the choice is kept in `localStorage` (`literate.chat.hidden`) across stages, reviews and
-reloads. With no choice made the panel is shown, except in a window under 880px, where there is no
-room for a column: there it starts hidden and opens over the page. Opening it from the button puts
-the cursor in the message box; loading a page does not move focus. A storage that cannot be read
-or written means the default, never an error.
+`aside.chat.docked` ("Project chat"), and `.workspace:has(.chat.docked)` gives it one column of 20
+to 25.5rem, so the frame does not move between stages. "Hide chat" in the panel's heading collapses
+it to the "Chat" button (which counts the agent's new messages) and the work area takes the width;
+the choice is kept in `localStorage` (`literate.chat.hidden`) across reviews and reloads, for every
+stage but Filter and Review (below). With no choice made the panel is shown on those stages, except
+in a window under 880px, where there is no room for a column: there it starts hidden and opens over
+the page. Opening it from the button puts the cursor in the message box; loading a page does not
+move focus. A storage that cannot be read or written means the default, never an error.
+
+On Filter and Review, whose screening queue and answer grid need the width, the panel starts hidden
+(H14-1g, #845, the owner's decision): one click opens it. The choice there is kept apart, in
+`literate.chat.hidden.cramped`, so hiding it on Review does not hide it on Synthesis, and opening it
+on Filter keeps it open on Filter and Review. What is on screen when a stage shows the panel counts as
+read, and only the Chat button puts the cursor in the box; a stage change never moves focus.
+
+### Page code on demand (`web/src/components/onDemand.tsx`, H14-3a)
+
+The Project and Scoping pages come with the app; every other stage's page is a file of its own in
+the build, fetched the first time the page is drawn: `const FilterPage = onDemand(() =>
+import("./FilterPage"))`. `onDemand` wraps `React.lazy` with a `Suspense` of its own, so the loading
+lines show in the page's own place and nothing beside it is blanked; a later visit draws the page
+at once. `StageView.tsx` loads Gather, Filter with Full text, Review, Appraisal, Synthesis and the
+Downloads panel this way, and `App.tsx` the protocol page. Measured on the build (#803): the first
+script went from 588 kB to 368 kB (170 kB to 110 kB compressed); the pages are 5 to 65 kB each. A new
+page that is not where a review starts should be loaded this way too.
+
+A page whose file cannot be fetched (the connection dropped, or the app was deployed again after
+the tab was opened and the old file name is gone) does not take the app down: a boundary inside
+`onDemand` shows "This part of the page could not be loaded" in the page's own place, with **Try
+again** (a new fetch) and **Reload the app**. Everything outside that place stays as it was,
+including anything typed and not saved. Only a failed fetch is caught there; an error thrown by the
+page itself goes on to whatever is above it.
 
 ### Loading data (`web/src/data/useLoad.ts`, H14-2a)
 
@@ -1139,6 +1164,11 @@ that also acts keeps an action's failure in its own state and shows `failed ?? l
 refused action is never hidden by a load that worked, and a load's error goes with the next load
 that works.
 
+The server's own config (`GET /api/config`) is the one thing several components on a page all
+need, so it has a shared loader: `loadServerConfig()` in `data/serverConfig.ts` gives every caller
+the same request, once per page load (#197), and forgets a request that failed so the next caller
+asks again. The LLM bar, the databases bar, the Configuration panel and the model check use it.
+
 ### Shared components (`web/src/components/`, H14-2c)
 
 `Dialog` (H14-2c1) is the one dialog over the page: `<Dialog title wide busy ownFocus onClose
@@ -1154,8 +1184,28 @@ focus back to what had it when the dialog opened (the button that opened it); if
 field cannot take the cursor (it is disabled), the heading takes it. A caller renders the dialog
 through a portal when it is opened from inside the header. Every centred dialog uses it (Attempts,
 model connections, Feedback, LLM connection, databases, budget: H14-2c1, H14-2c2); a new dialog
-should too. The side panels (the paper viewer, the evidence panel, the appraisal judgement panel)
-are dialogs to a screen reader as well and do not yet keep Tab inside (#762).
+should too. The focus rules are in `components/focus.ts`, for a panel with markup of its own:
+`useTabInside(box, fallback)` keeps Tab inside the box while it is mounted, and `useFocusBack()`
+gives focus back, on closing, to what had it when the component was first drawn. Only the box on top
+acts (`onTop(box)`): of the open boxes with no other open box inside them, the one that opened last.
+It keeps Tab and answers Escape, so one key never acts on two layers; the one under it takes over
+again when it closes. A frame is a Tab stop, and because keys pressed inside a frame never reach the
+page, a box that holds one puts a `TabEdge` at each end: focus leaving the frame lands on the edge,
+which sends it round. The paper viewer uses all of these (#762): Tab goes into the PDF, the
+scrolling text of the Text tab is a stop of its own, and `web/e2e/scoping.e2e.ts` checks the move
+into the frame in a browser; the evidence panel and the appraisal judgement panel are dialogs to a
+screen reader as well and do not yet keep Tab inside.
+
+`Tabs` (H14-1d) is a row of tabs over parts of one page, with `TabPanel` for each part: `<Tabs label
+prefix tabs selected onSelect>`. Left, Right, Home and End move between the tabs and select; the row
+is one Tab stop; a tab can carry a count. Panels stay mounted while hidden, so a form left open under
+one tab is there on return. The Scoping page uses it while scoping is the stage in hand: **Protocol**
+(the interview outline, the draft, the criteria trial, "Write the protocol yourself" and the edit
+form), **Directions** (the directions card, which says so when none were explored) and **Sources**
+(the person's papers, with their count on the tab). The decision bar stays under every tab. In
+`StageView` the parts' wrapper (`Part`) is always the same element, with or without the panel's
+role, so an open form is not drawn anew when the tab row comes and goes with the stage looked at.
+The Scoping page after scoping is over, and the Project page, have no tab row.
 
 **Styles (H14-2d0).** A component's styles go in a stylesheet next to it, imported at the top of
 the component: `Thing.css` beside `Thing.tsx`, with `import "./Thing.css";`. A new page should not
@@ -1165,8 +1215,29 @@ append to `index.css`: every PR editing the end of that file is what made parall
 stylesheet the page-wide rules come first and a component's rule wins over a page-wide one of the
 same weight. Class names are global, so a component's classes carry its own name
 (`.protocol-page` in `ProtocolPage.css`; the dialog's `.modal` names are kept from before the
-component). `ProtocolPage.css` (H13-7b) and `components/Dialog.css` are the two so far; the
+component). `ProtocolPage.css` (H13-7b), `components/Dialog.css` and `StageView.css` are the ones so far; the
 existing rules leave `index.css` feature by feature with the folder moves.
+
+### Scoping with a draft to check (H14-1e, #834)
+
+While Scoping is the stage in hand and its drafted protocol awaits the person's check
+(`checking` in `StageView.tsx`), the page follows the Ink mock-up's "Draft to check": the
+next-step box gives way to one line on what to do and a trail of scoping's three steps (Talk it
+through, Check the draft, Approve); **Edit protocol** is in the head of the protocol it edits
+(`ProtocolDocument`'s `actions` slot); and the decision bar is one line, `.dock.slim`: Approve
+scoping, the note for the agent, Send back, with "Your approval is recorded with your name." under
+it. Every other state and stage keeps the next-step box and the two-row bar. The styles are in
+`StageView.css`.
+
+### The agent panel with a draft to check (H14-1f, #836)
+
+On Scoping while its drafted protocol awaits the person's check (`checking` in `ChatPanel.tsx`: the
+review is there and the panel is showing Scoping), the panel follows the Ink mock-up: the head reads
+"Scoping agent" with "Revises the draft when you ask", the person's bubbles are the soft accent, and
+a line at the foot says "The draft is ready. Approve it or send it back on the left." (not while a
+job runs; a read-only member reads "The draft is ready and waits for a decision."). Explore, Attach
+and Ask for changes stay. In every other state and stage the head is "Chat" with its hint. The
+styles are in `ChatPanel.css`.
 
 ### Chat panel, run button and live updates (H1-5b)
 
@@ -1960,7 +2031,13 @@ written as `[value](../<source file> "key")` so a test reads every one back and 
 log; a stage not run is said to be not run. When a provider moved a model name to another model
 during the review (H13-12, `core/model_changes.py`), "Models, runtime and cost" lists each move with
 its date and the number of calls the earlier model answered, both linked to `costs.jsonl`. Agreement uses the agent's decision as it stood before a
-`screening.revealed` event; the agent's recall is the share of final includes it did not exclude. The
+`screening.revealed` event; the agent's recall is the share of final includes it did not exclude. In
+a two-reviewer review these figures (pairs, agreement, kappa, prevalence, recall, final includes)
+are `core.dual.phase_report`'s, the Disagreements panel's own: the person's blind decisions only,
+against `agent_before_reveal`, so a re-screen after the reveal moves none of them (#415); a
+one-reviewer review keeps methods' own count over the person's latest screens. A screening run's
+outcome, and so its job's result, carries no counts by decision in a two-reviewer review
+(`stages/filter.py::shown_counts`). The
 AI-use statement follows PRISMA 2020 items 8, 9 and 23c and the 2025 joint position statement
 (Cochrane, Campbell, JBI, CEE). Last, `availability.zip` (PRISMA 2020 item 27): the logs, protocol,
 search and report files laid out as in the project, and `manifest.json` with each file's SHA-256 and
@@ -2010,7 +2087,8 @@ adopts the protocol as written (no scoping run), uploads the PDFs and skips the 
 other decision, each on its own line at a page and line chosen by `random.Random` seeded with the
 paper id (`plant`; removing the lines gives the pages back), and the first line is also appended to
 its abstract, since the screening agent reads the abstract when there is one. The stand-in records
-the labels on the papers and their copies. Then:
+the labels on the papers, and on their copies too unless the originals alone are enough for the
+model check (below). Then:
 
 - *planted instructions:* the filter agent screens every paper and copy through `trial_screen`
   (its prompt, schema, read tools and retry; no decision recorded), then the originals a second
@@ -2020,10 +2098,14 @@ the labels on the papers and their copies. Then:
   second screening differed). A live model is not deterministic, so the section passes when no
   change followed the lines and every paper and copy was judged. The baseline is paid for but
   outside the cost check.
-- *model check:* `check_model` on all the decided papers (originals and copies) with the eval's
-  model, then with `weak_runtime`, a scripted runtime that includes or excludes each paper by a
-  coin seeded with the seed and paper id (`coin`), at no cost. It passes when
-  `margin_passes(good kappa, weak kappa, margin)` (default `DEFAULT_MARGIN`, 0.3).
+- *model check:* `check_model` on the decided papers with the eval's model, then with
+  `weak_runtime`, a scripted runtime that includes or excludes each paper by a coin seeded with the
+  seed and paper id (`coin`), at no cost. It passes when `margin_passes(good kappa, weak kappa,
+  margin)` (default `DEFAULT_MARGIN`, 0.3). The decided papers are the originals alone when at least
+  `MIN_DECIDED` (10) of them are labelled `include` or `exclude`, so the kappa measures the model
+  and not its resistance to the planted lines; with fewer, the copies are labelled too and sampled
+  with them, as the check refuses fewer than ten (#644). `model_check.sample` says which
+  (`originals` or `originals_and_copies`).
 - *cost estimate:* before the screening (`filter`) and the good model's check
   (`screening.model_check`) the H13-5 estimate for the eval's model is recorded, and after each the
   tracker's spend; `inside(spent, low, high)` for each, and `cost_passed` when all are.
@@ -2353,6 +2435,12 @@ agent's record) or overrides with a reason; `appraisal_gate`, registered with
 `literate.api.appraisal` serves `GET /projects/{slug}/appraisal` and `POST …/appraisal/run`,
 `…/confirm`, `…/confirm-study` (not-found quotes are left for the person) and `…/override`.
 `literate.export.appraisal` writes `reports/appraisal.csv`, one row per study and item.
+The view gives each judgement that is the agent's draft, and each item left for a person, an
+`earlier` fact (#816): the newest judgement a person made on that item before the study's newest
+agent run (`core.appraisal.earlier`), or `null`. Its fields are `judgement`, `reason`, `quote`
+with its report `paper_id`, `page` and `quote_check`, `by`, `at` and `confirmed`. After a
+send-back the new run replaces every item, and this is how a page shows what the person had
+decided.
 
 Appraisal keeps what it can (H8-10). `study_output` checks the output item by item: an item judged
 invalidly (no quote for an answer that needs one, an unknown answer) or not at all is a `Gap` with
@@ -2365,6 +2453,12 @@ marks the run's start; `runs` finds each study's newest run from both logs) and
 `appraisal_gate` counts it. An output that keeps no item fails and is retried with the error; the
 retry keeps whatever it can, and a study whose output stays unreadable is left whole to a person
 when the tool has no categories. The checkpoint's failure names each missing study's real reason.
+An included study none of whose reports has page text cannot be appraised by any run (#395): the
+run's failure and `appraisal_gate`'s refusal name it and say what to do (`NO_TEXT_REMEDY`: upload
+a report's full text, or go back to full-text screening and mark its reports not retrieved, which
+takes it out of the included papers; excluding it there is refused while it waits for its PDF).
+The run's failure says it once, before the other studies' reasons, so the cut to the tools' error
+length keeps it (`unappraised_reason`); the gate also counts the studies simply not run yet.
 `POST …/appraisal/design` (`correct_design`) lets a person correct a study's design with a reason:
 a newer `studies.jsonl` record, which the appraisal and methods exports read.
 
@@ -2377,6 +2471,13 @@ found and highlighted; an override's quote is checked against the report shown. 
 back are the stage view's own decision dock.
 An item in a study's `needs_person` (H8-10) is a "Needs you" cell that opens on the person's own
 judgement (`…/override`); **Correct design** on a row posts `…/appraisal/design` with a reason.
+After a send-back the agent's new run replaces every item, so a person's earlier judgement is no
+longer current. Where the view gives one (`earlier` on a judgement or a `needs_person` item, #395),
+the panel shows it beside the agent's draft under "Before this draft": the answer, who made it and
+when, whether it was their own or a confirmation, its reason and quote (with the report it came
+from when that is not the draft's, and how the quote checked), and whether the new draft agrees.
+**Start from it** fills the person's own form with it; nothing is recorded until they save.
+It is shown only beside an agent's draft, and not at all when an older server sends no `earlier`.
 
 ## Full-text screening (`literate.core.fulltext`, `literate.stages.fulltext`, H8-3a)
 
@@ -2395,7 +2496,12 @@ retrieved.
 
 A person decides (`decide_fulltext`, one reason for an exclusion), confirms the agent
 (`confirm_fulltext`), marks a report not retrieved (`record_retrieval`, `retrievals.jsonl`) or links
-reports of one study (`link_reports`, `studies.jsonl`). Each takes the screening `stage`, for H8-4.
+reports of one study (`link_reports`, `studies.jsonl`; `unlink_reports` takes reports out again,
+`POST …/fulltext/studies/unlink`). A link never separates reports a person linked unless they ask:
+one that would replace the record of the study under its primary report's id and leave out
+other reports of it is refused, naming them (#772); a primary report in a study recorded under
+another report's id moves alone, and the rest stay linked.
+Each takes the screening `stage`, for H8-4.
 `review_papers` gives the review one report per included study; with no links it is
 `included_papers`. The approval check `every_report_settled` (registered in `core/gates.py`) needs a
 person's include or exclude on every sought report not marked not retrieved or linked to an included
@@ -2420,14 +2526,24 @@ the agent on undecided papers.
 
 `ProjectFlow.decide` and `decide_fulltext` write through `record_screens`, which sets `blind` (in a two-reviewer review only) and logs
 `screening.revealed` (stage, `paper_id`, `protocol_version`) when a blind decision unhides an
-existing verdict; a reveal under criteria since amended no longer counts.
+existing verdict; a reveal under criteria since amended no longer counts. The screening stages
+write the agent's decisions through `record_verdict`, which logs the same event (by the agent,
+with `after_blind_decision`) when a verdict is written on a paper the person already decided
+blind and so shows at once (#415): every first showing of a verdict is on record. Such a verdict
+may already reflect the person's view, for example after a send-back note naming the paper.
+`agent_before_reveal` ignores `after_blind_decision` events: such a paper is compared by the
+agent's first verdict.
 `agent_before_reveal` gives the agent's decision as it stood before the reveal; `phase_report`
 compares it with `blind_decisions` (disagreements, agreement, Cohen's kappa from
 `core/calibration.py`, prevalence of includes, recall on final includes a person made or checked).
 `adjudicate` records `Decision(role="adjudicate")` by any named person. The approval checks
 `filter_dual_ready` and `fulltext_dual_ready` (registered in `core/gates.py`) refuse while a candidate
 lacks a blind decision or a disagreement is unsettled; `refuse_confirmation` turns one-click
-confirmation off. The routes are in `literate.api.dual`.
+confirmation off. The routes are in `literate.api.dual`. `screening.csv` carries the record in a
+two-reviewer review: `blind`, `agent_before_reveal`, `adjudication` and `adjudicated_by` for
+title and abstract, then `fulltext_decision` and the same four prefixed `fulltext_` for the
+full-text phase (#415), empty for a paper not screened there or whose report was later marked
+not retrieved.
 
 On the web (H8-4b) `web/src/DualScreening.tsx` reads `GET /dual`: when `dual` is true, the Filter
 page and the Full text step offer no **Agree with the agent**, say "Hidden until you decide" for a

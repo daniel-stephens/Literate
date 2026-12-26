@@ -3,7 +3,8 @@
 // a search or a citation lookup are records only: the database gave no PDF, so the viewer links to
 // the source and to an open-access copy when the database named one.
 import { useEffect, useRef, useState } from "react";
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
+import { onTop, TabEdge, useFocusBack, useTabInside } from "./components/focus";
 import { api, PAPER_CHANGED, type Paper } from "./api";
 import { connectorLabel } from "./reviewConfig";
 
@@ -27,20 +28,26 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   const [pageText, setPageText] = useState("1");
   const [pages, setPages] = useState<{ page: number; text: string }[] | null>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
   // an abstract being typed: Escape and a click outside do not close the viewer and lose it
   const typing = useRef(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const toFrame = useRef(false); // Tab was pressed on a new page number: focus the frame once it is drawn
   // the abstract being typed lives here, so it survives a look at the PDF or Text tab
   const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => {
     typing.current = draft !== null && draft.trim() !== (paper.abstract?.trim() ?? "");
   }, [draft, paper.abstract]);
 
+  // It is a modal panel: closing gives focus back to what opened it, and Tab stays inside (#762).
+  useFocusBack();
+  useTabInside(panel, close);
   // once, when the viewer opens: a parent's re-render must not take the focus from the abstract box
   useEffect(() => close.current?.focus(), []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !typing.current) onClose();
+      if (event.key === "Escape" && !typing.current && onTop(panel.current)) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -84,12 +91,23 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
 
   /** Show page ``text`` (kept within the paper's pages); the field shows where the viewer is. */
   function goTo(text: string) {
-    const wanted = Math.round(Number(text));
-    const last = paper.pages ?? Number.POSITIVE_INFINITY;
-    const next = Number.isFinite(wanted) && wanted >= 1 ? Math.min(wanted, last) : page;
+    const next = pageOf(text);
     setPage(next);
     setPageText(String(next));
   }
+
+  /** The page ``text`` asks for, kept within the paper's pages; the page shown when it names none. */
+  function pageOf(text: string): number {
+    const wanted = Math.round(Number(text));
+    const last = paper.pages ?? Number.POSITIVE_INFINITY;
+    return Number.isFinite(wanted) && wanted >= 1 ? Math.min(wanted, last) : page;
+  }
+
+  useEffect(() => {
+    if (!toFrame.current) return;
+    toFrame.current = false;
+    frame.current?.focus();
+  }, [page]);
 
   const tabs: { id: Tab; label: string }[] = [
     ...(paper.has_pdf ? [{ id: "pdf" as const, label: "PDF" }] : []),
@@ -101,12 +119,15 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
   return (
     <div className="viewer-backdrop" onClick={() => !typing.current && onClose()}>
       <aside
+        ref={panel}
         className="viewer"
         role="dialog"
         aria-modal="true"
         aria-label={paper.title}
         onClick={(event) => event.stopPropagation()}
       >
+        {/* the PDF is a frame: Tab out of it is the browser's, and these turn it round (focus.ts) */}
+        <TabEdge box={panel} />
         <header className="viewer-head">
           <div>
             <h2>{paper.title}</h2>
@@ -180,6 +201,14 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
                 onBlur={() => goTo(pageText)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") goTo(pageText);
+                  // Tab goes into the PDF. A new page replaces the frame, so the browser's own move
+                  // would land on a frame that is gone: change the page first, then give the new
+                  // frame focus (#813).
+                  if (e.key === "Tab" && !e.shiftKey && tab === "pdf" && pageOf(pageText) !== page) {
+                    e.preventDefault();
+                    toFrame.current = true;
+                    goTo(pageText);
+                  }
                 }}
               />
               {paper.pages ? <span className="hint">of {paper.pages}</span> : null}
@@ -191,9 +220,15 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
             {error}
           </p>
         )}
-        <div className="viewer-body">
+        {/* on the Text and Details tabs the body scrolls and may hold no control: a stop of its own,
+            so the keyboard can reach it and scroll */}
+        <div
+          className="viewer-body"
+          {...(tab === "pdf" ? {} : { tabIndex: 0, role: "region", "aria-label": `${tab === "text" ? "Text" : "Details"} of ${paper.title}` })}
+        >
           {tab === "pdf" && (
             <iframe
+              ref={frame}
               key={page}
               title={`PDF of ${paper.title}`}
               className="viewer-pdf"
@@ -260,6 +295,7 @@ export default function PaperViewer({ slug, paper: given, inLibrary, onClose, pe
             </div>
           )}
         </div>
+        <TabEdge box={panel} end />
       </aside>
     </div>
   );
@@ -327,7 +363,7 @@ function AbstractSection({
         </label>
         <p className="hint">Paste it from the paper or the publisher's page. It is saved with your name.</p>
         <textarea id="abstract-text" rows={9} value={draft} autoFocus onChange={(e) => setDraft(e.target.value)} />
-        {!named && <p className="hint">Enter your name at the top of the page to save.</p>}
+        {!named && <p className="hint">{cannot("save")}</p>}
         {error && (
           <p className="error" role="alert">
             {error}

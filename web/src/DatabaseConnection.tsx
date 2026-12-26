@@ -4,9 +4,10 @@
 // server for this review (config.yaml); searches and citation lookups use only these databases.
 import { useEffect, useRef, useState } from "react";
 import { api, type ConnectorCheck, type ReviewConfig, type ServerConfig } from "./api";
+import { loadServerConfig } from "./data/serverConfig";
 import Dialog from "./components/Dialog";
 import { DEFAULTS, announceConfig, connectorLabel, useReviewConfig } from "./reviewConfig";
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 
 export default function DatabaseConnection({ slug, person }: { slug: string; person: string }) {
   const [server, setServer] = useState<ServerConfig | null>(null);
@@ -21,8 +22,7 @@ export default function DatabaseConnection({ slug, person }: { slug: string; per
 
   useEffect(() => {
     let current = true;
-    api
-      .config()
+    loadServerConfig()
       .then((loaded) => {
         if (current && Array.isArray(loaded?.connectors)) setServer(loaded);
       })
@@ -187,7 +187,7 @@ function DatabaseModal({
         can't run, is recorded with its reason. Keys go in the server's <code>.env</code>; restart the
         server after adding one.
       </p>
-      {!named && <p className="error">Enter your name above to change which databases are used.</p>}
+      {!named && <p className="hint">{cannot("change which databases are used")}</p>}
       <ul className="connector-status">
         {server.connectors.map((connector) => {
           const result = checks[connector.name];

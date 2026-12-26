@@ -40,6 +40,7 @@ class ServerConfig:
     celery_queue: str
     csrf_trusted_origins: tuple[str, ...] = ()
     login_max_failures: int = 5
+    login_max_failures_per_username: int = 20
     login_max_failures_per_address: int = 20
     login_window_seconds: int = 900
     trusted_proxy: bool = False
@@ -97,8 +98,10 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
     browser's origin differs from the ``Host`` the server sees.
 
     Log-in limits (H12-4, :mod:`literate_server.ratelimit`): ``LITERATE_LOGIN_MAX_FAILURES``
-    wrong passwords per username (default 5) and ``LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS`` per
-    client address (default 20) within ``LITERATE_LOGIN_WINDOW_SECONDS`` (default 900).
+    wrong passwords per username and client address (default 5),
+    ``LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME`` per username across every address (default 20)
+    and ``LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS`` per client address (default 20) within
+    ``LITERATE_LOGIN_WINDOW_SECONDS`` (default 900).
     ``LITERATE_TRUSTED_PROXY=1`` takes the client address from the first hop of
     ``X-Forwarded-For``; set it only when a proxy (Caddy) sets that header and nothing else can
     reach the server.
@@ -173,6 +176,9 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
         celery_queue=celery_queue,
         csrf_trusted_origins=origins,
         login_max_failures=_positive(environ, "LITERATE_LOGIN_MAX_FAILURES", 5),
+        login_max_failures_per_username=_positive(
+            environ, "LITERATE_LOGIN_MAX_FAILURES_PER_USERNAME", 20
+        ),
         login_max_failures_per_address=_positive(
             environ, "LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS", 20
         ),

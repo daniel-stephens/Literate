@@ -3,9 +3,10 @@
 // review's other choices (its LLM and its databases) have their status bars at the top of the page.
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type ServerConfig } from "./api";
+import { loadServerConfig } from "./data/serverConfig";
 import Dialog from "./components/Dialog";
 import { announceConfig, DEFAULTS, useReviewConfig } from "./reviewConfig";
-import { useCanAct } from "./access";
+import { useCanAct, cannot } from "./access";
 
 const OLD_SERVER =
   "This server does not report its configuration. Update Literate and restart the server to see it here.";
@@ -20,8 +21,7 @@ export default function ProjectConfig({ slug, person, spent }: { slug: string; p
 
   useEffect(() => {
     let current = true;
-    api
-      .config()
+    loadServerConfig()
       .then((loaded) => {
         if (!current) return;
         if (Array.isArray(loaded?.runtimes) && Array.isArray(loaded.connectors)) setServer(loaded);
@@ -189,7 +189,7 @@ function BudgetModal({
           ? `This review has spent ${usd(spent)}, more than this server's most (${usd(ceiling)}), so no new budget can be set; it stays at the server's ${usd(ceiling)}.`
           : `Between ${usd(spent)} (spent so far) and ${usd(ceiling)} (this server's most).`}
       </p>
-      {!named && <p className="error">Enter your name above to change the budget.</p>}
+      {!named && <p className="hint">{cannot("change the budget")}</p>}
       <label className="budget-amount">
         <span>Budget (USD)</span>
         <input

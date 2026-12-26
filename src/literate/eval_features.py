@@ -22,7 +22,7 @@ import random
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -30,7 +30,7 @@ from literate.core.cost_estimate import estimate_run
 from literate.core.decisions import FILTER, FILTER_AGENT
 from literate.core.flow import ProjectFlow
 from literate.core.machine import auto_approve_enabled
-from literate.core.model_check import MAX_SIZE, ModelCheck
+from literate.core.model_check import MAX_SIZE, MIN_DECIDED, ModelCheck
 from literate.core.models import PageText
 from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.protocol import Protocol, protocol_from_yaml
@@ -294,6 +294,12 @@ class ModelCheckResult(BaseModel):
     weak: CheckSummary
     margin: float
     passed: bool
+    sample: Literal["originals", "originals_and_copies"] = "originals_and_copies"
+    """What the checks drew their sample from (#644): the labelled originals alone when there are
+    at least :data:`~literate.core.model_check.MIN_DECIDED` of them, so the kappa measures the
+    model and not its resistance to the planted lines; else the originals and their planted
+    copies too, as the check refuses fewer papers. Results written before #644 read as the
+    latter, which is what they did."""
 
 
 class EstimateCheck(BaseModel):
@@ -417,9 +423,14 @@ def run_features(
             )
             for paper, decision, _, _ in rows
         ]
+        # the model check samples the person's decided papers: the originals alone when there
+        # are enough, else the copies too, which carry their original's label (#644)
+        # counted as the check counts: only include and exclude are decided, not unsure
+        decided = sum(1 for _, d, _, _ in rows if d in ("include", "exclude"))
+        alone = decided >= MIN_DECIDED
         flow.decide(
-            rows + [(copy_id(p), d, c, r) for p, d, c, r in rows], by=STAND_IN
-        )  # the copies carry their original's label
+            rows if alone else rows + [(copy_id(p), d, c, r) for p, d, c, r in rows], by=STAND_IN
+        )
         originals = [p.paper_id for p in pairs]
         both = originals + [p.copy_id for p in pairs]
 
@@ -429,7 +440,7 @@ def run_features(
         first = measured("filter", None, lambda: screen(both))
         # the noise baseline: outside the cost check, as the estimate counts unscreened papers
         result["planted"] = judge_planted(pairs, first, screen(originals))
-        size = min(MAX_SIZE, 2 * len(rows))
+        size = min(MAX_SIZE, decided if alone else 2 * decided)
         good = measured(
             "screening.model_check",
             size,
@@ -451,6 +462,7 @@ def run_features(
             weak=_summary(weak),
             margin=margin,
             passed=margin_passes(good.kappa, weak.kappa, margin),
+            sample="originals" if alone else "originals_and_copies",
         )
     except Exception as exc:  # recorded as the reason the run stopped
         result["stopped"] = f"{type(exc).__name__}: {exc}"

@@ -7,7 +7,8 @@
 // Approve and Send back stay in the decision dock; the server's approval check has the last word.
 // An item the agent could not judge (H8-10) is a "Needs you" cell that opens straight on the
 // person's own judgement; a study's design can be corrected, with a reason, from its row.
-import { useCanAct } from "./access";
+import "./AppraisalPage.css";
+import { useCanAct, cannot } from "./access";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
@@ -59,6 +60,7 @@ function gapRecord(study: AppraisalStudy, gap: AppraisalGap): AppraisalRecord {
     quote_check: null,
     by: AGENT,
     confirms: null,
+    earlier: gap.earlier,
   };
 }
 
@@ -313,7 +315,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
                 {appraised > 0 && appraised < view.studies.length ? "Resume the appraisal agent" : "Run the appraisal agent"}
               </button>
             </div>
-            {!named && <p className="hint">Enter your name at the top to run the agent.</p>}
+            {!named && <p className="hint">{cannot("run the agent")}</p>}
           </section>
         ) : null)}
       {current && status.status !== "approved" && status.status !== "awaiting_review" && (
@@ -444,7 +446,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
               </tbody>
             </table>
           </div>
-          {editable && !named && <p className="hint">Enter your name at the top to confirm judgements.</p>}
+          {editable && !named && <p className="hint">{cannot("confirm judgements")}</p>}
           <p className="hint keys">
             Open a cell to see its quote in the paper. In the panel: <kbd>j</kbd> <kbd>k</kbd> next / previous judgement that
             needs you · <kbd>c</kbd> confirm · <kbd>Esc</kbd> close
@@ -570,6 +572,12 @@ function JudgementPanel({
           source: isOpen(record) ? "agent" : "person",
         }
       : null;
+  // what a person had decided before the send-back, shown only beside the agent's new draft (#395)
+  const earlier = isOpen(record) ? (record.earlier ?? null) : null;
+  const earlierLabel = earlier ? (tool.answers.find((a) => a.id === earlier.judgement)?.label ?? earlier.judgement) : "";
+  const earlierReport = earlier?.paper_id ?? null;
+  const typed = editing !== null && (editing.judgement !== "" || editing.reason.trim() !== "");
+  const sameAnswer = earlier !== null && !gap && earlier.judgement === record.judgement;
   const needsQuote = editing ? tool.answers.find((a) => a.id === editing.judgement)?.needs_quote ?? false : false;
   const ready =
     editing !== null &&
@@ -666,6 +674,51 @@ function JudgementPanel({
             <p className="hint" hidden={gap}>
               {isOpen(record) ? "The agent's judgement. Not checked by a person yet." : `${record.confirms ? "Confirmed" : "Judged"} by ${record.by}.`}
             </p>
+            {earlier && (
+              <section className="earlier-judgement" aria-label="The judgement before this draft">
+                <h3>Before this draft: {earlierLabel}</h3>
+                <p className="hint">
+                  {earlier.confirmed ? `${earlier.by} confirmed the agent's draft of the time` : `${earlier.by}'s own judgement`},{" "}
+                  <time dateTime={earlier.at}>{new Date(earlier.at).toLocaleDateString()}</time>. The agent has judged this
+                  study again since, so it no longer counts.{" "}
+                  {gap ? "" : sameAnswer ? "The new draft gives the same answer." : "The new draft gives a different answer."}
+                </p>
+                <p>{earlier.reason}</p>
+                {earlier.quote !== null && (
+                  <blockquote className="quote">
+                    “{earlier.quote}”
+                    <span className="hint">
+                      {" "}
+                      p. {earlier.page}
+                      {earlierReport !== null && earlierReport !== record.paper_id ? `, ${papers.get(earlierReport)?.title ?? earlierReport}` : ""}
+                    </span>
+                  </blockquote>
+                )}
+                {earlier.quote !== null && earlier.quote_check && (
+                  <p className={`check-line ${earlier.quote_check}`}>
+                    <span className={`qc ${earlier.quote_check}`}>{CHECK_WORDS[earlier.quote_check]}</span> when it was checked
+                    against that report.
+                  </p>
+                )}
+                {editable && (
+                  <button
+                    type="button"
+                    className="secondary small"
+                    // it would replace what the person has typed in their own form
+                    disabled={!named || busy || typed}
+                    title={typed ? "Clear what you have typed in your judgement first." : undefined}
+                    onClick={() => {
+                      setRefused(null);
+                      // the quote belongs to the report it was taken from, which the save cites
+                      if (earlier.quote !== null && earlierReport !== null) setReport(earlierReport);
+                      setEditing({ judgement: earlier.judgement, reason: earlier.reason, quote: earlier.quote ?? "", page: earlier.page ?? shownPage });
+                    }}
+                  >
+                    Start from it
+                  </button>
+                )}
+              </section>
+            )}
             {study.design && (
               <p className="hint">
                 Design: <strong>{study.design}</strong>. {study.design_reason}
@@ -694,6 +747,8 @@ function JudgementPanel({
                   disabled={!named || busy}
                   onClick={() => {
                     setRefused(null);
+                    // the draft's quote is from the draft's report, even after Start from it chose another
+                    setReport(record.paper_id);
                     setEditing({ judgement: "", reason: "", quote: record.quote ?? "", page: record.page ?? shownPage });
                   }}
                 >
@@ -770,7 +825,7 @@ function JudgementPanel({
                 </div>
               </form>
             )}
-            {!named && editable && <p className="hint">Enter your name at the top to confirm judgements.</p>}
+            {!named && editable && <p className="hint">{cannot("confirm judgements")}</p>}
           </section>
           <PaperSource
             slug={slug}

@@ -3,9 +3,10 @@
 // the Chat button, and the choice is remembered in the browser. At scoping a message is the scoping
 // run: the agent drafts the protocol, which the stage view then shows for approval. Elsewhere it
 // answers and may propose a command; it never runs it.
+import "./ChatPanel.css";
 import { useContext, useEffect, useRef, useState } from "react";
 import "./ChatInterview.css";
-import { CanWrite } from "./access";
+import { CanWrite, READ_ONLY } from "./access";
 import { RUNTIME_LABEL, useReviewConfig } from "./reviewConfig";
 import { stageOf } from "./stages";
 import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "./api";
@@ -20,24 +21,29 @@ const POLL_FAILURES = 5; // consecutive failed polls before the job is given up 
 
 /** Where the person's choice to hide the panel is kept ("1" hidden, "0" shown). */
 const HIDDEN_KEY = "literate.chat.hidden";
+/** The stages whose work area needs the width (the screening queue, the answer grid): there the
+ * panel starts hidden, and the person's choice is kept apart from the other stages' (the owner,
+ * 2026-12-25). */
+const CRAMPED = new Set(["filter", "review"]);
+const CRAMPED_KEY = "literate.chat.hidden.cramped";
 /** Under this width the panel opens over the page, so it starts hidden (index.css). */
 const NARROW = "(max-width: 880px)";
 
 /** Whether the panel starts hidden: the person's last choice, or with none made, only in a narrow
  * window. A storage that cannot be read (private mode) means no choice, never an error. */
-function startsHidden(): boolean {
+function startsHidden(cramped: boolean): boolean {
   try {
-    const kept = window.localStorage.getItem(HIDDEN_KEY);
+    const kept = window.localStorage.getItem(cramped ? CRAMPED_KEY : HIDDEN_KEY);
     if (kept !== null) return kept === "1";
   } catch {
     // no choice can be read: the default below
   }
-  return typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches;
+  return cramped || (typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches);
 }
 
-function keepHidden(hidden: boolean): void {
+function keepHidden(cramped: boolean, hidden: boolean): void {
   try {
-    window.localStorage.setItem(HIDDEN_KEY, hidden ? "1" : "0");
+    window.localStorage.setItem(cramped ? CRAMPED_KEY : HIDDEN_KEY, hidden ? "1" : "0");
   } catch {
     // the choice lasts for this page only
   }
@@ -65,7 +71,8 @@ export default function ChatPanel({
   const [exploring, setExploring] = useState(false); // the job running is an explore, not a draft
   const [revising, setRevising] = useState(false); // the job running revises a draft awaiting review
   const [ready, setReady] = useState(false); // the interview says it has enough to draft
-  const [hidden, setHidden] = useState(startsHidden);
+  // the person's choice for the stages that need the width, and for the others
+  const [choice, setChoice] = useState(() => ({ cramped: startsHidden(true), other: startsHidden(false) }));
   const [opened, setOpened] = useState(false); // brought back with the Chat button: the cursor goes to the box
   const [seen, setSeen] = useState(0); // messages already read while the panel was shown
   // the agent restated the last answer and holds its next question for the person's yes (H9-1d)
@@ -92,11 +99,16 @@ export default function ChatPanel({
   // "done" before the review is complete is the stage the review is at, as on the page (StageView)
   const asked = viewing === "done" && place?.checkpoint !== "done" ? null : viewing;
   const shown = asked ?? (place ? stageOf(place.checkpoint) : null);
+  const cramped = shown !== null && CRAMPED.has(shown);
+  const hidden = cramped ? choice.cramped : choice.other;
+  const setHidden = (value: boolean) => setChoice((now) => (cramped ? { ...now, cramped: value } : { ...now, other: value }));
   const onScoping = place !== null && shown === "scoping";
   const scoping =
     place?.checkpoint === "scoping" && place.status !== "awaiting_review" && place.status !== "approved";
   // a draft awaiting review: a message asks for changes, and the agent drafts the next version
   const revisable = place?.checkpoint === "scoping" && place.status === "awaiting_review";
+  // on Scoping with a draft to check: the state the Ink mock-up's agent panel was signed off in
+  const checking = revisable && onScoping;
 
   useEffect(() => {
     let current = true;
@@ -182,6 +194,11 @@ export default function ChatPanel({
     scoping && pending && canWrite && !sending && jobId === null && messages[messages.length - 1]?.role === "agent";
 
   const showing = !hidden;
+  // The panel is also shown and hidden by moving between stages (Filter and Review start it
+  // hidden): what is on screen is read, and the cursor goes to the box only when the Chat button
+  // brought the panel back, not when a stage did.
+  if (showing && seen !== messages.length) setSeen(messages.length);
+  if (hidden && opened) setOpened(false);
   useEffect(() => {
     showingNow.current = showing;
     const empty = messages.length === 0 && jobId === null; // the welcome reads from the top
@@ -310,23 +327,19 @@ export default function ChatPanel({
 
   function hide() {
     setHidden(true);
-    keepHidden(true);
+    keepHidden(cramped, true);
     setSeen(messages.length);
   }
 
   function show() {
     setHidden(false);
-    keepHidden(false);
+    keepHidden(cramped, false);
     setOpened(true);
   }
 
   async function send(event?: React.FormEvent) {
     event?.preventDefault();
     if (sending || jobId !== null || text.trim() === "") return;
-    if (revisable && !named) {
-      setError("Enter your name above to ask for changes to the draft.");
-      return;
-    }
     const message = text;
     setSending(true);
     setProposed(null);
@@ -408,7 +421,7 @@ export default function ChatPanel({
       ? "Ask for changes and the agent revises the draft. Approve it on the left when it is right."
       : place?.checkpoint === "scoping"
         ? "The protocol is approved."
-        : "Ask anything. You run any suggestion.";
+        : "Ask about the review, its papers or what to do next.";
 
   if (place === null && error === null) return null; // which stage is shown is not known yet
 
@@ -444,14 +457,26 @@ export default function ChatPanel({
 
   return (
     <aside
-      className="chat docked"
+      className={checking ? "chat docked checking" : "chat docked"}
       aria-label="Project chat"
     >
       <header className="chat-head">
-        <div>
-          <h2>Chat</h2>
-          <p className="lead">{lead}</p>
-        </div>
+        {checking ? (
+          <>
+            <span className="logo" aria-hidden="true">
+              L
+            </span>
+            <div>
+              <h2>Scoping agent</h2>
+              <p className="lead agent-state">{canWrite ? "Revises the draft when you ask" : "Revises the draft when asked"}</p>
+            </div>
+          </>
+        ) : (
+          <div>
+            <h2>Chat</h2>
+            <p className="lead">{lead}</p>
+          </div>
+        )}
         <button type="button" className="icon" aria-label="Hide chat" title="Hide chat" onClick={hide}>
           ×
         </button>
@@ -552,8 +577,7 @@ export default function ChatPanel({
             <span className="confirm-buttons">
               <button
                 type="button"
-                disabled={!named || confirming}
-                title={named ? undefined : "Enter your name above to answer"}
+                disabled={confirming}
                 onClick={() => void confirm()}
               >
                 Yes, that&apos;s right
@@ -653,12 +677,8 @@ export default function ChatPanel({
                   type="button"
                   className="secondary attach"
                   aria-label="Attach documents"
-                  disabled={!named || attaching}
-                  title={
-                    named
-                      ? "Attach your own documents (PDF, Word, .txt, .md): the agent reads them when it drafts, chats or explores"
-                      : "Enter your name above to attach documents"
-                  }
+                  disabled={attaching}
+                  title="Attach your own documents (PDF, Word, .txt, .md): the agent reads them when it drafts, chats or explores"
                   onClick={() => picker.current?.click()}
                 >
                   {attaching ? "Attaching…" : <PaperclipIcon />}
@@ -694,8 +714,7 @@ export default function ChatPanel({
             <button
               type="submit"
               className={scoping && ready ? "secondary" : undefined}
-              disabled={sending || jobId !== null || text.trim() === "" || (revisable && !named)}
-              title={revisable && !named ? "Enter your name above to ask for changes" : undefined}
+              disabled={sending || jobId !== null || text.trim() === ""}
             >
               {sending
                 ? "Waiting for the reply…"
@@ -708,6 +727,12 @@ export default function ChatPanel({
           </span>
         </div>
       </form>
+      {/* what to do with the draft is said here, at the foot, not in the head's hint */}
+      {checking && jobId === null && (
+        <p className="chat-ready">
+          {canWrite ? "The draft is ready. Approve it or send it back on the left." : "The draft is ready and waits for a decision."}
+        </p>
+      )}
     </aside>
   );
 }
@@ -756,7 +781,7 @@ function AttachedList({
             className="icon"
             aria-label={`Remove ${a.name}`}
             disabled={!named}
-            title={named ? "The agent stops reading it; a copy is kept in the review's record" : "Enter your name above"}
+            title={named ? "The agent stops reading it; a copy is kept in the review's record" : READ_ONLY}
             onClick={() => onDetach(a.name)}
           >
             ×
