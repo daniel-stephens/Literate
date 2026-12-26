@@ -46,7 +46,7 @@ export default function StageProgress({ slug, stage, checkpoint, checkpoints, re
 
   useEffect(() => {
     // a newer read does not drop this one, so a run's events cannot keep the bar old (#890)
-    const { take } = loads.start(`${slug}\n${asked}`);
+    const { seq, take } = loads.start(`${slug}\n${asked}`);
     if (asked === null) return;
     api
       .progress(slug, asked)
@@ -55,7 +55,7 @@ export default function StageProgress({ slug, stage, checkpoint, checkpoints, re
       })
       // no bar is better than an error on every page: the pages say what they need themselves
       .catch(() => {
-        if (take()) setFound(null);
+        if (seq === loads.started() && take()) setFound(null); // not while a later read may still answer
       });
   }, [slug, asked, revision, loads]);
 
