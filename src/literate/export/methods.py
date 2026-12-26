@@ -52,7 +52,7 @@ from literate.core.decisions import (
     latest_agent_decisions,
 )
 from literate.core.dual import agent_before_reveal, hidden_verdicts, is_dual, phase_report
-from literate.core.guide import GUIDE_ADOPTED, adopted_guide
+from literate.core.guide import GUIDE_ADOPTED, adopted_guide, guide_was_adopted
 from literate.core.holdout import KAPPA_THRESHOLD, checks
 from literate.core.learning import learning_rounds
 from literate.core.miss_rate import agent_alone_excludes, miss_rate, superseded_checks
@@ -518,7 +518,17 @@ def _calibration(doc: _Doc, store: Store) -> None:
         doc.add("")
     guide = adopted_guide(store)
     if guide is None:
-        doc.add("No screening guide was adopted: the agent screened from the protocol alone.", "")
+        if guide_was_adopted(store):  # as item 8 of the PRISMA 2020 checklist says (#761)
+            # true whether the criteria were amended since or the adopted file cannot be read
+            doc.add(
+                "A screening guide was adopted earlier, but none is in force under the current "
+                "criteria.",
+                "",
+            )
+        else:
+            doc.add(
+                "No screening guide was adopted: the agent screened from the protocol alone.", ""
+            )
         return
     adopter = next(
         (
