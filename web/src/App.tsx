@@ -14,7 +14,7 @@ import { legacyHashRoute, linkProps, navigate, parseRoute, useRoute, type Route 
 import type { Session } from "./SignIn";
 import { onDemand } from "./components/onDemand";
 import StageView from "./StageView";
-import { positionIn, stagesFor, summary } from "./stages";
+import { positionIn, stagesFor, summary, spentLabel } from "./stages";
 
 // the protocol page is looked at now and then: its code loads when it is opened (H14-3a)
 const ProtocolPage = onDemand(() => import("./ProtocolPage"));
@@ -303,7 +303,7 @@ function ProjectCard({
             <span>
               {status.papers} {status.papers === 1 ? "paper" : "papers"}
             </span>
-            <span>${status.spent_usd.toFixed(2)} spent</span>
+            <span>{spentLabel(status.spent_usd)}</span>
           </span>
         )}
       </a>

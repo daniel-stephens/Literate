@@ -1,3 +1,4 @@
+import { CanWrite } from "./access";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -125,6 +126,24 @@ describe("PaperViewer", () => {
     start.focus();
     expect(frame).toHaveFocus();
     expect(screen.getByRole("button", { name: "Behind" })).not.toHaveFocus();
+  });
+
+  it("puts focus in the new page's PDF when a page number is typed and Tab pressed (#813)", async () => {
+    render(<PaperViewer slug="demo" paper={UPLOAD} inLibrary onClose={() => {}} />);
+    const field = screen.getByLabelText("Page");
+    const before = screen.getByTitle(`PDF of ${UPLOAD.title}`);
+    await userEvent.clear(field);
+    await userEvent.type(field, "2");
+    await userEvent.tab();
+    const after = screen.getByTitle(`PDF of ${UPLOAD.title}`);
+    expect(after).not.toBe(before); // a new frame, at the new page
+    expect(after.getAttribute("src")).toMatch(/#page=2$/);
+    expect(after).toHaveFocus();
+    // the same page again: nothing is replaced, and Tab is left to the browser
+    field.focus();
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    field.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
   });
 
   it("makes the scrolling text a stop of its own on the Text tab (#762)", async () => {
@@ -312,7 +331,7 @@ describe("PaperViewer: typing in a missing abstract", () => {
 
   it("says the role is read-only before saving, and offers nothing to edit outside the library", async () => {
     stub({ "/projects/demo/papers/p-2": BARE });
-    const { unmount } = render(<PaperViewer slug="demo" paper={BARE} inLibrary onClose={() => {}} person="" />);
+    const { unmount } = render(<CanWrite.Provider value={false}><PaperViewer slug="demo" paper={BARE} inLibrary onClose={() => {}} person="dana" /></CanWrite.Provider>);
     await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
     await userEvent.type(screen.getByLabelText("Abstract"), "Text");
     expect(screen.getByRole("button", { name: "Save the abstract" })).toBeDisabled();

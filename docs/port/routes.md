@@ -107,6 +107,7 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/projects/{slug}/fulltext/confirmations` | `fulltext.confirm` | H10-4d | write | no |
 | POST | `/projects/{slug}/fulltext/retrievals` | `fulltext.retrieval` | H10-4d | write | no |
 | POST | `/projects/{slug}/fulltext/studies` | `fulltext.link` | H10-4d | write | no |
+| POST | `/projects/{slug}/fulltext/studies/unlink` | `fulltext.unlink` | H10-4d | write | no |
 | GET | `/projects/{slug}/gaps` | `gather.get_gaps` | H10-4c | no | no |
 | POST | `/projects/{slug}/gaps/decide` | `gather.decide_gap` | H10-4c | write | no |
 | POST | `/projects/{slug}/gaps/run` | `gather.run_gaps` | H10-4c | write | no |

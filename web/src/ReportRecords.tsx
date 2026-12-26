@@ -99,7 +99,8 @@ export function StudyLink({
   // the link as it stands already: saving it again would change nothing
   const same =
     lead === row.primaryReport && others.length === row.linked.length && others.every((id) => row.linked.includes(id));
-  const canLink = named && !busy && others.length > 0 && !same;
+  // with every other report unticked, saving takes this report out of its study
+  const canLink = named && !busy && (others.length > 0 || row.linked.length > 0) && !same;
   return (
     <section className="study" aria-label="Study">
       <h3>Study</h3>
@@ -127,7 +128,7 @@ export function StudyLink({
         >
           <p className="hint">
             Choose the other reports of the same study, such as its preprint and its journal version. A report already
-            in another study moves to this one; a link cannot be undone here.
+            in another study moves to this one. Untick a report to take it out of this study.
           </p>
           <fieldset className="criteria-pick">
             <legend>Other reports of the same study</legend>
@@ -157,7 +158,7 @@ export function StudyLink({
           </fieldset>
           <div className="actions">
             <button type="submit" disabled={!canLink}>
-              Link the reports
+              {others.length === 0 && row.linked.length > 0 ? "Take this report out of the study" : "Link the reports"}
             </button>
             <button type="button" className="secondary" onClick={() => setLinking(false)}>
               Cancel

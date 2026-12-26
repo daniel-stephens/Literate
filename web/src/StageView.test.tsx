@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
+import { spentLabel } from "./stages";
 import type { ProjectStatus } from "./api";
 import { FakeEventSource } from "./setupTests";
 import { stageTitle } from "./stages";
@@ -368,7 +369,7 @@ describe("StageView", () => {
     const next = await screen.findByRole("region", { name: "Next step" });
     expect(next).toHaveTextContent("Read the draft, try its criteria on your papers, then approve it or send it back.");
     const trail = within(next).getByRole("list", { name: "Scoping, step by step" });
-    expect(within(trail).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["✓Talk it through (done)", "2Check the draft", "3Approve"]);
+    expect(within(trail).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["✓Draft (done)", "2Check the draft", "3Approve"]);
     expect(within(trail).getByText("Check the draft").closest("li")).toHaveAttribute("aria-current", "step");
     expect(screen.queryByText("Read the protocol, then decide")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Approve scoping" }));
@@ -422,10 +423,10 @@ describe("StageView", () => {
     expect(approve?.body).toEqual({ by: "dana" });
   });
 
-  it("offers no decision without a person's id and none outside review", async () => {
-    const current = { status: status() };
+  it("offers a read-only member no decision, and no one a decision outside review", async () => {
+    const current = { status: status({ role: "read-only" }) };
     mockApi(scopingAwaitingReview(current));
-    const { unmount } = render(<StageView slug="demo" person="  " />);
+    const { unmount } = render(<StageView slug="demo" person="rita" />);
     expect(await screen.findByRole("button", { name: "Approve scoping" })).toBeDisabled();
     expect(screen.queryByText(/Enter your name/)).not.toBeInTheDocument(); // no one is asked for a name any more (#572)
     expect(screen.getByText("Your approval is recorded with your name.")).toBeInTheDocument();
@@ -694,6 +695,13 @@ describe("StageView", () => {
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   });
 
+  it("says what was spent in cents (H14-4)", () => {
+    expect(spentLabel(0)).toBe("$0.00 spent");
+    expect(spentLabel(0.001)).toBe("under $0.01 spent");
+    expect(spentLabel(0.0412)).toBe("$0.04 spent");
+    expect(spentLabel(12.5)).toBe("$12.50 spent");
+  });
+
   it("keeps a notice while the review is where the action took it, and drops it once the review moves on", async () => {
     let now = status({ checkpoint: "project" });
     mockApi((_method, path) => {
@@ -720,6 +728,49 @@ describe("StageView", () => {
     act(() => FakeEventSource.emit("stage.start_drafting"));
     await screen.findByText("scoping · drafting");
     await waitFor(() => expect(screen.queryByText("Approved. Scoping is next.")).not.toBeInTheDocument());
+  });
+
+  it("drops a notice when the review moved on again before the page loaded at all (#793)", async () => {
+    // the approval takes the review to Scoping, not started, and the agent starts drafting at once:
+    // the first load the page completes already shows drafting, which is not where the approval went
+    let now = status({ checkpoint: "project" });
+    mockApi((_method, path) => {
+      if (path.endsWith("/approve")) {
+        now = status({ checkpoint: "scoping", status: "drafting" }); // the next move, before any load
+        return [200, { approved: "project", checkpoint: "scoping", status: "not_started", done: false, brief_version: null }];
+      }
+      if (path === "/projects/demo") return [200, now];
+      if (path === "/projects/demo/checkpoints/project") {
+        return [200, { slug: "demo", checkpoint: "project", name: "Demo review", review_type: "scoping", settings: {} }];
+      }
+      if (path === "/projects/demo/checkpoints/scoping") return [200, { slug: "demo", checkpoint: "scoping", version: null }];
+      return [200, {}];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start scoping" }));
+    await screen.findByText("scoping · drafting");
+    // gone with that load, not left until the timer as though drafting were where it went (before
+    // #793 it stayed the full six seconds)
+    await waitFor(() => expect(screen.queryByText("Approved. Scoping is next.")).not.toBeInTheDocument(), { timeout: 2000 });
+  });
+
+  it("drops a send-back's notice when the agent is already drafting again before the page loads (#793)", async () => {
+    let now = status({ checkpoint: "scoping", status: "awaiting_review" });
+    const shown = { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL, protocol: STRUCTURED };
+    mockApi((_method, path) => {
+      if (path.endsWith("/send-back")) {
+        now = status({ checkpoint: "scoping", status: "drafting" }); // the agent took the note at once
+        return [200, { checkpoint: "scoping", status: "sent_back" }];
+      }
+      if (path === "/projects/demo") return [200, now];
+      if (path === "/projects/demo/checkpoints/scoping") return [200, shown];
+      return [200, {}];
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.type(await screen.findByLabelText("Note for the agent"), "Narrow the years");
+    await userEvent.click(screen.getByRole("button", { name: "Send back" }));
+    await screen.findByText("scoping · drafting");
+    await waitFor(() => expect(screen.queryByText("Sent back. The agent has your note.")).not.toBeInTheDocument(), { timeout: 2000 });
   });
 
   it("drops a notice when the review comes back to the status it was at (sent back, then drafted again)", async () => {

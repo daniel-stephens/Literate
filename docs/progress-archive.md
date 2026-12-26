@@ -314,3 +314,19 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-25 17:13Z | #776 fix | #779 | 2 | UI session. Downloads first on the Done page; the empty registration form folds after sign-off. | 21.50 |
 | 2026-12-25 17:27Z | #747 tech debt | #769 | 2 | Pages session. Record "not registered"; a turn with several answers for a question is told what to do. | 21.50 |
 | 2026-12-25 17:39Z | #775 fix | #778 | 3 | UI session. Seven stage segments on one line, a readable note field, notices that go when the review moves on. | 21.50 |
+| 2026-12-25 17:57Z | #791 fix | #792 | 1 | Pages session. Fix main: the registration form's on-record check reads the not-registered field. | 21.50 |
+| 2026-12-25 18:13Z | #781 H14-2 | #783 | 1 | UI session. The Full text page loads with useLoad. | 21.50 |
+| 2026-12-25 18:16Z | #787 H14-2 | #788 | 2 | UI session. The Review page loads with useLoad. | 21.50 |
+| 2026-12-25 18:17Z | #784 H14-2 | #786 | 1 | UI session. The Appraisal page loads with useLoad. | 21.50 |
+| 2026-12-25 18:21Z | #397 tech debt | #767 | 3 | Quality session. One index of the library per batch of uploads. | 21.50 |
+| 2026-12-25 18:26Z | #395 tech debt | #785 | 1 | Quality session. A missing criterion of the chosen categories gets a correction turn. | 21.50 |
+| 2026-12-25 18:40Z | #763 H14-1d | #777 | 2 | UI session. The Scoping page's parts as tabs: Protocol, Directions, Sources. H14-1 is done. | 21.50 |
+| 2026-12-25 18:41Z | #773 demo walk | #774 | 4 | Pages session. Approval readiness counts open blind-screening work; studies by title; the protocol page's back link. Approved in round 3; round 4 was a second review of the approved PR, before the merge. | 21.50 |
+| 2026-12-25 18:49Z | #197 tech debt | #789 | 1 | UI session. One request for the server's config per page. | 21.50 |
+| 2026-12-25 18:51Z | #546 log-in limits | #709 | 2 | Quality session. Log-in limits per username and address, with a bounded total per username. Merged on the owner's yes. | 21.50 |
+| 2026-12-25 18:54Z | #790 H14-2 | #794 | 1 | UI session. The Gather page loads with useLoad. | 21.50 |
+| 2026-12-25 18:55Z | #415 tech debt | #782 | 3 | Quality session. A two-reviewer review's agreement figures in methods.md are the Disagreements panel's. | 21.50 |
+| 2026-12-25 19:00Z | #804 chore | #805 | 1 | Lead. The run's live spending cap is $50, raised from $25 by the owner. | 21.50 |
+| 2026-12-25 19:07Z | #634 tech debt | #797 | 2 | UI session. One class for an attempt card's indent; no folder id on the stage page. | 21.50 |
+| 2026-12-25 19:32Z | #762 tech debt | #798 | 2 | UI session. The paper viewer keeps Tab inside and gives focus back; shared focus hooks. | 21.50 |
+| 2026-12-25 19:36Z | #815 tech debt | #806 | 1 | Quality session. MMAT end to end on the fake runtime (#395). | 21.50 |

@@ -1,7 +1,8 @@
 // The review's LLM connection: a status bar on the Project page (active or not, which provider and
 // model, Test and Change) and a modal to change it, with a provider dropdown, the address of a
 // local server, a model dropdown filled from what the provider lists, and Test connection.
-// LlmPill is the same status, small, for the stage header.
+// LlmPill is the same status, small, for the stage header; with a model connection named it says so
+// without the connection's name, and tests nothing.
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type LlmCheck, type ModelConnection, type ReviewConfig, type ServerConfig } from "./api";
 import { loadServerConfig } from "./data/serverConfig";
@@ -81,7 +82,23 @@ function useServerConfig(): ServerConfig | null {
 /** The small status for the stage header; clicking it opens the Project page. */
 export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void }) {
   const { config } = useReviewConfig(slug);
-  const { result, checking, error } = useLlmStatus(config);
+  const named = config?.connection ?? null;
+  // runs use the named connection, so the review's own provider and model are not tested (#615)
+  const { result, checking, error } = useLlmStatus(named === null ? config : null);
+  if (named !== null) {
+    return (
+      <button
+        type="button"
+        className="llm-pill"
+        onClick={onOpen}
+        title="Runs on a model connection: not tested here"
+        aria-label="LLM connection: runs on a model connection"
+      >
+        <span className="dot" aria-hidden="true" />
+        LLM · model connection
+      </button>
+    );
+  }
   const { tone, word } = stateOf(result, checking, error);
   const model = result?.model ?? config?.model ?? null;
   return (

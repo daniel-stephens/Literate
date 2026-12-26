@@ -1136,7 +1136,7 @@ export const api = {
   approve: (slug: string, checkpoint: string, by: string) =>
     call<Approved>("POST", `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/approve`, { by }),
   sendBack: (slug: string, checkpoint: string, by: string, note: string) =>
-    call<{ status: Status }>(
+    call<{ checkpoint: string; status: Status }>(
       "POST",
       `/projects/${enc(slug)}/checkpoints/${enc(checkpoint)}/send-back`,
       { by, note },
@@ -1409,6 +1409,9 @@ export const api = {
   /** Link reports of one study, naming its primary report; they count as one study. */
   linkStudy: (slug: string, by: string, reports: string[], primary: string) =>
     call<{ study: unknown }>("POST", `/projects/${enc(slug)}/fulltext/studies`, { by, reports, primary }),
+  /** Take reports out of the studies they are linked in; the others stay linked (#772). */
+  unlinkStudy: (slug: string, by: string, reports: string[]) =>
+    call<{ studies: unknown[] }>("POST", `/projects/${enc(slug)}/fulltext/studies/unlink`, { by, reports }),
   /** Independent blind screening: agreement and disagreements per screening phase (H8-4). */
   dual: (slug: string) => call<DualState>("GET", `/projects/${enc(slug)}/dual`),
   /** Settle a disagreement; ``by`` names the adjudicator, who may differ from the screener. */

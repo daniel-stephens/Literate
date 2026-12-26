@@ -354,8 +354,8 @@ until their backlog items land. Exit codes: 0 ok, 2 user error (message on stder
 `make web` starts the Django server and its worker (`make server`, 127.0.0.1:8001) and the web UI's
 dev server, which proxies `/api` to it, together (Vite prints its address, usually
 http://localhost:5173); Ctrl-C stops them all. The Django server also serves the built UI itself
-(`npm run build` in `web/`, then http://127.0.0.1:8001/), as the image does. Pick or create a project,
-log in (every decision is recorded under your account), and approve, send back or edit the
+(`npm run build` in `web/`, then http://127.0.0.1:8001/), as the image does. Log in (every decision is
+recorded under your account), pick or create a project, and approve, send back or edit the
 draft of the current checkpoint, run the scoping agent, and use the chat beside it. `make setup`
 installs the UI's pinned packages (`npm ci`; Node 22.22+ or 24.15+, which the pinned Vite, Vitest and
 jsdom need); `make check` runs its lint, build and tests too.
