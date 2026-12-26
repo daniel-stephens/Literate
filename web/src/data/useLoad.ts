@@ -2,7 +2,7 @@
 // an answer that is no longer wanted, keeps what is on screen while a reload runs, and reports a
 // failure in the API's words. No library and no cache (decisions/694.md).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useProjectEvents } from "../events";
+import { useProjectBursts } from "../events";
 import { useLoadOrder } from "./useLoadOrder";
 
 /** What a component gets from `useLoad`. */
@@ -91,8 +91,9 @@ export function useProjectLoad<T>(
   const loaded = useLoad(`${name}:${slug}`, load, options);
   const { on } = options;
   const { reload } = loaded;
-  useProjectEvents(slug, (kind) => {
-    if (on?.(kind)) reload();
+  // once per burst of events, if any kind in it is one this load shows (H14-3c)
+  useProjectBursts(slug, (kinds) => {
+    if (on && kinds.some(on)) reload();
   });
   return loaded;
 }
