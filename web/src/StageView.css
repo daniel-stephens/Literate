@@ -21,3 +21,7 @@
 .dock.slim .decide-col { display: contents; }
 .dock.slim .dock-note { order: 3; flex-basis: 100%; }
 .dock.slim .return { flex: 1 1 16rem; min-width: min(16rem, 100%); max-width: none; align-items: center; }
+
+/* the decision bar stays over what scrolls under it: the answer grids' sticky first column and
+   head (z-index 1 to 3, index.css) were drawn over its Approve button (#855) */
+.stage-scroll > .dock { z-index: 4; }
