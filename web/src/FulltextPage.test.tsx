@@ -523,6 +523,31 @@ describe("the Full text step (H8-3)", () => {
     expect(posted(calls, "/studies/unlink")).toHaveLength(0); // nothing to take out: the link keeps p-a
   });
 
+  it("offers the unlisted report of a study this form ticks, from another report's panel (#853)", async () => {
+    // p-c is linked with p-a (not at full text); the person opens p-d and ticks p-c
+    const reports = [REPORTS[1], { ...REPORTS[2], study_reports: ["p-c", "p-a"] }, REPORTS[3]];
+    const calls = server(reports);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Journal version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    expect(screen.queryByRole("checkbox", { name: /Agent excluded/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Preprint version" }));
+    const offered = screen.getByRole("checkbox", { name: /Agent excluded \(not at full text\)/ });
+    expect(offered).not.toBeChecked();
+    await userEvent.click(offered);
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/studies")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/studies")[0].body).toMatchObject({ reports: ["p-d", "p-c", "p-a"] });
+  });
+
+  it("offers Link to study for the only report at full text when it is linked to others (#853)", async () => {
+    server([{ ...REPORTS[2], study_reports: ["p-c", "p-a"] }]);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    expect(screen.getByRole("checkbox", { name: /Agent excluded \(not at full text\)/ })).toBeChecked();
+  });
+
   it("takes out a linked report that is not at full text when it is unticked (#853)", async () => {
     const reports = [REPORTS[1], { ...REPORTS[2], study_reports: ["p-c", "p-a", "p-d"], study: "p-c" }, { ...REPORTS[3], study: "p-c", study_reports: ["p-c", "p-a", "p-d"] }];
     const calls = server(reports);

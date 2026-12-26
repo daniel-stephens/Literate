@@ -92,10 +92,20 @@ export function StudyLink({
   const [linking, setLinking] = useState(false);
   const [others, setOthers] = useState<string[]>(row.linked);
   const [primary, setPrimary] = useState(row.primaryReport);
-  const title = (id: string) => rows.find((r) => r.paper.id === id)?.paper.title ?? row.unlisted?.[id] ?? id;
+  const title = (id: string) =>
+    rows.find((r) => r.paper.id === id)?.paper.title ??
+    row.unlisted?.[id] ??
+    rows.map((r) => r.unlisted?.[id]).find(Boolean) ??
+    id;
   // reports of this study that are not sought at full text (#853): they are offered too, so the
   // person can keep them in the link or take them out
   const unlisted = Object.entries(row.unlisted ?? {});
+  // a report ticked here may be linked with reports not at full text: they are offered too, as a
+  // link that left them out would be refused (#853)
+  const theirs = Object.fromEntries(
+    rows.filter((r) => others.includes(r.paper.id)).flatMap((r) => Object.entries(r.unlisted ?? {})),
+  );
+  const offered = [...unlisted, ...Object.entries(theirs).filter(([id]) => !(row.unlisted ?? {})[id] && id !== row.paper.id)];
   const chosen = [row.paper.id, ...others];
   // the primary report the form will send: the one chosen, or this report once that is unticked
   const lead = chosen.includes(primary) ? primary : row.paper.id;
@@ -116,7 +126,7 @@ export function StudyLink({
           {row.linked.filter((id) => id !== row.primaryReport).map(title).join("; ") || "none besides the primary"}.
         </p>
       )}
-      {editable && !linking && rows.length > 1 && (
+      {editable && !linking && (rows.length > 1 || unlisted.length > 0) && (
         <button type="button" className="secondary small" disabled={!named || busy} onClick={() => setLinking(true)}>
           Link to study
         </button>
@@ -149,7 +159,7 @@ export function StudyLink({
                   {r.paper.title}
                 </label>
               ))}
-            {unlisted.map(([id, name]) => (
+            {offered.map(([id, name]) => (
               <label key={id}>
                 <input
                   type="checkbox"

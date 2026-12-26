@@ -44,12 +44,12 @@ export function fulltextRows(reports: FulltextReport[], papers: Paper[]): Fullte
   const includedByPerson = new Set(
     reports.filter((r) => r.retrieval !== "not_retrieved" && personOf(r)?.decision === "include").map((r) => r.study),
   );
+  const listed = new Set(reports.map((x) => x.paper));
   const rows = reports.map((r): FulltextRow => {
     const person = personOf(r);
     const agent = r.agent ? ({ checks: [], ...r.agent } as AgentDecision) : null;
     // the server's full list of the study's reports; older servers: those listed here (#853)
     const linked = (r.study_reports ?? members.get(r.study) ?? []).filter((id) => id !== r.paper);
-    const listed = new Set(reports.map((x) => x.paper));
     const unlisted = Object.fromEntries(
       linked.filter((id) => !listed.has(id)).map((id) => [id, byId.get(id)?.title ?? id]),
     );
