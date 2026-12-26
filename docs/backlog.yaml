@@ -360,4 +360,5 @@ items:
     title: "A pass over wording, empty states, errors and keyboard use"
     milestone: H14
     depends_on: [H14-2]
-    status: todo
+    status: open
+    issue: 848
