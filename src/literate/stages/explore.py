@@ -245,19 +245,6 @@ def explore_scoping(
     )
 
 
-def with_pilots(directions: Directions, provider: ConnectorProvider) -> Directions:
-    """``directions`` with one pilot search per direction on the first database that can run.
-
-    While searching is switched off (H2-16b) every pilot carries that one reason instead.
-    """
-    connector, unavailable = _pilot_connector(provider)
-    try:
-        return _with_pilots_on(directions, connector, unavailable)
-    finally:
-        if connector is not None:
-            connector.close()
-
-
 def _pilot_connector(provider: ConnectorProvider) -> tuple[Connector | None, str]:
     """The first database of :data:`PILOT_ORDER` that can run, or ``None`` and why none can
     (searching switched off, or every database unavailable)."""
@@ -278,7 +265,9 @@ def _pilot_connector(provider: ConnectorProvider) -> tuple[Connector | None, str
 def _with_pilots_on(
     directions: Directions, connector: Connector | None, unavailable: str
 ) -> Directions:
-    """``directions`` with a pilot on ``connector`` each, or ``unavailable`` as every reason."""
+    """``directions`` with one pilot search per direction on ``connector``, the first database
+    that can run; with none, or while searching is switched off (H2-16b), every pilot carries the
+    one reason ``unavailable``."""
     if connector is None:
         return _replace(directions, lambda d: Pilot(reason=unavailable))
     return _replace(directions, lambda d: _pilot(connector, d))
