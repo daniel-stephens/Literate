@@ -456,6 +456,56 @@ describe("the Full text step (H8-3)", () => {
     expect(posted(calls, "/fulltext/studies")).toHaveLength(0);
   });
 
+  it("moves this report to another study without separating the ones it leaves (#795)", async () => {
+    const calls = server(TRIO);
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Agent excluded" })); // unticked
+    await userEvent.click(screen.getByRole("checkbox", { name: "Journal version" })); // unticked
+    await userEvent.click(screen.getByRole("checkbox", { name: "Waiting report" })); // ticked: the new study
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    await waitFor(() => expect(posted(calls, "/fulltext/studies")).toHaveLength(1));
+    // this report alone is taken out, so p-a and p-d stay one study; then it is linked with p-b
+    expect(posted(calls, "/studies/unlink")[0].body).toEqual({ by: "dana", reports: ["p-c"] });
+    expect(posted(calls, "/fulltext/studies")[0].body).toMatchObject({ reports: ["p-c", "p-b"] });
+    expect(await screen.findByText("Took this report out of its study. Linked 2 reports as one study.")).toBeInTheDocument();
+  });
+
+  it("reads the studies again when the unlink went through and the link was refused (#795)", async () => {
+    const after = TRIO.map((r) => (r.paper === "p-a" ? { ...r, study: "p-a" } : r)); // p-a was taken out
+    const calls = server(TRIO, COUNTS, undefined, after);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let refuse = true;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/fulltext/studies") && refuse) {
+        refuse = false;
+        return new Response(JSON.stringify({ detail: "this link would take another report out" }), { status: 422 });
+      }
+      return base(url, init);
+    });
+    page();
+    await userEvent.click(await screen.findByRole("button", { name: /Preprint version/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Agent excluded" }));
+    const reads = () => calls.filter((c) => c.method === "GET" && c.path === "/projects/demo/fulltext").length;
+    const before = reads();
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("would take another report out");
+    // the page read the reports again: p-a is no longer in this study, so a retry only links
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    if (!screen.queryByRole("button", { name: "Link the reports" })) {
+      await userEvent.click(screen.getByRole("button", { name: "Link to study" }));
+    }
+    await userEvent.click(screen.getByRole("checkbox", { name: "Waiting report" })); // the corrected retry
+    await userEvent.click(screen.getByRole("button", { name: "Link the reports" }));
+    // the refused link answered before the test server saw it; the retry reaches it, and p-a is
+    // not taken out a second time, which the server would refuse as "not linked to another report"
+    await waitFor(() => expect(posted(calls, "/fulltext/studies")).toHaveLength(1));
+    expect(posted(calls, "/fulltext/studies")[0].body).toMatchObject({ reports: ["p-c", "p-d", "p-b"] });
+    expect(posted(calls, "/studies/unlink")).toHaveLength(1);
+  });
+
   it("shows the server's refusal of a link that would separate linked reports (#772)", async () => {
     server();
     const base = vi.mocked(fetch).getMockImplementation()!;

@@ -324,6 +324,28 @@ def test_a_study_moved_to_a_new_id_keeps_its_design(tmp_path: Path) -> None:
     assert after["inc"].design is None  # the new study does not take the other study's design
 
 
+def test_a_link_after_the_primary_was_taken_out_keeps_the_studys_design(tmp_path: Path) -> None:
+    """#795: the page takes a study's primary report out, then links the rest under another of
+    them. The rest were recorded under the first of them with the design; the link under a
+    different one takes the design from that study, as it takes in all of its reports."""
+    from literate.core.fulltext import unlink_reports
+    from literate.core.studies import studies
+
+    flow = _three_reports(tmp_path)  # study "inc": pre, conf, inc
+    store = flow.store
+    first = studies(store)["inc"]
+    store.append("studies", first.model_copy(update={"design": "rct", "design_reason": "says so"}))
+    unlink_reports(store, ["inc"], by=HUMAN)
+    rest = next(s for s in studies(store).values() if "conf" in s.report_ids)
+    assert rest.design == "rct" and rest.study_id != "conf"  # under the first of the rest
+    link_reports(store, ["conf", rest.study_id], primary="conf", by=HUMAN)
+    after = studies(store)["conf"]
+    assert (after.design, after.design_reason) == ("rct", "says so")
+    # a link that takes in only part of that study does not take its design
+    link_reports(store, ["inc", "exc"], primary="exc", by=HUMAN)
+    assert studies(store)["exc"].design is None
+
+
 def _linked(store: object) -> dict[str, list[str]]:
     from literate.core.studies import studies
 

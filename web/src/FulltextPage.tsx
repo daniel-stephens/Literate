@@ -316,12 +316,29 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
                   // separate linked reports without being asked (#772)
                   const out = row.linked.filter((id) => !reports.includes(id));
                   const linked = reports.length > 1;
+                  // this report leaves its study for another: it alone is taken out, and the
+                  // reports it leaves stay linked to each other (#795)
+                  const leaving = linked && out.length > 0 && !row.linked.some((id) => reports.includes(id));
+                  const unlink = out.length === 0 ? [] : !linked || leaving ? [row.paper.id] : out;
                   void act(
                     async () => {
-                      if (out.length > 0) await api.unlinkStudy(slug, by, linked ? out : [row.paper.id]);
-                      if (linked) await api.linkStudy(slug, by, reports, primary);
+                      if (unlink.length > 0) await api.unlinkStudy(slug, by, unlink);
+                      try {
+                        if (linked) await api.linkStudy(slug, by, reports, primary);
+                      } catch (err) {
+                        if (unlink.length > 0) {
+                          // the unlink stands: read the studies again, so the form shows them as
+                          // they are now and a retry does not unlink the same reports again
+                          setReload((n) => n + 1);
+                          onChanged();
+                        }
+                        throw err;
+                      }
                     },
-                    [linked && `Linked ${reports.length} reports as one study.`, out.length > 0 && (linked ? `Took ${out.length} out of the study.` : "Took this report out of its study.")]
+                    [
+                      unlink.length > 0 && (unlink[0] === row.paper.id ? "Took this report out of its study." : `Took ${unlink.length} out of the study.`),
+                      linked && `Linked ${reports.length} reports as one study.`,
+                    ]
                       .filter(Boolean)
                       .join(" "),
                   );

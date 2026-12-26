@@ -306,8 +306,16 @@ def link_reports(
                 f"this link would take {_titles(store, left)} out of the study they are linked "
                 f"in with {_titles(store, [primary])}: add them to the link, or unlink them first"
             )
-    design = before.design if before is not None else None
-    reason = before.design_reason if before is not None else None
+    # the design comes from the study under this id, or else from the study the primary report is
+    # in now when the link takes in all of its reports (it was recorded under another of them,
+    # for instance after its primary report was taken out: #795)
+    source = before
+    if source is None:
+        holding = next((s for s in studies(store).values() if primary in s.report_ids), None)
+        if holding is not None and set(holding.report_ids) <= set(ids):
+            source = holding
+    design = source.design if source is not None else None
+    reason = source.design_reason if source is not None else None
     study = Study(
         study_id=primary,
         report_ids=ids,
