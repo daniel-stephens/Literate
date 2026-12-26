@@ -211,10 +211,12 @@ describe("ChatPanel", () => {
       checkpoint = at;
       stub(() => [200, {}]);
       render(<ChatPanel slug="demo" />);
+      // Filter and Review start with it hidden (the owner's choice): opened, it is the same panel
+      if (at === "filter" || at === "review") await userEvent.click(await screen.findByRole("button", { name: "Open chat" }));
       expect(await screen.findByRole("complementary", { name: "Project chat" })).toHaveClass("docked");
       expect(screen.queryByRole("button", { name: /Open chat/ })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Hide chat" })).toBeInTheDocument();
-      expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus(); // loading does not move focus
+      if (at !== "filter" && at !== "review") expect(screen.getByRole("textbox", { name: "Message" })).not.toHaveFocus(); // loading does not move focus
     },
   );
 
@@ -344,6 +346,43 @@ describe("ChatPanel", () => {
     narrow.unmount();
     localStorage.setItem("literate.chat.hidden", "0");
     render(<ChatPanel slug="demo" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+  });
+
+  it("starts hidden on Filter and Review, open elsewhere, and keeps each choice apart", async () => {
+    stub(() => [200, {}]);
+    for (const stage of ["filter", "review"]) {
+      const cramped = render(<ChatPanel slug="demo" viewing={stage} />);
+      expect(await screen.findByRole("button", { name: "Open chat" })).toBeInTheDocument();
+      expect(screen.queryByRole("complementary", { name: "Project chat" })).not.toBeInTheDocument();
+      cramped.unmount();
+    }
+    const gather = render(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+    gather.unmount();
+    // one click opens it on Filter, and it stays open there and on Review next time
+    const filter = render(<ChatPanel slug="demo" viewing="filter" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open chat" }));
+    expect(screen.getByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+    expect(localStorage.getItem("literate.chat.hidden.cramped")).toBe("0");
+    filter.unmount();
+    const review = render(<ChatPanel slug="demo" viewing="review" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+    // hiding it there does not hide it on the other stages
+    await userEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+    review.unmount();
+    expect(localStorage.getItem("literate.chat.hidden")).toBeNull();
+    render(<ChatPanel slug="demo" viewing="synthesis" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+  });
+
+  it("goes from open to hidden as the person moves from Gather to Filter, and back", async () => {
+    stub(() => [200, {}]);
+    const { rerender } = render(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
+    rerender(<ChatPanel slug="demo" viewing="filter" />);
+    expect(await screen.findByRole("button", { name: "Open chat" })).toBeInTheDocument();
+    rerender(<ChatPanel slug="demo" viewing="gather" />);
     expect(await screen.findByRole("complementary", { name: "Project chat" })).toBeInTheDocument();
   });
 

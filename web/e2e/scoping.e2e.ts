@@ -68,6 +68,9 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(screened).toHaveAttribute("aria-valuetext", "All 3 papers screened");
   await page.getByRole("button", { name: "Run the filter agent" }).click();
   await expectPlace(page, "Filter papers", "filter · awaiting review");
+  // the chat starts hidden on Filter, which needs the width; one click opens it as a column
+  await expect(page.getByRole("complementary", { name: "Project chat" })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Open chat/ }).click();
   await expectChatBeside(page); // the agent panel is a column of the frame here too, and can be hidden
   await expect(screening).toContainText("3 of 3 labelled by you");
   await expect(screening).toContainText("3 of 3 papers screened");

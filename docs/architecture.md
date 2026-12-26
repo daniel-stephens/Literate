@@ -1123,6 +1123,11 @@ room for a column: there it starts hidden and opens over the page. Opening it fr
 the cursor in the message box; loading a page does not move focus. A storage that cannot be read
 or written means the default, never an error.
 
+On Filter and Review, whose screening queue and answer grid need the width, the panel starts hidden
+(H14-1g, #845, the owner's decision): one click opens it. The choice there is kept apart, in
+`literate.chat.hidden.cramped`, so hiding it on Review does not hide it on Synthesis, and opening it
+on Filter keeps it open on Filter and Review.
+
 ### Page code on demand (`web/src/components/onDemand.tsx`, H14-3a)
 
 The Project and Scoping pages come with the app; every other stage's page is a file of its own in
