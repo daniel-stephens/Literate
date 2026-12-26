@@ -153,7 +153,7 @@ def test_stuck_follows_dependencies_down_the_chain_and_stops_at_a_blocked_one() 
     def names(items: list[dict[str, Any]]) -> list[str]:
         return [i["id"] for i in backlog.stuck(items)]
 
-    # c waits on b, which waits on a, in progress: c is not stuck though a is not a direct dependency
+    # c waits on b, which waits on a, in progress: not stuck, though a is no direct dependency
     assert names([item("a", "open"), item("b", "todo", "a"), item("c", "todo", "b")]) == []
     # b's dependencies are done, so b is ready, and c waits on it
     assert names([item("a", "done"), item("b", "todo", "a"), item("c", "todo", "b")]) == []
