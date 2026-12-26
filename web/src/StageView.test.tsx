@@ -83,7 +83,7 @@ describe("StageView", () => {
     const current = { status: status({ send_back_notes: ["add a cost question"] }) };
     mockApi(scopingAwaitingReview(current));
     render(<StageView slug="demo" person="dana" />);
-    expect(await screen.findByTestId("position")).toHaveTextContent("Scoping · waiting for your check");
+    expect(await screen.findByTestId("position")).toHaveTextContent("Scoping · waiting for you");
     expect(screen.getByText("Protocol v1")).toBeInTheDocument();
     expect(screen.getByText("Why")).toBeInTheDocument();
     expect(screen.getByText("How")).toBeInTheDocument();
@@ -420,6 +420,8 @@ describe("StageView", () => {
     await waitFor(() =>
       expect(screen.getByTestId("position")).toHaveTextContent("Gather: upload · not started"),
     );
+    // the checkpoint's id and status stay in the pill's title (#900)
+    expect(screen.getByTestId("position")).toHaveAttribute("title", "gather.upload · not_started");
     const approve = calls.find((c) => c.path.endsWith("/approve"));
     expect(approve?.body).toEqual({ by: "dana" });
   });
@@ -727,7 +729,7 @@ describe("StageView", () => {
     // the agent starts drafting: the review has moved on, and the notice is out of date
     now = status({ checkpoint: "scoping", status: "drafting" });
     act(() => FakeEventSource.emit("stage.start_drafting"));
-    await screen.findByText("Scoping · agent working");
+    await screen.findByText("Scoping · agent drafting");
     await waitFor(() => expect(screen.queryByText("Approved. Scoping is next.")).not.toBeInTheDocument());
   });
 
@@ -749,7 +751,7 @@ describe("StageView", () => {
     });
     render(<StageView slug="demo" person="dana" />);
     await userEvent.click(await screen.findByRole("button", { name: "Start scoping" }));
-    await screen.findByText("Scoping · agent working");
+    await screen.findByText("Scoping · agent drafting");
     // gone with that load, not left until the timer as though drafting were where it went (before
     // #793 it stayed the full six seconds)
     await waitFor(() => expect(screen.queryByText("Approved. Scoping is next.")).not.toBeInTheDocument(), { timeout: 2000 });
@@ -770,7 +772,7 @@ describe("StageView", () => {
     render(<StageView slug="demo" person="dana" />);
     await userEvent.type(await screen.findByLabelText("Note for the agent"), "Narrow the years");
     await userEvent.click(screen.getByRole("button", { name: "Send back" }));
-    await screen.findByText("Scoping · agent working");
+    await screen.findByText("Scoping · agent drafting");
     await waitFor(() => expect(screen.queryByText("Sent back. The agent has your note.")).not.toBeInTheDocument(), { timeout: 2000 });
   });
 
@@ -796,7 +798,7 @@ describe("StageView", () => {
     expect(screen.getByText(said)).toBeInTheDocument();
     now = status({ checkpoint: "scoping", status: "awaiting_review" }); // the next draft is in
     act(() => FakeEventSource.emit("stage.submit"));
-    await screen.findByText("Scoping · waiting for your check");
+    await screen.findByText("Scoping · waiting for you");
     await waitFor(() => expect(screen.queryByText(said)).not.toBeInTheDocument());
   });
 
@@ -1058,11 +1060,11 @@ describe("StageView", () => {
     const current = { status: status({ status: "drafting" }) };
     mockApi(scopingAwaitingReview(current));
     const { unmount } = render(<StageView slug="demo" person="dana" />);
-    expect(await screen.findByTestId("position")).toHaveTextContent("Scoping · agent working");
+    expect(await screen.findByTestId("position")).toHaveTextContent("Scoping · agent drafting");
     current.status = status();
     act(() => FakeEventSource.emit("stage.submit"));
     await waitFor(() =>
-      expect(screen.getByTestId("position")).toHaveTextContent("Scoping · waiting for your check"),
+      expect(screen.getByTestId("position")).toHaveTextContent("Scoping · waiting for you"),
     );
     unmount();
     expect(FakeEventSource.instances.every((s) => s.closed)).toBe(true);
@@ -1189,9 +1191,9 @@ describe("StageView", () => {
       act(() => api.held[0]()); // the first of the two loads completes; the second still runs
       // before #887 the first load was dropped when the second started, and the page stayed on
       // "not started" for as long as events kept coming faster than a load completed
-      expect(await screen.findByText("Scoping · waiting for your check")).toBeInTheDocument();
+      expect(await screen.findByText("Scoping · waiting for you")).toBeInTheDocument();
       act(() => api.held[1]());
-      expect(await screen.findByText("Scoping · agent working")).toBeInTheDocument();
+      expect(await screen.findByText("Scoping · agent drafting")).toBeInTheDocument();
     });
 
     it("ignores a load that completes after a later one has been shown", async () => {
@@ -1205,12 +1207,12 @@ describe("StageView", () => {
       act(() => FakeEventSource.emit("stage.submit")); // reads "awaiting review"
       await waitFor(() => expect(api.held).toHaveLength(2));
       act(() => api.held[1]());
-      await screen.findByText("Scoping · waiting for your check");
+      await screen.findByText("Scoping · waiting for you");
       act(() => api.held[0]()); // the older answer, late: it must not take the page back
       await act(async () => {
         await Promise.resolve();
       });
-      expect(screen.getByText("Scoping · waiting for your check")).toBeInTheDocument();
+      expect(screen.getByText("Scoping · waiting for you")).toBeInTheDocument();
       expect(screen.queryByText("Scoping · not started")).not.toBeInTheDocument();
     });
 
@@ -1239,7 +1241,7 @@ describe("StageView", () => {
       act(() => FakeEventSource.emit("stage.start_drafting"));
       await waitFor(() => expect(api.heldPaths.length).toBeGreaterThan(2));
       act(() => api.release("/projects/demo/checkpoints/scoping"));
-      await screen.findByText("Scoping · agent working");
+      await screen.findByText("Scoping · agent drafting");
       await waitFor(() => expect(screen.queryByText(said)).not.toBeInTheDocument());
     });
   });

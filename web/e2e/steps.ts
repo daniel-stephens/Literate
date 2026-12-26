@@ -18,7 +18,9 @@ export async function expectPlace(page: Page, heading: string, ...line: string[]
     if (place) {
       const status = place[2].replaceAll(" ", "_") as Status;
       const pill = facts.getByTestId("position");
-      await expect(pill).toHaveText(placeLabel(place[1], status));
+      // a review with two screening phases names the first one too ("Filter: title & abstract")
+      const words = [placeLabel(place[1], status), placeLabel(place[1], status, [place[1], "filter.fulltext"])];
+      await expect(pill).toHaveText(new RegExp(`^(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`));
       await expect(pill).toHaveAttribute("title", `${place[1]} · ${status}`);
     } else {
       await expect(facts.getByText(part, { exact: true })).toBeVisible();

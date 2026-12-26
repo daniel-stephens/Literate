@@ -443,21 +443,14 @@ export function spentLabel(usd: number): string {
   return `$${usd.toFixed(2)} spent`;
 }
 
-/** How the facts band says where a review is: the stage, its step where it has one, and the
- * status, in words ("Gather: upload · waiting for your check"); "Complete" once it is done. The
- * checkpoint's id is for the pill's title, not its text (#900). */
-export function placeLabel(checkpoint: string, status: Status): string {
+/** How the facts band says where a review is: the stage, its step where it has one (the stage
+ * bar's own words, `stepLabel`), and the status in the words used everywhere (`STATUS_WORDS`),
+ * e.g. "Gather: upload · waiting for you"; "Complete" once it is done. The checkpoint's id is for
+ * the pill's title, not its text (#900). */
+export function placeLabel(checkpoint: string, status: Status, checkpoints?: readonly string[]): string {
   if (checkpoint === "done") return "Complete";
-  const step = GATHER_STEPS[checkpoint] ?? (checkpoint === "filter.fulltext" ? FILTER_STEPS[checkpoint] : undefined);
-  const place = step ? `${stageLabel(stageOf(checkpoint))}: ${step.toLowerCase()}` : stageLabel(stageOf(checkpoint));
-  return `${place} · ${PLACE_STATUS[status]}`;
+  const step = stepLabel(checkpoint, checkpoints);
+  const stage = stageLabel(stageOf(checkpoint));
+  const place = step ? `${stage}: ${step.toLowerCase()}` : stage;
+  return `${place} · ${STATUS_WORDS[status].toLowerCase()}`;
 }
-
-const PLACE_STATUS: Record<Status, string> = {
-  not_started: "not started",
-  drafting: "agent working",
-  awaiting_review: "waiting for your check",
-  approved: "approved",
-  sent_back: "sent back",
-  failed: "failed",
-};

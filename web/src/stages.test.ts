@@ -60,11 +60,16 @@ describe("the approve button (H9-3b)", () => {
 });
 
 describe("placeLabel (#900)", () => {
-  it("says where a review is in words, with the step where a stage has one", () => {
-    expect(placeLabel("scoping", "awaiting_review")).toBe("Scoping · waiting for your check");
+  it("says where a review is in the stage bar's and the status words", () => {
+    expect(placeLabel("scoping", "awaiting_review")).toBe("Scoping · waiting for you");
     expect(placeLabel("gather.upload", "not_started")).toBe("Gather: upload · not started");
-    expect(placeLabel("filter", "drafting")).toBe("Filter · agent working");
-    expect(placeLabel("filter.fulltext", "sent_back")).toBe("Filter: full text · sent back");
+    expect(placeLabel("filter", "drafting")).toBe("Filter · agent drafting");
     expect(placeLabel("done", "approved")).toBe("Complete");
+  });
+
+  it("names both screening phases in a review that has two", () => {
+    const two = ["scoping", "filter", "filter.fulltext", "review"];
+    expect(placeLabel("filter", "awaiting_review", two)).toBe("Filter: title & abstract · waiting for you");
+    expect(placeLabel("filter.fulltext", "sent_back", two)).toBe("Filter: full text · sent back");
   });
 });
