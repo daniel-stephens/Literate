@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { CanWrite, type Role, READ_ONLY } from "./access";
 import AmendProtocol from "./AmendProtocol";
 import { api, type Draft, type ProjectStatus } from "./api";
-import { useProjectEvents } from "./events";
+import { useProjectBursts } from "./events";
 import { useLoadOrder } from "./data/useLoadOrder";
 import DatabaseConnection from "./features/project/DatabaseConnection";
 import Tabs, { panelId, TabPanel, tabId } from "./components/Tabs";
@@ -138,8 +138,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const view = onView ? (shownView ?? null) : ownView;
   const setView = onView ?? setOwnView;
 
-  // anything recorded by the agent, the CLI or another tab reloads the view
-  useProjectEvents(slug, () => setRevision((n) => n + 1));
+  // anything recorded by the agent, the CLI or another tab reloads the view: once per burst, as a
+  // run records several events at once (H14-3c); a person's own action reloads at once by itself
+  useProjectBursts(slug, () => setRevision((n) => n + 1));
 
   useEffect(() => {
     // a load that completes is shown unless a later one has been (useLoadOrder): a newer load
@@ -699,7 +700,10 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                   canDraft={status.status !== "awaiting_review" && status.status !== "approved"}
                   folded={draft?.version != null || status.status === "drafting"}
                   none="No directions were explored for this review. They are offered before the first draft."
-                  onStarted={(message) => setNotice(message)}
+                  onStarted={(message) => {
+                    setNotice(message);
+                    setRevision((n) => n + 1); // the person's own action: read again now, not after the burst
+                  }}
                   onDrafting={() => setScopingTab("protocol")} // the draft arrives under Protocol
                   onError={(message) => setError(message)}
                 />

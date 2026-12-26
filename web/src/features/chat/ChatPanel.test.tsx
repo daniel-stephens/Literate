@@ -704,3 +704,20 @@ describe("ChatPanel", () => {
     await waitFor(() => expect(screen.queryByText("2020 to date", { selector: "p" })).not.toBeInTheDocument());
   });
 });
+
+describe("quiet live updates (H14-3c)", () => {
+  it("reads the messages once for a burst of events, not once per event", async () => {
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" />);
+    await openChat();
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([url, init]) => url === "/api/projects/demo/chat" && (init?.method ?? "GET") === "GET").length;
+    await waitFor(() => expect(reads()).toBe(1));
+    for (const kind of ["agent.run", "stage.submit", "agent.run"]) {
+      act(() => FakeEventSource.emit(kind));
+      await act(async () => {}); // each event drawn on its own: a read per event would start here
+    }
+    await waitFor(() => expect(reads()).toBe(2));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(reads()).toBe(2);
+  });
+});

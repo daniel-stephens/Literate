@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useLoad, useProjectLoad } from "./useLoad";
+import { BURST_QUIET_MS } from "../events";
 
 /** A load whose answers the test gives one at a time, in any order. */
 function held<T>() {
@@ -180,11 +181,17 @@ describe("useProjectLoad (H14-2a)", () => {
     await waitFor(() => expect(result.current.data).toBe("answer 1"));
     expect(FakeEventSource.sources).toHaveLength(1);
     expect(FakeEventSource.sources[0].url).toContain("/projects/demo/events");
-    act(() => FakeEventSource.sources[0].emit("agent.run"));
-    await act(async () => {});
+    const past = () => act(() => new Promise((resolve) => setTimeout(resolve, BURST_QUIET_MS + 100)));
+    act(() => FakeEventSource.sources[0].emit("agent.run")); // a burst of only kinds not asked for
+    await past();
     expect(load).toHaveBeenCalledTimes(1);
-    act(() => FakeEventSource.sources[0].emit("stage.approve"));
+    // a burst of kinds asked for and not, several asked for: one reload (H14-3c)
+    for (const kind of ["agent.run", "stage.approve", "job.done", "stage.approve"]) {
+      act(() => FakeEventSource.sources[0].emit(kind));
+      await act(async () => {}); // each event drawn on its own, as the stream delivers them
+    }
     await waitFor(() => expect(result.current.data).toBe("answer 2"));
+    await past();
     expect(load).toHaveBeenCalledTimes(2);
   });
 
