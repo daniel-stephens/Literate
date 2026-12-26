@@ -533,6 +533,14 @@ class PostgresStore:
         """Ids of every paper, sorted."""
         return self._keys(m.PaperRow, "paper_id")
 
+    def read_papers(self) -> list[PaperRecord]:
+        """Every paper, sorted by id, in one query (#548)."""
+        rows = m.PaperRow.objects.filter(project_id=self._id).order_by("paper_id")
+        return [
+            _valid(PaperRecord, record, f"paper {paper_id}")
+            for paper_id, record in rows.values_list("paper_id", "record")
+        ]
+
     def has_paper(self, paper_id: str) -> bool:
         """Whether the paper exists."""
         validate_id(paper_id, "paper id")

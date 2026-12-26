@@ -371,8 +371,7 @@ def paper_of(store: Store, paper_id: str) -> PaperRecord:
 def list_papers(ctx: ApiContext, slug: str) -> dict[str, Any]:
     """``GET …/papers``: every paper in the library, without abstracts."""
     store = ctx.store(slug)
-    papers = [store.read_paper(paper_id) for paper_id in store.list_papers()]
-    return {"papers": [paper_summary(p) for p in papers]}
+    return {"papers": [paper_summary(p) for p in store.read_papers()]}
 
 
 def get_paper(ctx: ApiContext, slug: str, paper_id: str) -> dict[str, Any]:

@@ -347,3 +347,16 @@ def test_only_a_duplicate_key_is_reported_as_existing(
         store.create_search_run(SearchRun(run_id="r2", database="a", query="x"))
     with pytest.raises(IntegrityError):
         store.add_attachment("a.md", b"x", "text")
+
+
+def test_the_library_is_read_in_one_query(db: None, tmp_path: Path) -> None:
+    """#548: ``GET …/papers`` read the library one paper at a time, 2,000 queries for 2,000 papers."""
+    from django.test.utils import CaptureQueriesContext
+
+    store = _store_type().create(tmp_path, "big", "Big", "systematic")
+    for i in range(30):
+        store.write_paper(paper(f"p{i:02d}"))
+    with CaptureQueriesContext(connection) as queries:
+        papers = store.read_papers()
+    assert [p.id for p in papers] == [f"p{i:02d}" for i in range(30)]
+    assert len(queries) == 1
