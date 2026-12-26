@@ -143,7 +143,9 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
     setWasOpen(open !== null);
     if (open !== null) setKept(open.study);
   }
-  const { ref: rowsRef, pieces } = useVisibleRows(rows.length, { rowHeight: 120, keep: rows.findIndex((r) => r.study_id === kept) });
+  // a study's open "Correct design" form keeps its row too, so scrolling away never unmounts it
+  const keepStudy = designing?.study ?? kept;
+  const { ref: rowsRef, pieces } = useVisibleRows(rows.length, { rowHeight: 120, keep: rows.findIndex((r) => r.study_id === keepStudy) });
   // the order j and k walk: row by row, each study's judgements as the API orders them
   const queue = useMemo(() => rows.flatMap((s) => s.judgements.map((r) => ({ study: s.study_id, item: r.item_id, open: isOpen(r) }))), [rows]);
   const openStudy = open ? rows.find((s) => s.study_id === open.study) ?? null : null;
