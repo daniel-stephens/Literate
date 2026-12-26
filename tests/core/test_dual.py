@@ -455,3 +455,25 @@ def test_a_verdict_on_an_undecided_paper_reads_the_decisions_once_and_nothing_el
     assert "events" in reads
     monkeypatch.undo()
     assert _revealed(flow) == [("p1", FILTER_AGENT, True)]
+
+
+def test_a_verdict_after_a_criteria_change_reveals_nothing_decided_under_the_old_ones(
+    tmp_path: Path,
+) -> None:
+    """#822: the person decided p1 blind under v1; changed criteria are adopted as v2, so that
+    decision no longer counts, and the agent's new verdict on p1 is no showing after a blind
+    decision under the criteria in force."""
+    from literate.core.dual import record_verdict
+    from literate.core.protocol import Criterion, protocol_to_yaml
+    from tests.stages.test_filter import PROTOCOL
+
+    flow = project(tmp_path)
+    person_screens(flow, {"p1": "include"})
+    assert flow.store.read("decisions")[-1].blind
+    new = PROTOCOL.model_copy(
+        update={"inclusion": (Criterion(id="I1", text="Evaluates a large model"),)}
+    )
+    flow.store.write_version("protocol", protocol_to_yaml(new))
+    flow.store.update_meta(protocol_version=2)  # as an amendment adopts it
+    record_verdict(flow.store, _verdict(flow, "p1", "exclude"))
+    assert _revealed(flow) == []
