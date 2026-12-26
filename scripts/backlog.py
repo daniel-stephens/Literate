@@ -95,35 +95,27 @@ def ready(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def stuck(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The ``todo`` items that cannot start however the work in progress goes (#780), in file
-    order: one with a ``blocked`` dependency anywhere down its chain, or one that is not ready
-    and whose chain reaches no ``open`` item and no ``todo`` item that is ready."""
+    order: those with a ``blocked`` item anywhere down their chain of dependencies, followed
+    transitively through items of every status (so an ``open`` item that waits on a blocked one
+    counts as stuck too). A loaded backlog has no cycles (:func:`validate`), so every other chain
+    ends at a ready ``todo`` item or an ``open`` one, and moves."""
     by_id = {i["id"]: i for i in items}
-    can_start = {i["id"] for i in ready(items)}
 
-    def chain(item: dict[str, Any]) -> list[dict[str, Any]]:
-        """Every dependency of ``item``, followed transitively, each once."""
-        found: dict[str, dict[str, Any]] = {}
+    def blocked(item: dict[str, Any]) -> bool:
+        """Whether a dependency of ``item``, followed transitively, is ``blocked``."""
+        seen: set[str] = set()
         todo = list(item.get("depends_on", []))
         while todo:
             dep = todo.pop()
-            if dep in found or dep not in by_id:
+            if dep in seen or dep not in by_id:
                 continue
-            found[dep] = by_id[dep]
+            seen.add(dep)
+            if by_id[dep]["status"] == "blocked":
+                return True
             todo.extend(by_id[dep].get("depends_on", []))
-        return list(found.values())
+        return False
 
-    out = []
-    for item in items:
-        if item["status"] != "todo":
-            continue
-        deps = chain(item)
-        blocked = any(d["status"] == "blocked" for d in deps)
-        moving = item["id"] in can_start or any(
-            d["status"] == "open" or d["id"] in can_start for d in deps
-        )
-        if blocked or not moving:
-            out.append(item)
-    return out
+    return [i for i in items if i["status"] == "todo" and blocked(i)]
 
 
 def set_status(path: Path, item_id: str, status: str, issue: int | None, pr: int | None) -> None:

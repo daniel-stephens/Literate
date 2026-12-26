@@ -160,8 +160,8 @@ def test_stuck_follows_dependencies_down_the_chain_and_stops_at_a_blocked_one() 
     # a blocked item anywhere down the chain: both waiting items are stuck
     chain = [item("a", "blocked"), item("b", "todo", "a"), item("c", "todo", "b")]
     assert names(chain) == ["b", "c"]
-    # nothing open and nothing ready down the chain: stuck
-    assert names([item("a", "todo", "b"), item("b", "todo", "a")]) == ["a", "b"]
+    # an open item that waits on a blocked one: what waits on it is stuck too
+    assert names([item("a", "blocked"), item("b", "open", "a"), item("c", "todo", "b")]) == ["c"]
     # a ready item itself is never stuck
     assert names([item("a", "done"), item("b", "todo", "a")]) == []
 
