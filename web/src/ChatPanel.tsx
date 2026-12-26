@@ -194,6 +194,8 @@ export default function ChatPanel({
     scoping && pending && canWrite && !sending && jobId === null && messages[messages.length - 1]?.role === "agent";
 
   const showing = !hidden;
+  // the list is drawn once the stage is known, or its read failed (the early return below)
+  const drawn = place !== null || error !== null;
   // The panel is also shown and hidden by moving between stages (Filter and Review start it
   // hidden): what is on screen is read, and the cursor goes to the box only when the Chat button
   // brought the panel back, not when a stage did.
@@ -204,7 +206,9 @@ export default function ChatPanel({
     const empty = messages.length === 0 && jobId === null; // the welcome reads from the top
     // the yes / not quite buttons come from another read than the messages: scroll for them too
     if (showing && list.current && !empty) list.current.scrollTop = list.current.scrollHeight;
-  }, [showing, messages.length, jobId, askToConfirm]);
+    // the list is drawn only once the review's stage is known, which may come after the
+    // messages: scroll then too, or a reloaded page opens the chat at its first message (#858)
+  }, [showing, messages.length, jobId, askToConfirm, drawn]);
 
   // the person's own documents, shown and attached where scoping happens
   useEffect(() => {
@@ -423,7 +427,7 @@ export default function ChatPanel({
         ? "The protocol is approved."
         : "Ask about the review, its papers or what to do next.";
 
-  if (place === null && error === null) return null; // which stage is shown is not known yet
+  if (!drawn) return null; // which stage is shown is not known yet
 
   /** One of the person's own answers in the interview, which they may reword now. */
   const canEdit = (m: ChatMessage) =>
