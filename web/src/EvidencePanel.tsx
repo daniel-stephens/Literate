@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cannot } from "./access";
 import { api, type Paper } from "./api";
+import { TabEdge, useFocusBackAcross, useTabInside } from "./components/focus";
 import PaperSource from "./PaperSource";
 import { CHECK_HELP, CHECK_WORDS, type AnswerFact, type Question } from "./reviewView";
 
@@ -66,7 +67,11 @@ export default function EvidencePanel(props: Props) {
   }, [unsaved, noteUnsaved, onUnsaved]);
   useEffect(() => () => onUnsaved?.(false, false), [onUnsaved]); // gone with the panel
   const close = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const pressedOutside = useRef(false); // a selection dragged out of the panel must not close it
+  // Tab stays inside while it is open, and closing gives focus back to what opened it (#762)
+  useTabInside(panel, close);
+  useFocusBackAcross("evidence");
 
   useEffect(() => {
     close.current?.focus();
@@ -91,12 +96,15 @@ export default function EvidencePanel(props: Props) {
       }}
     >
       <aside
+        ref={panel}
         className="viewer evidence"
         role="dialog"
         aria-modal="true"
         aria-label={`${question.id} for ${paper.title}`}
+        data-focus-chain="evidence"
         onClick={(event) => event.stopPropagation()}
       >
+        <TabEdge box={panel} />
         <header className="viewer-head">
           <div>
             <p className="eyebrow">
@@ -239,6 +247,7 @@ export default function EvidencePanel(props: Props) {
             }
           />
         </div>
+        <TabEdge box={panel} end />
       </aside>
     </div>
   );

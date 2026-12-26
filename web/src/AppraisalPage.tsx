@@ -20,6 +20,7 @@ import {
   type Paper,
   type ProjectStatus,
 } from "./api";
+import { TabEdge, useFocusBackAcross, useTabInside } from "./components/focus";
 import PaperSource from "./PaperSource";
 import { Working } from "./PaperUpload";
 import { CHECK_HELP, CHECK_WORDS, type AnswerFact } from "./reviewView";
@@ -534,6 +535,10 @@ function JudgementPanel({
   );
   const [refused, setRefused] = useState<string | null>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  // Tab stays inside while it is open, and closing gives focus back to what opened it (#762)
+  useTabInside(panel, close);
+  useFocusBackAcross("appraisal");
   const canConfirm = editable && named && !busy && editing === null && isOpen(record) && !gap;
   const confirmKey = useRef(() => {});
   useEffect(() => {
@@ -608,12 +613,15 @@ function JudgementPanel({
       }}
     >
       <aside
+        ref={panel}
         className="viewer evidence"
         role="dialog"
         aria-modal="true"
         aria-label={`${criterion.id} for ${title}`}
+        data-focus-chain="appraisal"
         onClick={(event) => event.stopPropagation()}
       >
+        <TabEdge box={panel} />
         <header className="viewer-head">
           <div>
             <p className="eyebrow">
@@ -838,6 +846,7 @@ function JudgementPanel({
             onTake={(text, page) => setEditing((now) => (now ? { ...now, quote: text, page } : now))}
           />
         </div>
+        <TabEdge box={panel} end />
       </aside>
     </div>
   );
