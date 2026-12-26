@@ -442,7 +442,7 @@ export function LibraryWorkspace({ slug, person, papers: count, canUpload, onCha
         <div className="workspace-table">
           <table className="data library-table" aria-rowcount={shown.length + 1}>
             <thead>
-              <tr>
+              <tr aria-rowindex={1}>
                 {header("title", "Title")}
                 {header("year", "Year", "num")}
                 {header("pages", "Pages", "num")}

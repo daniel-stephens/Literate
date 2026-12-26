@@ -1012,6 +1012,9 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(papers().length).toBeGreaterThan(10);
     expect(papers().length).toBeLessThan(100);
     expect(table.querySelector("tr[data-spacer]")).not.toBeNull();
+    // a screen reader hears all 3,000 rows and each drawn row's place (the header is row 1)
+    expect(table).toHaveAttribute("aria-rowcount", "3001");
+    expect(within(table).getByRole("button", { name: "Paper 0000" }).closest("tr")).toHaveAttribute("aria-rowindex", "2");
     // a paper far down is drawn once the title box narrows the list to it
     await userEvent.type(within(region).getByRole("searchbox"), "Paper 2999");
     expect(papers().map((b) => b.textContent)).toEqual(["Paper 2999"]);
