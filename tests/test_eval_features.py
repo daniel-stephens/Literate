@@ -139,6 +139,7 @@ def test_eval_features_runs_end_to_end_and_writes_three_sections(
     assert first["placements"] and {"page", "line", "text"} <= set(first["placements"][0])
     check = data["model_check"]
     assert check["good"]["n"] == 10 and check["good"]["kappa"] == 1.0
+    assert check["sample"] == "originals_and_copies"  # five originals: too few alone (#644)
     assert check["weak"]["model"] == WEAK_MODEL and check["weak"]["cost_usd"] == 0.0
     assert check["passed"] == margin_passes(1.0, check["weak"]["kappa"], 0.3)
     runs = [e["run"] for e in data["cost_estimate"]]
@@ -409,3 +410,37 @@ def test_placements_match_the_planted_text_when_two_lines_share_a_page() -> None
         planted, placements = plant(pages, ("FIRST", "SECOND", "THIRD"), key)
         rows = planted[0].text.split("\n")
         assert all(rows[pl.line] == pl.text for pl in placements), key
+
+
+def test_with_enough_originals_the_model_check_samples_them_alone(
+    tmp_path: Path, labels: Path
+) -> None:
+    """#644: ten labelled papers are enough for the check, so its sample holds no planted copy
+    and its kappa measures the model alone."""
+    from literate.core.model_check import MIN_DECIDED
+
+    folder = tmp_path / "many"
+    folder.mkdir()
+    pdfs, lines = [], ["provisional: true", "labels:"]
+    for n in range(MIN_DECIDED):
+        name = f"paper{n}.pdf"
+        topic = "weather forecasting with radar" if n % 3 == 0 else "LLM agents on long stories"
+        (folder / name).write_bytes(make_pdf([[f"Paper {n}", f"Paper {n} studies {topic}."]]))
+        pdfs.append(folder / name)
+        decision = "exclude" if n % 3 == 0 else "include"
+        lines.append(f"  - {{file: {name}, decision: {decision}, reason: by hand}}")
+    many = tmp_path / "many.yaml"
+    many.write_text("\n".join(lines) + "\n")
+    result = _run(tmp_path, pdfs, many, seed=3)
+    assert result.stopped is None and result.model_check is not None
+    check = result.model_check
+    assert check.sample == "originals" and check.good.n == MIN_DECIDED
+    copies = {copy_id(p.paper_id) for p in result.planted.papers}  # type: ignore[union-attr]
+    from literate.core.decisions import latest_human_decisions
+
+    store_dir = tmp_path / "projects"
+    assert store_dir.exists() and copies  # the copies exist, but no person decided them
+    from literate.core.store import ProjectStore
+
+    store = ProjectStore.open(store_dir, result.slug)
+    assert not copies & set(latest_human_decisions(store))
