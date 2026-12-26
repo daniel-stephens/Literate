@@ -144,4 +144,29 @@ describe("ReportingDetails", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("needs a human id");
     await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ registration: null, funding: "None" }));
   });
+
+  it("keeps Save enabled and focused while saving, and a second press sends nothing (#780)", async () => {
+    const calls = server(NONE);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (init?.method === "PUT") await held; // the save is still going
+      return base(url, init);
+    });
+    render(<ReportingDetails slug="demo" person="dana" />);
+    await userEvent.type(await screen.findByLabelText("Funding"), "NIST internal");
+    const save = screen.getByRole("button", { name: "Save" });
+    save.focus();
+    await userEvent.keyboard("{Enter}");
+    // saving: not disabled (focus stays on it in a browser), said to be unavailable, and inert
+    expect(save).not.toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    release();
+    await waitFor(() => expect(save).toHaveAttribute("aria-disabled", "false"));
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+    expect(save).toHaveFocus();
+  });
 });

@@ -108,7 +108,7 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!partial) void save(form);
+          if (!partial && !busy) void save(form); // a second press while saving sends nothing
         }}
       >
         <div className="form-row">
@@ -152,7 +152,9 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
           </p>
         )}
         <div className="actions">
-          <button type="submit" disabled={!named || busy || partial}>
+          {/* busy is aria-disabled, not disabled: a browser moves focus off a control that becomes
+              disabled and does not bring it back, so a keyboard Save would lose focus (#780) */}
+          <button type="submit" disabled={!named || partial} aria-disabled={busy}>
             {busy ? "Saving…" : "Save"}
           </button>
           {saved && <span className="quiet">Saved.</span>}
