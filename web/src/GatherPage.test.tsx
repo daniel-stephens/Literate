@@ -1213,7 +1213,11 @@ describe("Gather page with searching switched off (H2-16b)", () => {
       draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
     });
     await openGather();
-    expect(await screen.findByText(/Approve it to move on to screening the papers/)).toBeInTheDocument();
+    expect(await screen.findByText(/approves it with your name and moves on to screening/)).toBeInTheDocument();
+    // one way to approve the library: its own Next, not a second bar under the page (H14-4)
+    expect(screen.getByRole("button", { name: /Next: screen the papers/ })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Your decision" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve the library" })).not.toBeInTheDocument();
   });
 });
 

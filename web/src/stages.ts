@@ -361,8 +361,8 @@ function gatherStep(status: ProjectStatus): NextStep {
     if (checkpoint === "gather.upload") {
       return awaiting
         ? {
-            title: "Check the library, then approve",
-            body: "Approve it to move on to screening the papers. Drop more PDFs on the library below to add papers.",
+            title: "Check the library, then go on",
+            body: "Next: screen the papers, below, approves it with your name and moves on to screening. Drop more PDFs on the library to add papers.",
             tone: "you",
           }
         : {
@@ -380,8 +380,8 @@ function gatherStep(status: ProjectStatus): NextStep {
   if (checkpoint === "gather.upload") {
     return awaiting
       ? {
-          title: "Check the library, then approve",
-          body: "Approve it to move on to the database searches. Upload more in the Library panel to add papers.",
+          title: "Check the library, then go on",
+          body: "Next: search the databases, below, approves it with your name and the agent drafts a query for each database. Upload more in the Library panel to add papers.",
           tone: "you",
         }
       : {
