@@ -7,6 +7,7 @@ import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft } from "./protocolEdits";
 import { stageLabel } from "../../stages";
 import { useCanAct, READ_ONLY } from "../../access";
+import { useLoadOrder } from "../../data/useLoadOrder";
 
 interface Props {
   slug: string;
@@ -57,23 +58,23 @@ export default function AmendProtocol({ slug, person, text, protocol, revision, 
   const [history, setHistory] = useState<Amendment[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const named = useCanAct(person);
+  const loads = useLoadOrder();
 
   useEffect(() => {
-    let current = true;
+    // a newer read does not drop this one, so a run's events cannot keep the history old (#903)
+    const { seq, take } = loads.start(slug);
     api
       .amendments(slug)
       .then((loaded) => {
-        if (!current) return;
+        if (!take()) return;
         setHistory(loaded.amendments);
         setLoadError(null);
       })
       .catch((err: Error) => {
-        if (current) setLoadError(err.message); // "none" and "could not load" must look different
+        // "none" and "could not load" must look different; not while a later read may still answer
+        if (seq === loads.started() && take()) setLoadError(err.message);
       });
-    return () => {
-      current = false;
-    };
-  }, [slug, revision]);
+  }, [slug, revision, loads]);
 
   // the protocol was amended elsewhere (another tab, the CLI) while this edit was open: saving
   // the old text would quietly undo that amendment
