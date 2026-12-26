@@ -187,22 +187,30 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [past, setPast] = useState<{ stage: string; draft: Draft } | null>(null);
   // the adopted protocol, kept once read so an open Amend form survives a look at another stage
   const [adopted, setAdopted] = useState<Draft | null>(null);
+  // the last re-read of it failed: the Amend form says the version could not be checked (#324)
+  const [adoptedUnchecked, setAdoptedUnchecked] = useState(false);
   const keepsAdopted = adopted !== null;
+  // while Scoping itself is shown past its checkpoint, the effect below reads the same draft
+  const scopingShown = pastStage === "scoping";
   useEffect(() => {
     // re-read it on every recorded event, on any stage: an amendment made elsewhere while the form
     // was hidden must show as stale the moment the person comes back, not after a reload
-    if (!keepsAdopted) return;
+    if (!keepsAdopted || scopingShown) return;
     let current = true;
     api
       .draft(slug, "scoping")
       .then((loaded) => {
-        if (current) setAdopted(loaded);
+        if (!current) return;
+        setAdopted(loaded);
+        setAdoptedUnchecked(false);
       })
-      .catch(() => {}); // the copy already held stays; the stage view reports a failing project
+      .catch(() => {
+        if (current) setAdoptedUnchecked(true); // the copy held stays, said to be unchecked
+      });
     return () => {
       current = false;
     };
-  }, [slug, keepsAdopted, revision]);
+  }, [slug, keepsAdopted, scopingShown, revision]);
   useEffect(() => {
     if (pastStage === null) return;
     let current = true;
@@ -211,9 +219,15 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
       .then((loaded) => {
         if (!current) return;
         setPast({ stage: pastStage, draft: loaded });
-        if (pastStage === "scoping") setAdopted(loaded);
+        if (pastStage === "scoping") {
+          setAdopted(loaded);
+          setAdoptedUnchecked(false);
+        }
       })
-      .catch(() => {}); // the note above still says what the stage was; nothing to read is fine
+      .catch(() => {
+        // the note above still says what the stage was; for Scoping, the Amend form says too
+        if (current && pastStage === "scoping") setAdoptedUnchecked(true);
+      });
     return () => {
       current = false;
     };
@@ -550,6 +564,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                     person={person}
                     text={adopted.text}
                     protocol={adopted.protocol}
+                    version={adopted.version}
+                    checkFailed={adoptedUnchecked}
                     revision={revision}
                     onDone={(message) => {
                       setNotice(message);

@@ -907,6 +907,36 @@ describe("StageView", () => {
     expect(screen.getByText("Protocol v1")).toBeInTheDocument(); // the adopted protocol stays readable
   });
 
+  it("reads the adopted protocol once per change while Scoping is shown, and says when a re-read fails (#324)", async () => {
+    const later = status({ checkpoint: "gather.upload", status: "drafting", protocol_version: 1 });
+    const reading = { fails: false };
+    mockApi((method, path) => {
+      if (method === "GET" && path === "/projects/demo") return [200, later];
+      if (method === "GET" && path === "/projects/demo/checkpoints/scoping")
+        return reading.fails
+          ? [500, { detail: "the server is restarting" }]
+          : [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL }];
+      if (method === "GET" && path === "/projects/demo/protocol/amendments") return [200, { amendments: [] }];
+      if (method === "GET" && path === "/projects/demo/checkpoints/gather.upload")
+        return [200, { slug: "demo", checkpoint: "gather.upload", papers: [] }];
+      return [404, { detail: `unexpected ${method} ${path}` }];
+    });
+    const reads = () => calls.filter((c) => c.method === "GET" && c.path === "/projects/demo/checkpoints/scoping").length;
+    render(<StageView slug="demo" person="dana" view="scoping" onView={() => {}} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Amend the protocol" }));
+    const before = reads();
+    act(() => FakeEventSource.emit("protocol.amended")); // recorded: the page reads again
+    await waitFor(() => expect(reads()).toBe(before + 1)); // once, not once for each effect
+    expect(screen.queryByText(/Could not check the current version/)).toBeNull();
+    reading.fails = true;
+    act(() => FakeEventSource.emit("protocol.amended"));
+    expect(await screen.findByText(/Could not check the current version/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Protocol text")).toHaveValue(PROTOCOL); // the edit stays open
+    reading.fails = false;
+    act(() => FakeEventSource.emit("protocol.amended"));
+    await waitFor(() => expect(screen.queryByText(/Could not check the current version/)).toBeNull());
+  });
+
   it("keeps an open amendment across stages and flags one made elsewhere meanwhile", async () => {
     const later = status({ checkpoint: "gather.upload", status: "drafting", protocol_version: 1 });
     const adopted = { text: PROTOCOL };

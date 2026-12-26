@@ -18,6 +18,10 @@ interface Props {
   protocol?: unknown;
   /** Bumped by the page when anything changed, to reload the amendments. */
   revision: number;
+  /** The adopted version ``text`` is, sent with the amendment so a stale one is refused (#324). */
+  version?: number | null;
+  /** The page's last re-read of the adopted protocol failed: ``text`` may not be current. */
+  checkFailed?: boolean;
   /** The amendment is saved: reload and say what happened. */
   onDone: (message: string) => void;
 }
@@ -38,10 +42,12 @@ export function amendedMessage(a: Amendment): string {
   return `${saved} The change touches ${stageLabel(a.went_back_to)}, so the review is back there for your check; unchanged work is kept.`;
 }
 
-export default function AmendProtocol({ slug, person, text, protocol, revision, onDone }: Props) {
+export default function AmendProtocol({ slug, person, text, protocol, revision, version, checkFailed, onDone }: Props) {
   const [editing, setEditing] = useState(false);
   /** The adopted protocol the open edit started from: another amendment changes ``text``. */
   const [base, setBase] = useState<string | null>(null);
+  /** Its version, sent with the amendment: the server refuses it if another is in force (#324). */
+  const [baseVersion, setBaseVersion] = useState<number | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +82,7 @@ export default function AmendProtocol({ slug, person, text, protocol, revision, 
   function open() {
     setEditing(true);
     setBase(text);
+    setBaseVersion(version ?? null);
     setError(null);
     setOpened((n) => n + 1);
   }
@@ -85,9 +92,10 @@ export default function AmendProtocol({ slug, person, text, protocol, revision, 
     setBusy(true);
     setError(null);
     try {
-      const amendment = await api.amend(slug, person.trim(), edited, reason.trim());
+      const amendment = await api.amend(slug, person.trim(), edited, reason.trim(), baseVersion);
       setEditing(false);
       setBase(null);
+      setBaseVersion(null);
       setReason("");
       onDone(amendedMessage(amendment));
     } catch (err) {
@@ -142,6 +150,12 @@ export default function AmendProtocol({ slug, person, text, protocol, revision, 
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
+          {editing && checkFailed && !stale && (
+            <p className="hint" role="status">
+              Could not check the current version of the protocol just now. If it was amended meanwhile, saving is
+              refused and you can start again from it.
+            </p>
+          )}
           {stale && (
             <p className="error" role="alert">
               The protocol was amended while you were editing. Start again from the current version so that amendment
