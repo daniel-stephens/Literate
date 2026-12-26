@@ -229,3 +229,102 @@ def test_the_command_writes_the_result(
     _expected_ft_and_combined(result)
     with pytest.raises(SystemExit):
         main(["eval-headtohead", "screen", "--papers", str(papers)])  # --key is required
+
+
+def test_each_estimate_row_carries_its_real_spend(tmp_path: Path, papers: Path) -> None:
+    """#924 review: each row's spend is that step's, and together they make the run's total."""
+    result = run_screen(tmp_path / "p", KEY, papers, _runtime, model="gpt-4.1-mini", max_usd=5)
+    rows = {e.run: e for e in result.cost_estimate}
+    assert all(e.spent_usd > 0 for e in rows.values())
+    assert abs(sum(e.spent_usd for e in rows.values()) - result.total_cost_usd) < 1e-6
+    assert all(e.inside == (e.low_usd <= e.spent_usd <= e.high_usd) for e in rows.values())
+
+
+def test_a_run_whose_scoping_always_fails_says_so_and_scores_nothing(
+    tmp_path: Path, papers: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#924 review: the step fails every attempt; the run stops there, says why, and no stage is
+    scored (undecided counts as kept, so scoring it would show recall 1.0); the command writes
+    the result and exits 1."""
+    from literate.cli import main
+
+    def broken(tracker: Any) -> FakeRuntime:
+        return FakeRuntime(lambda messages: FakeTurn.failure("the model is down"), tracker)
+
+    result = run_screen(tmp_path / "p", KEY, papers, broken, slug="down", model="fake-1")
+    assert result.stopped is not None and result.stopped.startswith("scoping: EvalError")
+    assert "failed 3 times" in result.stopped and result.reached == "scoping"
+    assert result.screening.model_dump() == {
+        "title_abstract": None, "full_text": None, "combined": None,
+    }  # fmt: skip
+    assert result.title_abstract == ()
+    monkeypatch.setattr("literate.cli.make_runtime", lambda name, tracker, **kw: broken(tracker))
+    out = tmp_path / "down.json"
+    args = ["screen", "--key", str(KEY), "--papers", str(papers), "--slug", "down-cli"]
+    args += ["--runtime", "fake", "--model", "fake-1", "--out", str(out)]
+    assert main(["--projects-dir", str(tmp_path / "p"), "eval-headtohead", *args]) == 1
+    assert HeadToHeadResult.model_validate_json(out.read_text()).stopped is not None
+
+
+def test_a_run_stopped_by_the_budget_scores_what_was_decided(
+    tmp_path: Path, papers: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#924 review: the budget runs out before full-text screening (each call is refused when
+    its estimate, about $0.007 for a full-text paper on gpt-4.1-mini, would cross it): the run
+    stops there, says so, and scores the title/abstract decisions it made."""
+    monkeypatch.setenv("LITERATE_BUDGET_USD", "0.008")
+    result = run_screen(tmp_path / "p", KEY, papers, _runtime, slug="poor", model="gpt-4.1-mini")
+    assert result.stopped is not None and result.stopped.startswith("fulltext:")
+    assert "budget" in result.stopped
+    ta = result.screening.title_abstract
+    assert ta is not None and ta.undecided == 0 and (ta.tp, ta.fn, ta.fp, ta.tn) == (2, 0, 1, 1)
+    undecided_ft = [r for r in result.full_text if r.agent is None]
+    assert result.screening.full_text is None or undecided_ft  # stopped part-way, or before
+
+
+def _big_key(tmp_path: Path, n: int) -> tuple[Path, Path]:
+    """A key of ``n`` papers (the first half included) and its PDFs."""
+    import hashlib
+
+    key, pdfs = tmp_path / "bigkey", tmp_path / "bigpdfs"
+    pdfs.mkdir()
+    shutil.copytree(KEY, key)
+    listed = yaml.safe_load((key / "papers.yaml").read_text())
+    rows = []
+    for i in range(n):
+        name = f"p{i:02d}"
+        data = make_pdf([[f"Paper {name}", f"Study text of {name}."]])
+        (pdfs / f"{name}.pdf").write_bytes(data)
+        decision = "include" if i < n // 2 else "exclude"
+        rows.append({"key": name, "title": f"Paper {name}", "doi": None, "file": f"{name}.pdf",
+                     "sha256": hashlib.sha256(data).hexdigest(), "decision": decision,
+                     "reason": None})  # fmt: skip
+    listed["papers"] = rows
+    (key / "papers.yaml").write_text(yaml.safe_dump(listed))
+    return key, pdfs
+
+
+@pytest.mark.blind_check
+def test_the_blind_check_is_accepted_and_every_paper_screened(tmp_path: Path) -> None:
+    """#924 review: the stand-in labels every paper include, so the blind check on the papers
+    after the calibration sample cannot pass; the driver accepts it with a reason and screens
+    on. More papers than the calibration sample (20) and the check (10) together."""
+    key, pdfs = _big_key(tmp_path, 34)
+
+    def script(messages: list[Any]) -> FakeTurn:
+        first = messages[0].content
+        if "Criteria:\n" not in first:
+            return FakeTurn.final({**SCOPING_OUTPUT, "outcomes": [{"name": "Recall"}]})
+        name = next(f"p{i:02d}" for i in range(34) if f"Study text of p{i:02d}." in first)
+        met = "met" if int(name[1:]) < 17 else "not_met"
+        checks = [{"id": "I1", "verdict": met, "reason": "r"}]
+        checks.append({"id": "E1", "verdict": "not_met", "reason": "r"})
+        out = {"checks": checks, "reason": "r", "confidence": 0.9}
+        return FakeTurn.final({**out, "other_reason": None} if "Full text:" in first else out)
+
+    runtime = lambda t: FakeRuntime(script, t)  # noqa: E731
+    result = run_screen(tmp_path / "p", key, pdfs, runtime, model="fake-1", max_usd=1000)
+    assert result.blind_check_overridden is True and result.stopped is None, result.stopped
+    assert all(r.agent is not None for r in result.title_abstract)
+    ta = result.screening.title_abstract
+    assert ta is not None and (ta.tp, ta.fn, ta.fp, ta.tn) == (17, 0, 0, 17)

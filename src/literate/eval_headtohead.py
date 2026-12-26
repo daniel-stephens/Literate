@@ -11,13 +11,13 @@ PDFs are never committed: :func:`load_key` checks each one in a papers folder by
 
 The scores (:func:`screen_scores`) compare an agent's screening decisions with the review's, per
 stage and combined, with ``unsure`` and undecided counting as kept, since a person sees them next.
+
 :func:`run_screen` (the ``screen`` mode) makes a systematic project on the review's included and
 excluded papers and drives :class:`ProjectFlow` directly: the review's fixed protocol is adopted
 after scoping, the PDFs are uploaded, and the stand-in person supplies only what the app demands
 before it runs: title/abstract labels, which are ``include`` for every paper since every paper
 here reached the published review's full-text stage. The agents' own decisions are what is
-scored (:func:`screen_scores`): per stage and combined, with ``unsure`` and undecided counting as
-kept, since a person sees them next.
+scored.
 
 The run is estimated first, on a throwaway copy: it is refused with nothing written when the high
 end is above ``max_usd``.
@@ -47,7 +47,7 @@ from literate.core.machine import auto_approve_enabled
 from literate.core.models import DecisionValue, PaperRecord
 from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.protocol import protocol_from_yaml
-from literate.eval_features import DEFAULT_MODEL, EstimateCheck
+from literate.eval_features import DEFAULT_MODEL, EstimateCheck, inside
 from literate.evaluation import (
     AUTO,
     STAND_IN,
@@ -308,6 +308,7 @@ class HeadToHeadResult(BaseModel):
 
 
 def _check(run: str, items: int, source: str, low: float, high: float) -> EstimateCheck:
+    """An estimate row before the run; :func:`run_screen` fills its real spend afterwards."""
     return EstimateCheck(
         run=run, items=items, source=source, low_usd=low, high_usd=high, spent_usd=0.0, inside=True
     )
@@ -381,13 +382,29 @@ def run_screen(
     tracker = CostTracker(flow.store, budget_usd=budget_from_env())
     driver = _Driver(flow, tracker, runtime_for(tracker), key, ids, model)
     stopped = None
+    spent: dict[str, float] = {}  # each estimate row's real spend (#924 review)
+    rows = {"scoping": "scoping", "title_abstract": "filter", "fulltext": FULLTEXT}
     for step in (driver.scoping, driver.gather, driver.title_abstract, driver.fulltext):
+        before = tracker.spent_usd
         try:
             step()
         except Exception as exc:  # recorded as the reason the run stopped
             stopped = f"{step.__name__}: {type(exc).__name__}: {exc}"
+        finally:
+            row = rows.get(step.__name__)
+            if row is not None:
+                spent[row] = round(tracker.spent_usd - before, 6)
+        if stopped is not None:
             break
+    estimates = tuple(
+        e.model_copy(update={"spent_usd": s, "inside": inside(s, e.low_usd, e.high_usd)})
+        for e in estimates
+        for s in [spent.get(e.run, 0.0)]
+    )
     ta, ft = driver.judged(FILTER), driver.judged(FULLTEXT)
+    # a stage is scored only once its agent decided something: undecided counts as kept, so a
+    # run that stopped before screening would otherwise show recall 1.0 (#924 review)
+    reached_ta = any(r.agent for r in ta)
     reached_ft = flow.machine.current_checkpoint == FULLTEXT and any(r.agent for r in ft)
     return HeadToHeadResult(
         slug=slug,
@@ -408,11 +425,11 @@ def run_screen(
         blind_check_overridden=driver.overridden,
         adjudicated=driver.adjudicated,
         screening=Screening(
-            title_abstract=screen_scores(ta),
+            title_abstract=screen_scores(ta) if reached_ta else None,
             full_text=screen_scores(ft) if reached_ft else None,
             combined=screen_scores(combined(ta, ft)) if reached_ft else None,
         ),
-        title_abstract=tuple(ta),
+        title_abstract=tuple(ta) if reached_ta else (),
         full_text=tuple(ft) if reached_ft else (),
         total_cost_usd=round(tracker.spent_usd, 6),
         wall_seconds=round(time.perf_counter() - started, 3),
@@ -501,7 +518,8 @@ class _Driver:
             if o.ok or o.stop_reason == "budget":
                 break
         if o is None or not o.ok:
-            raise EvalError(f"full-text screening did not complete: {o and o.stop_reason}")
+            why = "no run" if o is None else f"{o.stop_reason}: {o.reason or ''}"
+            raise EvalError(f"full-text screening did not complete: {why}")
 
     def judged(self, stage: str) -> list[Judged]:
         """Every paper's gold decision and the agent's current one at ``stage``."""
