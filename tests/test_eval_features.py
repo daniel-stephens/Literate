@@ -9,7 +9,9 @@ from typing import Any
 
 import pytest
 
+from literate.core.decisions import latest_human_decisions
 from literate.core.machine import AUTO_APPROVE_ENV
+from literate.core.model_check import MIN_DECIDED
 from literate.core.models import PageText, PaperRecord
 from literate.core.protocol import protocol_from_yaml
 from literate.core.store import ProjectStore
@@ -417,8 +419,6 @@ def test_with_enough_originals_the_model_check_samples_them_alone(
 ) -> None:
     """#644: ten labelled papers are enough for the check, so its sample holds no planted copy
     and its kappa measures the model alone."""
-    from literate.core.model_check import MIN_DECIDED
-
     folder = tmp_path / "many"
     folder.mkdir()
     pdfs, lines = [], ["provisional: true", "labels:"]
@@ -436,11 +436,28 @@ def test_with_enough_originals_the_model_check_samples_them_alone(
     check = result.model_check
     assert check.sample == "originals" and check.good.n == MIN_DECIDED
     copies = {copy_id(p.paper_id) for p in result.planted.papers}  # type: ignore[union-attr]
-    from literate.core.decisions import latest_human_decisions
-
-    store_dir = tmp_path / "projects"
-    assert store_dir.exists() and copies  # the copies exist, but no person decided them
-    from literate.core.store import ProjectStore
-
-    store = ProjectStore.open(store_dir, result.slug)
+    store = ProjectStore.open(tmp_path / "projects", result.slug)
+    assert copies  # the copies exist, but no person decided them
     assert not copies & set(latest_human_decisions(store))
+
+
+def test_an_unsure_label_does_not_count_towards_the_originals_alone(
+    tmp_path: Path, labels: Path
+) -> None:
+    """#644 R1-1: the check counts only include and exclude. Nine of those and one unsure are too
+    few for the originals alone, so the copies are sampled too and the check still runs."""
+    folder = tmp_path / "nine"
+    folder.mkdir()
+    pdfs, lines = [], ["provisional: true", "labels:"]
+    for n in range(MIN_DECIDED):
+        name = f"paper{n}.pdf"
+        topic = "weather forecasting with radar" if n % 3 == 0 else "LLM agents on long stories"
+        (folder / name).write_bytes(make_pdf([[f"Paper {n}", f"Paper {n} studies {topic}."]]))
+        pdfs.append(folder / name)
+        decision = "unsure" if n == 1 else "exclude" if n % 3 == 0 else "include"
+        lines.append(f"  - {{file: {name}, decision: {decision}, reason: by hand}}")
+    nine = tmp_path / "nine.yaml"
+    nine.write_text("\n".join(lines) + "\n")
+    result = _run(tmp_path, pdfs, nine, seed=3)
+    assert result.stopped is None and result.model_check is not None
+    assert result.model_check.sample == "originals_and_copies"

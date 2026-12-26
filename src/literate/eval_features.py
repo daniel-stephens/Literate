@@ -425,7 +425,9 @@ def run_features(
         ]
         # the model check samples the person's decided papers: the originals alone when there
         # are enough, else the copies too, which carry their original's label (#644)
-        alone = len(rows) >= MIN_DECIDED
+        # counted as the check counts: only include and exclude are decided, not unsure
+        decided = sum(1 for _, d, _, _ in rows if d in ("include", "exclude"))
+        alone = decided >= MIN_DECIDED
         flow.decide(
             rows if alone else rows + [(copy_id(p), d, c, r) for p, d, c, r in rows], by=STAND_IN
         )
@@ -438,7 +440,7 @@ def run_features(
         first = measured("filter", None, lambda: screen(both))
         # the noise baseline: outside the cost check, as the estimate counts unscreened papers
         result["planted"] = judge_planted(pairs, first, screen(originals))
-        size = min(MAX_SIZE, len(rows) if alone else 2 * len(rows))
+        size = min(MAX_SIZE, decided if alone else 2 * decided)
         good = measured(
             "screening.model_check",
             size,
