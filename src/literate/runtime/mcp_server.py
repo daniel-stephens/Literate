@@ -59,7 +59,7 @@ def stage_server(
     submitted: list[bool] = []  # the first valid submission stands
     rejected: list[str] = []
 
-    @server.list_tools()  # type: ignore[misc, no-untyped-call]
+    @server.list_tools()  # type: ignore[untyped-decorator, no-untyped-call]
     async def list_tools() -> list[types.Tool]:
         listed = [
             types.Tool(name=s.name, description=s.description, inputSchema=s.parameters)
@@ -70,7 +70,7 @@ def stage_server(
         )
         return listed
 
-    @server.call_tool(validate_input=False)  # type: ignore[misc]  # executor and schema validate
+    @server.call_tool(validate_input=False)  # type: ignore[untyped-decorator]  # executor and schema validate
     async def call_tool(name: str, arguments: dict[str, Any]) -> Any:
         if name == SUBMIT_TOOL:
             if submitted:

@@ -332,7 +332,7 @@ def _end_later(
     return thread
 
 
-@app.task(name="literate.run_job")  # type: ignore[misc]  # Celery is untyped
+@app.task(name="literate.run_job")  # type: ignore[untyped-decorator]  # Celery is untyped
 def run(pk: int) -> None:
     """Run the queued job ``pk`` (the worker's one task); a job that is no longer queued (a second
     message for it, or one already failed) is left alone."""
@@ -548,7 +548,7 @@ def reap_lost(hostname: str, reason: str = CUT_OFF) -> list[str]:
     return _cut_off_each(lost, reason)
 
 
-@worker_ready.connect  # type: ignore[misc]
+@worker_ready.connect  # type: ignore[untyped-decorator]
 def _on_worker_ready(**_: Any) -> None:
     """The worker has started: no job can be running in it yet."""
     try:
@@ -558,7 +558,7 @@ def _on_worker_ready(**_: Any) -> None:
             connections.close_all()  # not shared with the pool's processes
 
 
-@worker_process_init.connect  # type: ignore[misc]
+@worker_process_init.connect  # type: ignore[untyped-decorator]
 def _on_pool_process_start(**_: Any) -> None:
     """A pool process has started, perhaps in place of one that died mid-job."""
     try:
