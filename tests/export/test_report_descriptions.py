@@ -1,8 +1,8 @@
 """Every file the Downloads panel can list says what it holds (H5-19, #452).
 
-The web UI's descriptions live in ``web/src/features/synthesis/ReportsPanel.tsx`` (``ABOUT``); the file names come from
-the export module. Reading the TypeScript source here makes a new export file without a description
-fail a test, which a list copied into the web tests would not.
+The web UI's descriptions live in ``web/src/features/synthesis/ReportsPanel.tsx`` (``ABOUT``); the
+file names come from the export module. Reading the TypeScript source here makes a new export file
+without a description fail a test, which a list copied into the web tests would not.
 """
 
 import re
