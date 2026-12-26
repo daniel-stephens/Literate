@@ -3,6 +3,21 @@
 All notable changes, newest first. Each PR adds a line under "Unreleased".
 
 ## Unreleased
+- Scoping with a draft to check follows the Ink mock-up the owner signed off: one line on what to do and scoping's three steps in place of the next-step box, Edit protocol in the protocol's own head, and the decision bar on one line, which shows about twice as much of the draft (#834).
+- #832: a test of the direction cards waits up to 3 seconds for the Draft this button, so it no longer fails now and then in CI.
+- Layout: the log-in page scrolls in a short window or at high zoom, and a failed log-out's message no longer pushes the bottom of the app out of the window (#830; #537 R2-2, R2-3).
+- #826 (part of #634): in the attempts routes a local name no longer hides the module's `parents` function. No behaviour changes.
+- Appraisal: after a send-back, the judgement panel shows what a person had decided before the agent judged the study again ("Before this draft"), and **Start from it** fills their own judgement with it (#824; the server field is #816).
+- #818 (part of #415): in a two-reviewer review, a `screening.revealed` event is now logged when the agent writes a verdict on a paper the person had already decided blind (a paper the agent had not reached, or a re-run after a send-back), so every first showing of a verdict is on record.
+- #817 (part of #395): when an included study has no page text in any of its reports, the appraisal run's failure and the refusal to approve the appraisal now name the study and say what to do: upload a report's full text, or go back to full-text screening and mark its reports not retrieved.
+- #816 (part of #395): `GET /projects/{slug}/appraisal` gives each agent draft, and each item left for a person, an `earlier` fact: the judgement a person made on that item before the study was appraised again (after a send-back), or `null`. The page that shows it is separate work.
+- H14-3a (#803): the web UI loads each stage's page the first time it is opened instead of all at once. The first download is about a third smaller (588 kB to 368 kB; 170 kB to 110 kB compressed), so the home page and a new review open sooner.
+- #740: tests for two branches of the late job end: a job whose row was still owed gets its checkpoint failed with the job's own error, and a late end waits while another process holds the row. Tests only.
+- Tech debt (#572): a member whose role is read-only is no longer told to "Enter your name" beside the controls they cannot use; the hints say the role is read-only and what it does not allow. The "Add your name" button, which pointed at a box that no longer exists, is gone.
+- #419: the tests of a scoping project's refused synthesis-plan edit and approval also check the refusal's wording. Tests only.
+- #415 (part): in a two-reviewer review whose type screens full texts, `screening.csv` gains five columns for the full-text phase (`fulltext_decision`, `fulltext_blind`, `fulltext_agent_before_reveal`, `fulltext_adjudication`, `fulltext_adjudicated_by`), after the title-and-abstract phase's four. Reviews with one reviewer are unchanged.
+- #395 (part): an end-to-end test drives the MMAT 2018 appraisal on the fake runtime: a mixed-methods study judged on its three categories, and a study stopped at screening.
+- LLM connection dialog: a failed test's message goes away when the provider or address is changed, as a passed test's result already did; a test covers a check that passed and then fails reading "Check failed" (#191).
 - The run-wide spending cap for live LLM calls is $50, raised from $25 (#804).
 - Fixed the Synthesis page's registration form, which stopped loading after two changes merged together (#791): the check for "anything on record" called a text method on the new "not registered" yes/no field. A recorded statement now counts as on record, so the form is not folded after sign-off.
 - The Gather page's own loads (the server's connectors, a search run's records) go through the shared loader (`useLoad`, H14-2; #790). One thing a person may notice: switching to another search run no longer shows the previous run's papers, or its error, until the new ones arrive.
