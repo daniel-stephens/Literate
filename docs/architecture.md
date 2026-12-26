@@ -2485,7 +2485,12 @@ retrieved.
 
 A person decides (`decide_fulltext`, one reason for an exclusion), confirms the agent
 (`confirm_fulltext`), marks a report not retrieved (`record_retrieval`, `retrievals.jsonl`) or links
-reports of one study (`link_reports`, `studies.jsonl`). Each takes the screening `stage`, for H8-4.
+reports of one study (`link_reports`, `studies.jsonl`; `unlink_reports` takes reports out again,
+`POST …/fulltext/studies/unlink`). A link never separates reports a person linked unless they ask:
+one that would replace the record of the study under its primary report's id and leave out
+other reports of it is refused, naming them (#772); a primary report in a study recorded under
+another report's id moves alone, and the rest stay linked.
+Each takes the screening `stage`, for H8-4.
 `review_papers` gives the review one report per included study; with no links it is
 `included_papers`. The approval check `every_report_settled` (registered in `core/gates.py`) needs a
 person's include or exclude on every sought report not marked not retrieved or linked to an included

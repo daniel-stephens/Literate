@@ -1409,6 +1409,9 @@ export const api = {
   /** Link reports of one study, naming its primary report; they count as one study. */
   linkStudy: (slug: string, by: string, reports: string[], primary: string) =>
     call<{ study: unknown }>("POST", `/projects/${enc(slug)}/fulltext/studies`, { by, reports, primary }),
+  /** Take reports out of the studies they are linked in; the others stay linked (#772). */
+  unlinkStudy: (slug: string, by: string, reports: string[]) =>
+    call<{ studies: unknown[] }>("POST", `/projects/${enc(slug)}/fulltext/studies/unlink`, { by, reports }),
   /** Independent blind screening: agreement and disagreements per screening phase (H8-4). */
   dual: (slug: string) => call<DualState>("GET", `/projects/${enc(slug)}/dual`),
   /** Settle a disagreement; ``by`` names the adjudicator, who may differ from the screener. */

@@ -27,6 +27,7 @@ from literate.core.fulltext import (
     link_reports,
     record_retrieval,
     retrievals,
+    unlink_reports,
 )
 from literate.core.machine import TransitionError
 from literate.core.studies import studies
@@ -77,6 +78,12 @@ class StudyLink(Person):
 
     reports: list[str] = Field(min_length=2, max_length=50)
     primary: str
+
+
+class StudyUnlink(Person):
+    """Body of ``POST /fulltext/studies/unlink``: the reports to take out of their studies."""
+
+    reports: list[str] = Field(min_length=1, max_length=50)
 
 
 def state(ctx: ApiContext, slug: str) -> dict[str, Any]:
@@ -183,3 +190,11 @@ def link_study(ctx: ApiContext, slug: str, body: StudyLink) -> dict[str, Any]:
     with ctx.writing(slug):
         study = link_reports(ctx.store(slug), body.reports, body.primary, body.by)
     return {"study": study.model_dump(mode="json")}
+
+
+def unlink_study(ctx: ApiContext, slug: str, body: StudyUnlink) -> dict[str, Any]:
+    """``POST /fulltext/studies/unlink``: take reports out of the studies they are linked in;
+    each becomes a study of its own and the others stay linked."""
+    with ctx.writing(slug):
+        written = unlink_reports(ctx.store(slug), body.reports, body.by)
+    return {"studies": [study.model_dump(mode="json") for study in written]}
