@@ -211,35 +211,42 @@ describe("ChatPanel", () => {
     vi.useRealTimers();
   });
 
-  it("closes the interview once scoping is approved: no pending question, a line on what to ask now", async () => {
+  it("folds the finished interview under one line once scoping is approved, the later messages after it (#907)", async () => {
     checkpoint = "gather";
     history = [
+      { ...message("user", "What does the budget cover?"), stage: "project" },
       message("user", "LLMs on long documents"),
-      { ...message("agent", "Which years should the review cover?"), stage: "scoping", why: "The years bound what is searched.", example: "2020 to date." },
+      { ...message("agent", "Which years should the review cover?"), why: "The years bound what is searched.", example: "2020 to date." },
+      { ...message("agent", "The library has 3 papers."), stage: "gather" },
     ];
     stub(() => [200, {}]);
     render(<ChatPanel slug="demo" viewing="gather" />);
-    expect(await screen.findByText("Which years should the review cover?")).toBeInTheDocument();
-    expect(await screen.findByText("Scoping is approved. Ask about the review here.")).toBeInTheDocument();
+    const fold = (await screen.findByText("The scoping interview")).closest("details")!;
+    expect(fold).not.toHaveAttribute("open"); // folded: the interview's turns are not in view
+    expect(fold).toHaveTextContent("(2 messages)");
+    expect(screen.getByText("Which years should the review cover?")).not.toBeVisible();
+    // the stage's own messages come after it, in view
+    const later = screen.getByText("The library has 3 papers.");
+    expect(later).toBeVisible();
+    expect(fold.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // what was said on the Project page, before the interview, stays above the fold
+    const before = screen.getByText("What does the budget cover?");
+    expect(fold.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    // opened on request, the interview reads as it was, without a pending question's footer
+    await userEvent.click(screen.getByText("The scoping interview"));
+    expect(fold).toHaveAttribute("open");
+    expect(screen.getByText("Which years should the review cover?")).toBeVisible();
     expect(screen.queryByText(/Why I ask/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/For example/)).not.toBeInTheDocument();
   });
 
-  it("says nothing of the interview closing while the draft awaits review, or once a later message follows", async () => {
+  it("keeps the interview open while scoping is not yet approved", async () => {
     checkpoint = "scoping";
     stageStatus = "awaiting_review";
     history = [{ ...message("agent", "Which years should the review cover?"), why: "The years bound what is searched." }];
     stub(() => [200, {}]);
-    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" />);
+    render(<ChatPanel slug="demo" viewing="scoping" />);
     expect(await screen.findByText(/Why I ask/)).toBeInTheDocument(); // the interview is still open
-    expect(screen.queryByText(/Scoping is approved/)).not.toBeInTheDocument();
-    unmount();
-    checkpoint = "gather";
-    stageStatus = "not_started";
-    history = [...history, { ...message("agent", "The library has 3 papers."), stage: "gather" }];
-    render(<ChatPanel slug="demo" viewing="gather" />);
-    expect(await screen.findByText("The library has 3 papers.")).toBeInTheDocument();
-    expect(screen.queryByText(/Scoping is approved/)).not.toBeInTheDocument();
+    expect(screen.queryByText("The scoping interview")).not.toBeInTheDocument();
   });
 
   it("tells the person what to ask on a stage past scoping (H14-4)", async () => {
@@ -366,7 +373,7 @@ describe("ChatPanel", () => {
     expect(screen.queryByText("Latest.")).not.toBeInTheDocument(); // no list drawn yet
     release();
     const list = await screen.findByText("Latest.");
-    expect(list.closest("ol")!.scrollTop).toBe(900);
+    expect(list.closest("ol.messages")!.scrollTop).toBe(900); // the panel's list, not the folded interview inside it
     tall.mockRestore();
   });
 
