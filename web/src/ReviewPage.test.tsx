@@ -249,6 +249,51 @@ describe("Review page", () => {
     expect(await screen.findByRole("dialog", { name: /^Q2 for LongBench paper/ })).toBeInTheDocument();
   });
 
+  it("leaves another answer's panel alone when a check returns after the person moved to it (#770)", async () => {
+    const calls = server("awaiting_review", ANSWERED, { "POST /projects/demo/answers/verify": { recorded: {} } });
+    // the check's answer is held back until the person has opened another answer
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let release = () => {};
+    let asked = false;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/answers/verify")) {
+        asked = true;
+        await held;
+      }
+      return base(url, init);
+    });
+    const grid = await open();
+    const first = await openCell(/^Q1 for Second paper/);
+    await userEvent.click(within(first).getByRole("button", { name: /^Verify/ }));
+    await waitFor(() => expect(asked).toBe(true));
+    fireEvent.click(within(grid).getByRole("button", { name: "Q2 for Second paper" })); // the panel covers the grid
+    const second = await screen.findByRole("dialog", { name: /^Q2 for Second paper/ });
+    // the person starts an answer of their own there: a form, with a quote from the page and more
+    // typed after it ("Correct" waits for the check; taking selected text as the quote does not)
+    // the page's line is split here, as this answer's own quote ("for retrieval") is marked in it
+    const text = await within(second).findByText("A second benchmark");
+    const range = document.createRange();
+    range.setStart(text.firstChild!, 2);
+    range.setEnd(text.firstChild!, 18);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    await userEvent.click(within(second).getByRole("button", { name: "Use selected text as the quote" }));
+    const form = within(second).getByRole("form", { name: "Your answer" });
+    await userEvent.type(within(form).getByLabelText("Quote"), " and more");
+    const reads = () => calls.filter((c) => c.path === "/projects/demo/checkpoints/review").length;
+    const before = reads();
+    release();
+    // the check is recorded (the page reads the answers again, once more than before the release) ...
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    // ... and the person is still where they went, with what they were typing: not moved on to the next
+    // answer that needs them, and their form not closed by the late answer
+    const still = screen.getByRole("dialog", { name: /^Q2 for Second paper/ });
+    expect(screen.queryByRole("dialog", { name: /^Q2 for LongBench paper/ })).not.toBeInTheDocument();
+    const kept = within(still).getByRole("form", { name: "Your answer" });
+    expect(within(kept).getByLabelText("Quote")).toHaveValue("second benchmark and more");
+  });
+
   it("corrects an answer with the listed categories, a quote and a page", async () => {
     const calls = server("awaiting_review", ANSWERED, { "POST /projects/demo/answers": { recorded: [{ quote_check: "exact" }] } });
     await open();
