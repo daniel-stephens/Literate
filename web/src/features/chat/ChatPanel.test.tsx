@@ -214,6 +214,7 @@ describe("ChatPanel", () => {
   it("folds the finished interview under one line once scoping is approved, the later messages after it (#907)", async () => {
     checkpoint = "gather";
     history = [
+      { ...message("user", "What does the budget cover?"), stage: "project" },
       message("user", "LLMs on long documents"),
       { ...message("agent", "Which years should the review cover?"), why: "The years bound what is searched.", example: "2020 to date." },
       { ...message("agent", "The library has 3 papers."), stage: "gather" },
@@ -228,6 +229,9 @@ describe("ChatPanel", () => {
     const later = screen.getByText("The library has 3 papers.");
     expect(later).toBeVisible();
     expect(fold.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // what was said on the Project page, before the interview, stays above the fold
+    const before = screen.getByText("What does the budget cover?");
+    expect(fold.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     // opened on request, the interview reads as it was, without a pending question's footer
     await userEvent.click(screen.getByText("The scoping interview"));
     expect(fold).toHaveAttribute("open");

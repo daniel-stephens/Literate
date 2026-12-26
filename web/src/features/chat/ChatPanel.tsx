@@ -111,13 +111,17 @@ export default function ChatPanel({
   // a draft awaiting review: a message asks for changes, and the agent drafts the next version
   const revisable = place?.checkpoint === "scoping" && place.status === "awaiting_review";
   // once scoping is approved the interview is over: its last question is no longer pending, so it
-  // loses its "Why I ask / For example" and a line after it says what the chat is for now
+  // loses its "Why I ask / For example" lines and is folded (#907)
   const scopingDone =
     place !== null &&
     (stageIndex(place.checkpoint) > stageIndex("scoping") || (place.checkpoint === "scoping" && place.status === "approved"));
   // once scoping is approved its interview is folded under one line, the later messages after it
-  const interview = messages.map((m, i) => ({ m, i })).filter(({ m }) => m.stage === "scoping");
-  const later = messages.map((m, i) => ({ m, i })).filter(({ m }) => m.stage !== "scoping");
+  // messages from before the interview (the Project page's chat) stay above the fold, the rest after it
+  const indexed = messages.map((m, i) => ({ m, i }));
+  const firstInterview = messages.findIndex((m) => m.stage === "scoping");
+  const interview = indexed.filter(({ m }) => m.stage === "scoping");
+  const earlier = indexed.filter(({ m, i }) => m.stage !== "scoping" && i < firstInterview);
+  const later = indexed.filter(({ m, i }) => m.stage !== "scoping" && i > firstInterview);
   const folded = scopingDone && interview.length > 0;
   // on Scoping with a draft to check: the state the Ink mock-up's agent panel was signed off in
   const checking = revisable && onScoping;
@@ -474,72 +478,72 @@ export default function ChatPanel({
 
   /** One message of the list, folded interview or not. */
   const messageItem = (m: ChatMessage, i: number) => (
-          <li key={i} className={`message ${m.role}`}>
-            <span className="who" title={m.time ? new Date(m.time).toLocaleString() : undefined}>
-              {ROLE_LABEL[m.role]}
+    <li key={i} className={`message ${m.role}`}>
+      <span className="who" title={m.time ? new Date(m.time).toLocaleString() : undefined}>
+        {ROLE_LABEL[m.role]}
+      </span>
+      {editingAt !== null && editingAt === m.time ? (
+        <form
+          className="message-edit"
+          aria-label="Change this answer"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveAnswer(m.time);
+          }}
+        >
+          <textarea aria-label="Your answer" value={rewording} autoFocus onChange={(e) => setRewording(e.target.value)} />
+          <span className="message-edit-buttons">
+            <button type="submit" className="small" disabled={sending || jobId !== null || rewording.trim() === "" || rewording.trim() === m.text}>
+              Save
+            </button>
+            <button
+              type="button"
+              className="secondary small"
+              disabled={sending}
+              onClick={() => {
+                setEditingAt(null);
+                setError(null);
+              }}
+            >
+              Cancel
+            </button>
+          </span>
+        </form>
+      ) : (
+        <p>
+          {m.text}
+          {m.edited_from && (
+            <span className="message-edited" title={`First: ${m.edited_from}`}>
+              {" "}
+              edited
             </span>
-            {editingAt !== null && editingAt === m.time ? (
-              <form
-                className="message-edit"
-                aria-label="Change this answer"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void saveAnswer(m.time);
-                }}
-              >
-                <textarea aria-label="Your answer" value={rewording} autoFocus onChange={(e) => setRewording(e.target.value)} />
-                <span className="message-edit-buttons">
-                  <button type="submit" className="small" disabled={sending || jobId !== null || rewording.trim() === "" || rewording.trim() === m.text}>
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary small"
-                    disabled={sending}
-                    onClick={() => {
-                      setEditingAt(null);
-                      setError(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </span>
-              </form>
-            ) : (
-              <p>
-                {m.text}
-                {m.edited_from && (
-                  <span className="message-edited" title={`First: ${m.edited_from}`}>
-                    {" "}
-                    edited
-                  </span>
-                )}
-              </p>
-            )}
-            {canEdit(m) && editingAt === null && (
-              <button
-                type="button"
-                className="link message-tools"
-                onClick={() => {
-                  setRewording(m.text);
-                  setEditingAt(m.time);
-                }}
-              >
-                Edit
-              </button>
-            )}
-            {m.quote && <p className="message-quote">You said: “{m.quote}”</p>}
-            {m.why && !scopingDone && (
-              <p className="message-aside">
-                <strong>Why I ask:</strong> {m.why}
-              </p>
-            )}
-            {m.example && !scopingDone && (
-              <p className="message-aside">
-                <strong>For example:</strong> {m.example}
-              </p>
-            )}
-          </li>
+          )}
+        </p>
+      )}
+      {canEdit(m) && editingAt === null && (
+        <button
+          type="button"
+          className="link message-tools"
+          onClick={() => {
+            setRewording(m.text);
+            setEditingAt(m.time);
+          }}
+        >
+          Edit
+        </button>
+      )}
+      {m.quote && <p className="message-quote">You said: “{m.quote}”</p>}
+      {m.why && !scopingDone && (
+        <p className="message-aside">
+          <strong>Why I ask:</strong> {m.why}
+        </p>
+      )}
+      {m.example && !scopingDone && (
+        <p className="message-aside">
+          <strong>For example:</strong> {m.example}
+        </p>
+      )}
+    </li>
   );
 
   return (
@@ -593,6 +597,7 @@ export default function ChatPanel({
         )}
         {folded ? (
           <>
+            {earlier.map(({ m, i }) => messageItem(m, i))}
             {/* the finished interview, folded: it no longer reads as the agent still asking (#907) */}
             <li className="message interview-fold">
               <details>
