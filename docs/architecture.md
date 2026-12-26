@@ -1137,7 +1137,8 @@ page that is not where a review starts should be loaded this way too.
 A page whose file cannot be fetched (the connection dropped, or the app was deployed again after
 the tab was opened and the old file name is gone) does not take the app down: a boundary inside
 `onDemand` shows "This part of the page could not be loaded" in the page's own place, with **Try
-again** (a new fetch) and **Reload the app**. Everything outside that place stays as it was,
+again** (a new fetch: Chromium fetches the file again, checked in a browser for #807) and **Reload the
+app**. After Try again, focus goes to the page's place, since the button that had it is gone. Everything outside that place stays as it was,
 including anything typed and not saved. Only a failed fetch is caught there; an error thrown by the
 page itself goes on to whatever is above it.
 

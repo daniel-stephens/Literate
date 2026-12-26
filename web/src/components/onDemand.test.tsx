@@ -60,6 +60,10 @@ describe("onDemand (H14-3a)", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(screen.getByLabelText("Unsaved note")).toHaveValue("typed and not saved");
       expect(load).toHaveBeenCalledTimes(2);
+      // the button that had focus is gone: focus is in the page's place, not on the document (#807)
+      const place = screen.getByRole("heading", { name: "Page of Filter" }).closest(".on-demand-place");
+      expect(place).not.toBeNull();
+      expect(place).toHaveFocus();
     });
 
     it("says so again when trying again fails too", async () => {

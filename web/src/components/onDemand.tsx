@@ -1,7 +1,8 @@
 // Page code loaded on demand (H14-3a): a page's module is fetched the first time the page is drawn,
 // not with the app, so opening a review does not download the Filter queue, the Review grid, the
 // Appraisal table and the report viewer before any of them is looked at.
-import { Component, lazy, Suspense, useState, type ComponentType, type ReactNode } from "react";
+import "./onDemand.css";
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 
 /** A page's code could not be fetched: the connection dropped, or the app was updated after this
  * tab was opened and the file it asks for is gone. */
@@ -58,7 +59,12 @@ export function onDemand<P extends object>(load: () => Promise<{ default: Compon
   return function OnDemand(props: P) {
     const [attempt, setAttempt] = useState(0);
     const { Loaded } = now;
-    return (
+    // after Try again its button is gone: focus goes to the page's place, not to the document (#807)
+    const place = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      if (attempt > 0) place.current?.focus();
+    }, [attempt]);
+    const loaded = (
       <LoadBoundary
         key={attempt}
         onRetry={() => {
@@ -78,6 +84,14 @@ export function onDemand<P extends object>(load: () => Promise<{ default: Compon
           <Loaded {...props} />
         </Suspense>
       </LoadBoundary>
+    );
+    // the place is drawn only after a retry, so a page that loads the first time keeps its layout
+    return attempt === 0 ? (
+      loaded
+    ) : (
+      <div ref={place} tabIndex={-1} className="on-demand-place">
+        {loaded}
+      </div>
     );
   };
 }

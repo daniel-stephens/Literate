@@ -1,0 +1,4 @@
+/* A page loaded on demand (onDemand.tsx). */
+
+/* after Try again the page's place takes focus: it is a place, not a control, so no ring */
+.on-demand-place:focus { outline: none; }
