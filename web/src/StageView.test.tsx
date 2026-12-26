@@ -1244,7 +1244,7 @@ describe("StageView", () => {
     });
   });
 
-  describe("overlapping reads of a past stage (#890)", () => {
+  describe("overlapping reads of a past stage and the kept draft (#890)", () => {
     it("shows the kept scoping draft that comes while a later read runs, and not one that comes after a later answer", async () => {
       const later = status({ checkpoint: "gather.upload", status: "drafting", protocol_version: 1 });
       const amended = PROTOCOL + "# amended in another tab\n";
