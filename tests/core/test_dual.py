@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -422,3 +423,35 @@ def test_the_filter_stage_logs_the_showing_of_a_verdict_it_writes(tmp_path: Path
         flow.store, "p2", "HTTP 500", None
     )  # the agent's unsure on a paper it could not screen
     assert _revealed(flow)[-1] == ("p2", FILTER_AGENT, True)
+
+
+def test_a_verdict_on_an_undecided_paper_reads_the_decisions_once_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#822: the common case in a run (no person has decided the paper) costs one read of the
+    decisions and none of the events or protocol versions; a paper decided blind still logs."""
+    from literate.core.dual import record_verdict
+
+    flow = project(tmp_path)
+    person_screens(flow, {"p1": "include"})
+    store = flow.store
+    real_read, real_version = store.read, store.read_version
+    reads: list[str] = []
+
+    def counted(log: str) -> Any:
+        reads.append(log)
+        return real_read(log)  # type: ignore[call-overload]
+
+    def counted_version(kind: str, number: int) -> str:
+        reads.append(f"version:{kind}")
+        return real_version(kind, number)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(store, "read", counted)
+    monkeypatch.setattr(store, "read_version", counted_version)
+    record_verdict(store, _verdict(flow, "p2", "include"))
+    assert reads == ["decisions"]
+    reads.clear()
+    record_verdict(store, _verdict(flow, "p1", "exclude"))  # decided blind: the full check
+    assert "events" in reads
+    monkeypatch.undo()
+    assert _revealed(flow) == [("p1", FILTER_AGENT, True)]

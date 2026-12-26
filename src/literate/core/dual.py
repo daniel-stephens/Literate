@@ -284,7 +284,22 @@ def record_verdict(store: Store, decision: Decision) -> None:
     if not is_dual(store):
         return
     stage, paper = decision.stage, decision.paper_id
-    if paper in reveals(store, stage) or paper not in blind_decisions(store, stage):
+    # The common case first and cheaply: the agent screens a paper no person has decided yet.
+    # One pass over the decisions finds this paper's blind screens; the protocol versions and
+    # the events are read only when there is one (#822).
+    blind = [
+        d
+        for d in store.read("decisions")
+        if d.paper_id == paper
+        and d.stage == stage
+        and d.blind
+        and d.role == "screen"
+        and is_person(d.by)
+    ]
+    if not blind:
+        return
+    versions = screening_versions(store)
+    if not any(d.protocol_version in versions for d in blind) or paper in reveals(store, stage):
         return
     store.append(
         "events",
