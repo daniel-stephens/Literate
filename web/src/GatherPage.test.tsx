@@ -1232,6 +1232,9 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(screen.queryByRole("button", { name: "Approve the library" })).not.toBeInTheDocument();
   });
 
+});
+
+describe("Gather page and the server's config", () => {
   it("asks the server for its config once, through the page's shared request (#197)", async () => {
     const calls = server({ status: status("gather.search", "drafting"), draft: null });
     await loadServerConfig(); // another part of the page asked first
@@ -1242,4 +1245,3 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(asked()).toBe(1); // the Gather page used that answer, not a request of its own
   });
 });
-
