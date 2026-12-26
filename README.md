@@ -1,8 +1,9 @@
 # Literate
 
-The engine for LITERATE, an end-to-end literature review agent: a pipeline of stages (project, scoping,
-gather, filter, review, synthesis, and appraisal in a systematic review), each drafted by an agent and
-approved by a person, with every decision, quote and cost saved to the project folder.
+The engine for LITERATE, an end-to-end literature review agent: a pipeline of stages (scoping, gather,
+filter, review, synthesis, and appraisal in a systematic review), each approved by a person, with an
+agent drafting where there is something to draft, and every decision, quote and cost saved to the
+project folder.
 
 ## Quick start (researchers)
 
