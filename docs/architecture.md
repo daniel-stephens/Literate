@@ -1209,8 +1209,19 @@ append to `index.css`: every PR editing the end of that file is what made parall
 stylesheet the page-wide rules come first and a component's rule wins over a page-wide one of the
 same weight. Class names are global, so a component's classes carry its own name
 (`.protocol-page` in `ProtocolPage.css`; the dialog's `.modal` names are kept from before the
-component). `ProtocolPage.css` (H13-7b) and `components/Dialog.css` are the two so far; the
+component). `ProtocolPage.css` (H13-7b), `components/Dialog.css` and `StageView.css` are the ones so far; the
 existing rules leave `index.css` feature by feature with the folder moves.
+
+### Scoping with a draft to check (H14-1e, #834)
+
+While Scoping is the stage in hand and its drafted protocol awaits the person's check
+(`checking` in `StageView.tsx`), the page follows the Ink mock-up's "Draft to check": the
+next-step box gives way to one line on what to do and a trail of scoping's three steps (Talk it
+through, Check the draft, Approve); **Edit protocol** is in the head of the protocol it edits
+(`ProtocolDocument`'s `actions` slot); and the decision bar is one line, `.dock.slim`: Approve
+scoping, the note for the agent, Send back, with "Your approval is recorded with your name." under
+it. Every other state and stage keeps the next-step box and the two-row bar. The styles are in
+`StageView.css`.
 
 ### The agent panel with a draft to check (H14-1f, #836)
 
@@ -1218,7 +1229,7 @@ On Scoping while its drafted protocol awaits the person's check (`checking` in `
 the review is there and the panel is showing Scoping), the panel follows the Ink mock-up: the head
 reads "Scoping agent" with "Revises the draft when you ask", the person's bubbles are the soft
 accent, and a line at the foot says "The draft is ready. Approve it or send it back on the left."
-(not while a job runs). Explore, Attach and Ask for changes stay. In every other state and stage
+(not while a job runs; a read-only member reads "The draft is ready and waits for a decision."). Explore, Attach and Ask for changes stay. In every other state and stage
 the head is "Chat" with its hint. The styles are in `ChatPanel.css`.
 
 ### Chat panel, run button and live updates (H1-5b)
@@ -2412,6 +2423,12 @@ agent's record) or overrides with a reason; `appraisal_gate`, registered with
 `literate.api.appraisal` serves `GET /projects/{slug}/appraisal` and `POST …/appraisal/run`,
 `…/confirm`, `…/confirm-study` (not-found quotes are left for the person) and `…/override`.
 `literate.export.appraisal` writes `reports/appraisal.csv`, one row per study and item.
+The view gives each judgement that is the agent's draft, and each item left for a person, an
+`earlier` fact (#816): the newest judgement a person made on that item before the study's newest
+agent run (`core.appraisal.earlier`), or `null`. Its fields are `judgement`, `reason`, `quote`
+with its report `paper_id`, `page` and `quote_check`, `by`, `at` and `confirmed`. After a
+send-back the new run replaces every item, and this is how a page shows what the person had
+decided.
 
 Appraisal keeps what it can (H8-10). `study_output` checks the output item by item: an item judged
 invalidly (no quote for an answer that needs one, an unknown answer) or not at all is a `Gap` with
@@ -2424,6 +2441,12 @@ marks the run's start; `runs` finds each study's newest run from both logs) and
 `appraisal_gate` counts it. An output that keeps no item fails and is retried with the error; the
 retry keeps whatever it can, and a study whose output stays unreadable is left whole to a person
 when the tool has no categories. The checkpoint's failure names each missing study's real reason.
+An included study none of whose reports has page text cannot be appraised by any run (#395): the
+run's failure and `appraisal_gate`'s refusal name it and say what to do (`NO_TEXT_REMEDY`: upload
+a report's full text, or go back to full-text screening and mark its reports not retrieved, which
+takes it out of the included papers; excluding it there is refused while it waits for its PDF).
+The run's failure says it once, before the other studies' reasons, so the cut to the tools' error
+length keeps it (`unappraised_reason`); the gate also counts the studies simply not run yet.
 `POST …/appraisal/design` (`correct_design`) lets a person correct a study's design with a reason:
 a newer `studies.jsonl` record, which the appraisal and methods exports read.
 
@@ -2479,14 +2502,24 @@ the agent on undecided papers.
 
 `ProjectFlow.decide` and `decide_fulltext` write through `record_screens`, which sets `blind` (in a two-reviewer review only) and logs
 `screening.revealed` (stage, `paper_id`, `protocol_version`) when a blind decision unhides an
-existing verdict; a reveal under criteria since amended no longer counts.
+existing verdict; a reveal under criteria since amended no longer counts. The screening stages
+write the agent's decisions through `record_verdict`, which logs the same event (by the agent,
+with `after_blind_decision`) when a verdict is written on a paper the person already decided
+blind and so shows at once (#415): every first showing of a verdict is on record. Such a verdict
+may already reflect the person's view, for example after a send-back note naming the paper.
+`agent_before_reveal` ignores `after_blind_decision` events: such a paper is compared by the
+agent's first verdict.
 `agent_before_reveal` gives the agent's decision as it stood before the reveal; `phase_report`
 compares it with `blind_decisions` (disagreements, agreement, Cohen's kappa from
 `core/calibration.py`, prevalence of includes, recall on final includes a person made or checked).
 `adjudicate` records `Decision(role="adjudicate")` by any named person. The approval checks
 `filter_dual_ready` and `fulltext_dual_ready` (registered in `core/gates.py`) refuse while a candidate
 lacks a blind decision or a disagreement is unsettled; `refuse_confirmation` turns one-click
-confirmation off. The routes are in `literate.api.dual`.
+confirmation off. The routes are in `literate.api.dual`. `screening.csv` carries the record in a
+two-reviewer review: `blind`, `agent_before_reveal`, `adjudication` and `adjudicated_by` for
+title and abstract, then `fulltext_decision` and the same four prefixed `fulltext_` for the
+full-text phase (#415), empty for a paper not screened there or whose report was later marked
+not retrieved.
 
 On the web (H8-4b) `web/src/DualScreening.tsx` reads `GET /dual`: when `dual` is true, the Filter
 page and the Full text step offer no **Agree with the agent**, say "Hidden until you decide" for a

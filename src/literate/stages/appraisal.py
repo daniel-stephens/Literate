@@ -30,11 +30,13 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.appraisal import (
     APPRAISAL_AGENT,
+    NO_TEXT_REMEDY,
     AppraisalError,
     Draft,
     all_gaps,
     check,
     draft,
+    has_page_text,
     included_studies,
     new_run,
     output_rules,
@@ -47,6 +49,7 @@ from literate.core.appraisal import (
 )
 from literate.core.appraisal_tools import AppraisalTool, Criterion
 from literate.core.flow import ProjectFlow
+from literate.core.fulltext import has_text
 from literate.core.machine import TransitionError
 from literate.core.models import Appraisal, Event, QuoteCheck, Study, utcnow
 from literate.core.stages import APPRAISAL
@@ -156,7 +159,7 @@ def appraise_study(
             f"{machine.current_checkpoint!r} ({machine.status})"
         )
     tool = project_tool(store)
-    reports = [r for r in study.report_ids if any(p.text.strip() for p in pages(store, r))]
+    reports = [r for r in study.report_ids if has_text(store, r)]
     if not reports:
         raise TransitionError(f"no report of {study.study_id} has page text to appraise")
     task, tools = build_task(
@@ -487,11 +490,12 @@ def run_appraisal(
     appraised = attempted = 0
     cost = 0.0
     reasons: dict[str, str] = {}
+    # every unappraised study with nothing to read, whatever max_studies lets this run reach
+    textless = [
+        s.study_id for s in targets if s.study_id not in done and not has_page_text(store, s)
+    ]
     for study in targets:
-        if study.study_id in done:
-            continue
-        if not any(any(p.text.strip() for p in pages(store, r)) for r in study.report_ids):
-            reasons[study.study_id] = "no report of it has page text"
+        if study.study_id in done or study.study_id in textless:
             continue
         if max_studies is not None and attempted >= max_studies:
             break
@@ -531,11 +535,7 @@ def run_appraisal(
                 done.add(study.study_id)
     missing = [s.study_id for s in targets if s.study_id not in done]
     if missing:
-        why = "; ".join(f"{s}: {reasons.get(s, 'not tried in this run')}" for s in missing[:5])
-        reason = (
-            f"unappraised: {len(missing)} of {len(targets)} included studies have no appraisal "
-            f"({why})"
-        )
+        reason = unappraised_reason(len(targets), missing, textless, reasons)
         return _stop(flow, targets, done, "unappraised", reason, appraised, cost)
     flow.submit(
         CHECKPOINT,
@@ -543,6 +543,25 @@ def run_appraisal(
         by=AGENT_ID,
     )
     return AppraisalRunOutcome(ok=True, stop_reason="completed", appraised=appraised, cost_usd=cost)
+
+
+def unappraised_reason(
+    total: int, missing: list[str], textless: list[str], reasons: dict[str, str]
+) -> str:
+    """Why a run left ``missing`` studies without an appraisal, within the tools' error length.
+
+    The studies with no page text come first, at most three by name, with what to do about them
+    said once (:data:`NO_TEXT_REMEDY`): it must survive the cut. Then the other studies, each
+    with its own reason, as many as fit."""
+    text = f"unappraised: {len(missing)} of {total} included studies have no appraisal"
+    if textless:
+        more = f" and {len(textless) - 3} more" if len(textless) > 3 else ""
+        text += f". No page text for {', '.join(textless[:3])}{more}: {NO_TEXT_REMEDY}"
+    others = [s for s in missing if s not in textless]
+    if others:
+        why = "; ".join(f"{s}: {reasons.get(s, 'not tried in this run')}" for s in others[:5])
+        text += f" Others ({why})" if textless else f" ({why})"
+    return text
 
 
 def _stop(

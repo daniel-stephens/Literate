@@ -1,7 +1,7 @@
 // The frame in a narrow window (H14-1c1, #667): under 880px the stages are a row above the work
 // area and the header wraps instead of running over, so every control stays inside the window.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { startReview } from "./steps";
+import { logIn, startReview } from "./steps";
 
 const WIDTH = 860;
 
@@ -70,4 +70,26 @@ test("a narrow window keeps the stages above the work area and the header inside
   expect(panel.x + panel.width).toBeLessThanOrEqual(WIDTH);
   await chat.getByRole("button", { name: "Hide chat" }).click();
   await expect(chat).toHaveCount(0);
+});
+
+test("a short window can scroll to the log-in button, and a failed log-out leaves the whole app in the window (#537)", async ({ page }) => {
+  await page.route((url) => url.hostname !== "localhost", (route) => route.abort());
+  await page.setViewportSize({ width: 1000, height: 260 });
+  await page.goto("/");
+  const button = page.getByRole("form", { name: "Log in" }).getByRole("button", { name: "Log in" });
+  await expect(button).toBeAttached();
+  expect((await box(button)).y).toBeGreaterThan(260); // below the window to begin with
+  await page.mouse.move(500, 130);
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(async () => (await box(button)).y + (await box(button)).height).toBeLessThanOrEqual(260);
+
+  // a log-out the server refuses says so above the app; the app takes what is left of the window
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await logIn(page);
+  await page.route("**/api/auth/logout", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "the server could not end the session" }) }));
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "the server could not end the session" })).toBeVisible();
+  const app = await box(page.locator(".session"));
+  expect(app.y).toBeGreaterThan(0); // under the banner
+  expect(app.y + app.height).toBeLessThanOrEqual(720);
 });

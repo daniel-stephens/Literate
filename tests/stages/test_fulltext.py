@@ -11,7 +11,7 @@ from literate.core.decisions import FULLTEXT, OTHER, UNSCREENED, latest_agent_de
 from literate.core.flow import ProjectFlow
 from literate.core.fulltext import link_reports, record_retrieval
 from literate.core.machine import TransitionError
-from literate.core.models import PageText, PaperRecord
+from literate.core.models import Decision, PageText, PaperRecord
 from literate.core.protocol import Criterion, Protocol, Question
 from literate.runtime.base import ToolCall
 from literate.runtime.cost import CostTracker
@@ -281,3 +281,71 @@ def test_a_two_reviewer_run_carries_no_counts(flow: ProjectFlow, tracker: CostTr
     record_retrieval(flow.store, "nopdf", "not_retrieved", "paywalled", HUMAN)
     done = run_fulltext(flow, runtime, tracker)
     assert done.ok and done.counts == {} and "include" not in done.model_dump()["counts"]
+
+
+def test_the_full_text_stage_logs_the_showing_of_a_verdict_it_writes(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    """#415: a report the person decided blind before the agent reached it; the agent's verdict
+    and its hand-over of a report it could not screen both log the showing."""
+    from literate.core.fulltext import decide_fulltext
+    from literate.stages.fulltext import _hand_over
+
+    def shown() -> list[tuple[str, str, bool]]:
+        return [
+            (e.data["paper_id"], e.by, bool(e.data.get("after_blind_decision")))
+            for e in flow.store.read("events")
+            if e.kind == "screening.revealed" and e.stage == FULLTEXT
+        ]
+
+    for paper in ("inc", "uns"):
+        assert decide_fulltext(flow.store, paper, "include", "I1", "read in full", HUMAN).blind
+    assert shown() == []
+    assert _screen(flow, FakeRuntime([FakeTurn.final(out())], tracker), tracker, "inc").ok
+    assert shown() == [("inc", AGENT_ID, True)]
+    _hand_over(flow.store, "uns", "HTTP 500")
+    assert shown()[-1] == ("uns", AGENT_ID, True) and len(shown()) == 2
+
+
+def test_screening_csv_gives_the_full_text_blind_record_with_an_adjudication(
+    flow: ProjectFlow,
+) -> None:
+    """#415: a disagreement at full text settled by a second person, a verdict still hidden, and
+    a report that left full-text screening after it was decided."""
+    import csv
+    import io
+
+    from literate.core.dual import adjudicate
+    from literate.core.fulltext import decide_fulltext
+    from literate.export.tables import FULLTEXT_DUAL_COLUMNS, screening_csv
+
+    def cells() -> dict[str, str]:
+        rows = csv.DictReader(io.StringIO(screening_csv(flow.store)))
+        return {r["id"]: ",".join(r[c] for c in FULLTEXT_DUAL_COLUMNS) for r in rows}
+
+    def agent_says(paper: str, value: str) -> None:
+        flow.store.append(
+            "decisions",
+            Decision(
+                paper_id=paper,
+                stage=FULLTEXT,
+                decision=value,  # type: ignore[arg-type]
+                criterion="E1",
+                reason=f"agent says {value}",
+                confidence=0.8,
+                by=AGENT_ID,
+                protocol_version=flow.store.meta.protocol_version,
+            ),
+        )
+
+    agent_says("inc", "exclude")
+    agent_says("uns", "exclude")
+    assert cells()["inc"] == cells()["uns"] == ",,,,"  # hidden: nothing of the verdicts
+    assert decide_fulltext(flow.store, "inc", "include", "I1", "read in full", HUMAN).blind
+    assert cells()["inc"] == "include,yes,exclude,,"  # a disagreement, not settled yet
+    adjudicate(flow.store, FULLTEXT, "inc", "include", "I1", "the trial is reported", by="lee")
+    assert cells()["inc"] == "include,yes,exclude,include,lee"
+    assert cells()["uns"] == ",,,,"  # still undecided by a person: still hidden
+    # the report leaves full-text screening: all five cells empty, not a half-filled row
+    record_retrieval(flow.store, "inc", "not_retrieved", "withdrawn by the publisher", HUMAN)
+    assert cells()["inc"] == ",,,,"

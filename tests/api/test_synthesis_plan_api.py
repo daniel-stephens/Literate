@@ -86,9 +86,10 @@ def test_a_scoping_project_has_no_plan(backend: ApiBackend, tmp_path: Path) -> N
     run = client.post("/projects/demo/synthesis-plan/run", json={})
     assert run.status_code == 409 and "no synthesis plan" in run.text
     plan = {"by": HUMAN, "plan": stage._plan()}
-    assert client.put("/projects/demo/synthesis-plan", json=plan).status_code == 409
+    put = client.put("/projects/demo/synthesis-plan", json=plan)
+    assert put.status_code == 409 and "no synthesis plan" in put.text
     approve = client.post("/projects/demo/synthesis-plan/approve", json={"by": HUMAN, "version": 1})
-    assert approve.status_code == 409
+    assert approve.status_code == 409 and "no synthesis plan" in approve.text
     view = client.get("/projects/demo/synthesis-plan").json()
     assert view["quality_scoring"] is False and view["blocked"] is None
     assert view["latest"] is None and view["outcomes"] == []
