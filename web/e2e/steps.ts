@@ -2,15 +2,30 @@
 // The synthesis and appraisal rules in script.json name paper ids (p-…). Ingest derives them from
 // the fixture PDFs in web/e2e/fixtures, so editing a fixture changes them: update the rules to match.
 import { expect, type Locator, type Page } from "@playwright/test";
+import type { Status } from "../src/api";
+import { placeLabel } from "../src/stages";
 
 export const FIXTURES = new URL("./fixtures/", import.meta.url).pathname;
 
 /** The page's heading, and the line of facts under the header: "checkpoint · status",
- * "protocol vN", "N papers". */
+ * "protocol vN", "N papers". The journeys name the place by its ids ("gather.upload · awaiting
+ * review"), which the band says in words (`placeLabel`); the ids are the pill's title. */
 export async function expectPlace(page: Page, heading: string, ...line: string[]): Promise<void> {
   await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
   const facts = page.getByRole("group", { name: "About this review" });
-  for (const part of line) await expect(facts.getByText(part, { exact: true })).toBeVisible();
+  for (const part of line) {
+    const place = /^([a-z.]+) · (not started|drafting|awaiting review|approved|sent back|failed)$/.exec(part);
+    if (place) {
+      const status = place[2].replaceAll(" ", "_") as Status;
+      const pill = facts.getByTestId("position");
+      // a review with two screening phases names the first one too ("Filter: title & abstract")
+      const words = [placeLabel(place[1], status), placeLabel(place[1], status, [place[1], "filter.fulltext"])];
+      await expect(pill).toHaveText(new RegExp(`^(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`));
+      await expect(pill).toHaveAttribute("title", `${place[1]} · ${status}`);
+    } else {
+      await expect(facts.getByText(part, { exact: true })).toBeVisible();
+    }
+  }
 }
 
 /** The agent panel is a column beside the work area, not over it (H14-1c2): its left edge is at
