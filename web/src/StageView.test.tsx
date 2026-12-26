@@ -1266,6 +1266,94 @@ describe("StageView", () => {
     });
   });
 
+  describe("overlapping reads of a past stage and the kept draft (#890)", () => {
+    it("shows the kept scoping draft that comes while a later read runs, and not one that comes after a later answer", async () => {
+      const later = status({ checkpoint: "gather.upload", status: "drafting", protocol_version: 1 });
+      const amended = PROTOCOL + "# amended in another tab\n";
+      mockApi((method, path) => {
+        if (method === "GET" && path === "/projects/demo") return [200, later];
+        if (method === "GET" && path === "/projects/demo/checkpoints/scoping")
+          return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text: PROTOCOL }];
+        if (method === "GET" && path === "/projects/demo/protocol/amendments") return [200, { amendments: [] }];
+        if (method === "GET" && path === "/projects/demo/checkpoints/gather.upload")
+          return [200, { slug: "demo", checkpoint: "gather.upload", papers: [] }];
+        return [404, { detail: `unexpected ${method} ${path}` }];
+      });
+      render(<StageView slug="demo" person="dana" />);
+      await userEvent.click(await screen.findByRole("button", { name: "Scoping" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Amend the protocol" }));
+      await userEvent.type(screen.getByLabelText("Reason for the amendment"), "Narrow it");
+      await userEvent.click(screen.getByRole("button", { name: "Gather" }));
+      // from here the kept copy's reads are held; each answers with the text given here
+      const answer = vi.mocked(fetch).getMockImplementation()!;
+      const texts = [amended, amended, PROTOCOL, amended];
+      const held: (() => void)[] = [];
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        if (url !== "/api/projects/demo/checkpoints/scoping") return answer(url, init);
+        const text = texts[held.length];
+        return new Promise<Response>((resolve) =>
+          held.push(() => resolve(new Response(JSON.stringify({ slug: "demo", checkpoint: "scoping", document: "protocol", version: 1, text })))),
+        );
+      });
+      const stale = /The protocol was amended while you were editing/;
+      act(() => FakeEventSource.emit("protocol.amended"));
+      await waitFor(() => expect(held).toHaveLength(1));
+      act(() => FakeEventSource.emit("agent.run")); // a second read starts while the first runs
+      await waitFor(() => expect(held).toHaveLength(2));
+      await act(async () => held[0]()); // the first answers while the second still runs
+      await waitFor(() => expect(screen.getByText(stale)).toBeInTheDocument());
+      await act(async () => held[1]());
+      act(() => FakeEventSource.emit("agent.run"));
+      await waitFor(() => expect(held).toHaveLength(3));
+      act(() => FakeEventSource.emit("agent.run"));
+      await waitFor(() => expect(held).toHaveLength(4));
+      await act(async () => held[3]()); // the later read answers first: still amended
+      await act(async () => held[2]()); // an earlier answer, the old text, comes after it: not taken
+      await act(async () => {});
+      expect(screen.getByText(stale)).toBeInTheDocument();
+    });
+
+    it("shows an answer that comes while a later read runs, and not one that comes after a later answer", async () => {
+      const two = "You, blind to the agent; disagreements adjudicated";
+      const held: (() => void)[] = [];
+      const reviewers = [1, 2, 2, 1];
+      mockApi((_method, path) => {
+        if (path === "/projects/demo") return [200, status({ status: "not_started" })];
+        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: null }];
+      });
+      const answer = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        if (url !== "/api/projects/demo/checkpoints/project") return answer(url, init);
+        const value = reviewers[held.length];
+        return new Promise<Response>((resolve) =>
+          held.push(() =>
+            resolve(
+              new Response(JSON.stringify({ slug: "demo", checkpoint: "project", review_type: "scoping", settings: { reviewers: value } })),
+            ),
+          ),
+        );
+      });
+      render(<StageView slug="demo" person="dana" />);
+      await userEvent.click(await screen.findByRole("button", { name: "Project" }));
+      await waitFor(() => expect(held).toHaveLength(1));
+      act(() => FakeEventSource.emit("stage.approve")); // a second read starts while the first runs
+      await waitFor(() => expect(held).toHaveLength(2), { timeout: 3000 });
+      await act(async () => held[0]()); // the first answers while the second still runs
+      expect(await screen.findByText("One person")).toBeInTheDocument();
+      await act(async () => held[1]());
+      expect(await screen.findByText(two)).toBeInTheDocument();
+      act(() => FakeEventSource.emit("stage.approve"));
+      await waitFor(() => expect(held).toHaveLength(3), { timeout: 3000 });
+      act(() => FakeEventSource.emit("stage.approve"));
+      await waitFor(() => expect(held).toHaveLength(4), { timeout: 3000 });
+      await act(async () => held[3]()); // the later read answers first: one person
+      expect(await screen.findByText("One person")).toBeInTheDocument();
+      await act(async () => held[2]()); // the earlier one comes after it: not shown
+      expect(screen.getByText("One person")).toBeInTheDocument();
+      expect(screen.queryByText(two)).toBeNull();
+    });
+  });
+
   describe("quiet live updates (H14-3c)", () => {
     it("reads the review once for a burst of events, not once per event", async () => {
       const at = status({ checkpoint: "gather.upload", status: "drafting" });

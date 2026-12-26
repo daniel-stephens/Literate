@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type StageProgressFact } from "./api";
 import { stageOf } from "./stages";
+import { useLoadOrder } from "./data/useLoadOrder";
 
 /** The checkpoint whose progress the page of `stage` shows: the review's current checkpoint when
  * it is in that stage (Gather's steps and Filter's two steps each show their own), else the
@@ -42,23 +43,22 @@ interface Props {
 export default function StageProgress({ slug, stage, checkpoint, checkpoints, revision }: Props) {
   const asked = progressCheckpoint(stage, checkpoint, checkpoints);
   const [found, setFound] = useState<StageProgressFact | null>(null);
+  const loads = useLoadOrder();
 
   useEffect(() => {
-    let current = true;
+    // a newer read does not drop this one, so a run's events cannot keep the bar old (#890)
+    const { seq, take } = loads.start(`${slug}\n${asked}`);
     if (asked === null) return;
     api
       .progress(slug, asked)
       .then((answer) => {
-        if (current) setFound(answer?.progress ?? null);
+        if (take()) setFound(answer?.progress ?? null);
       })
       // no bar is better than an error on every page: the pages say what they need themselves
       .catch(() => {
-        if (current) setFound(null);
+        if (seq === loads.started() && take()) setFound(null); // not while a later read may still answer
       });
-    return () => {
-      current = false;
-    };
-  }, [slug, asked, revision]);
+  }, [slug, asked, revision, loads]);
 
   // the last answer is kept while the next is read, so the bar does not blink on every paper
   if (asked === null || found === null || found.checkpoint !== asked || found.total === 0) return null;

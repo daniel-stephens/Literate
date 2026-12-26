@@ -108,6 +108,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const notice = said?.text ?? null;
   // the loads of the status, numbered as they start (#887), and the number of the one shown
   const statusLoads = useLoadOrder();
+  const adoptedLoads = useLoadOrder();
+  const pastLoads = useLoadOrder();
   const [shownLoad, setShownLoad] = useState(0);
   const counts = useRef({ seq: 0 });
   // Where the notice's action took the review ("checkpoint status"): given by the action's own
@@ -198,29 +200,29 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   useEffect(() => {
     // re-read it on every recorded event, on any stage: an amendment made elsewhere while the form
     // was hidden must show as stale the moment the person comes back, not after a reload
-    if (!keepsAdopted || scopingShown) return;
-    let current = true;
+    // a newer read does not drop this one (#890): another project, or no copy to keep, does
+    const wanted = keepsAdopted && !scopingShown;
+    const { take } = adoptedLoads.start(`${slug}\n${wanted}`);
+    if (!wanted) return;
     api
       .draft(slug, "scoping")
       .then((loaded) => {
-        if (!current) return;
+        if (!take()) return;
         setAdopted(loaded);
         setAdoptedUnchecked(false);
       })
       .catch(() => {
-        if (current) setAdoptedUnchecked(true); // the copy held stays, said to be unchecked
+        if (take()) setAdoptedUnchecked(true); // the copy held stays, said to be unchecked
       });
-    return () => {
-      current = false;
-    };
-  }, [slug, keepsAdopted, scopingShown, revision]);
+  }, [slug, keepsAdopted, scopingShown, revision, adoptedLoads]);
   useEffect(() => {
+    // a newer read does not drop this one (#890): another project or stage, or none, does
+    const { take } = pastLoads.start(`${slug}\n${pastStage}`);
     if (pastStage === null) return;
-    let current = true;
     api
       .draft(slug, pastStage)
       .then((loaded) => {
-        if (!current) return;
+        if (!take()) return;
         setPast({ stage: pastStage, draft: loaded });
         if (pastStage === "scoping") {
           setAdopted(loaded);
@@ -229,12 +231,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
       })
       .catch(() => {
         // the note above still says what the stage was; for Scoping, the Amend form says too
-        if (current && pastStage === "scoping") setAdoptedUnchecked(true);
+        if (take() && pastStage === "scoping") setAdoptedUnchecked(true);
       });
-    return () => {
-      current = false;
-    };
-  }, [slug, pastStage, revision]);
+  }, [slug, pastStage, revision, pastLoads]);
 
   const saidSeq = said?.seq ?? null;
   useEffect(() => {

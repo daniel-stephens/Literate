@@ -705,6 +705,97 @@ describe("ChatPanel", () => {
   });
 });
 
+describe("overlapping reads of the chat (#890)", () => {
+  it("shows a history that comes while a later read runs, and not one that comes after a later answer", async () => {
+    stub(() => [200, {}]);
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    const held: (() => void)[] = [];
+    const replies = [["first"], ["first", "second"], ["first", "second", "fourth"], ["first", "second", "third"]];
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (url !== "/api/projects/demo/chat" || (init?.method ?? "GET") !== "GET") return answer(url, init);
+      const texts = replies[held.length];
+      return new Promise<Response>((resolve) =>
+        held.push(() => resolve(new Response(JSON.stringify({ messages: texts.map((t) => message("agent", t)) })))),
+      );
+    });
+    render(<ChatPanel slug="demo" />);
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => FakeEventSource.emit("agent.run")); // a second read starts while the first runs
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => held[0]()); // the first answers while the second still runs
+    expect(await screen.findByText("first")).toBeInTheDocument();
+    await act(async () => held[1]());
+    expect(await screen.findByText("second")).toBeInTheDocument();
+    act(() => FakeEventSource.emit("agent.run"));
+    await waitFor(() => expect(held).toHaveLength(3));
+    act(() => FakeEventSource.emit("agent.run"));
+    await waitFor(() => expect(held).toHaveLength(4));
+    await act(async () => held[3]()); // the later read answers first
+    expect(await screen.findByText("third")).toBeInTheDocument();
+    await act(async () => held[2]()); // the earlier one comes after it: not shown
+    expect(screen.queryByText("fourth")).not.toBeInTheDocument();
+    expect(screen.getByText("third")).toBeInTheDocument();
+  });
+});
+
+describe("overlapping reads of the review's place (#890)", () => {
+  /** Hold the status reads; the n-th answers with the n-th of `answers` (a [checkpoint, status], or a code). */
+  function holdStatus(answers: ([string, string] | number)[]) {
+    stub(() => [200, {}]);
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    const held: (() => void)[] = [];
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (url !== "/api/projects/demo" || (init?.method ?? "GET") !== "GET") return answer(url, init);
+      const given = answers[held.length];
+      return new Promise<Response>((resolve) =>
+        held.push(() => {
+          if (typeof given === "number") resolve(new Response(JSON.stringify({ detail: "the server is busy" }), { status: given }));
+          else {
+            [checkpoint, stageStatus] = given;
+            void answer(url, init).then(resolve);
+          }
+        }),
+      );
+    });
+    return held;
+  }
+  const about = "Ask about the review, its papers or what to do next.";
+  const changes = /^Revises the draft when/; // a scoping draft to check: the scoping agent's header
+
+  it("shows a place that comes while a later read runs, and not one that comes after a later answer", async () => {
+    const held = holdStatus([["gather", "drafting"], ["scoping", "awaiting_review"], ["gather", "drafting"], ["scoping", "awaiting_review"]]);
+    render(<ChatPanel slug="demo" />);
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => FakeEventSource.emit("stage.submit"));
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => held[0]());
+    expect(await screen.findByText(about)).toBeInTheDocument();
+    await act(async () => held[1]());
+    expect(await screen.findByText(changes)).toBeInTheDocument();
+    act(() => FakeEventSource.emit("stage.submit"));
+    await waitFor(() => expect(held).toHaveLength(3));
+    act(() => FakeEventSource.emit("stage.submit"));
+    await waitFor(() => expect(held).toHaveLength(4));
+    await act(async () => held[3]()); // the later read answers first
+    await act(async () => held[2]()); // the earlier one comes after it: not shown
+    await act(async () => {});
+    expect(screen.getByText(changes)).toBeInTheDocument();
+    expect(screen.queryByText(about)).not.toBeInTheDocument();
+  });
+
+  it("shows no error for a read that failed while a later one ran and answered", async () => {
+    const held = holdStatus([503, ["scoping", "awaiting_review"]]);
+    render(<ChatPanel slug="demo" />);
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => FakeEventSource.emit("stage.submit"));
+    await waitFor(() => expect(held).toHaveLength(2));
+    await act(async () => held[0]()); // fails while the second still runs
+    await act(async () => held[1]());
+    expect(await screen.findByText(changes)).toBeInTheDocument();
+    expect(screen.queryByText(/the server is busy/)).not.toBeInTheDocument();
+  });
+});
+
 describe("quiet live updates (H14-3c)", () => {
   it("reads the messages once for a burst of events, not once per event", async () => {
     stub(() => [200, {}]);
