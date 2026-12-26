@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -44,6 +45,7 @@ from literate.runtime.base import AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
 from literate.stages.interview import conversation_text
+from literate.stages.search import NO_TRUNCATION, OPERATORS, PLAIN_WORDS
 
 _log = logging.getLogger(__name__)
 
@@ -75,11 +77,54 @@ widths, not rewordings of one idea). For each give:
 - finds: what it would find out, in a sentence or two.
 - helps: who it would be useful for, and why.
 - scope: "narrow", "medium" or "broad".
-- query: a short keyword search query for a bibliographic database (plain words and phrases,
-  AND / OR allowed), which will be run once to show how much has been published.
+- query: a short keyword search query for {database}, which will be run once to show how
+  much has been published. {query_words}
 Ground them in the project brief, the person's request, the conversation so far and the
 uploads. Add notes only if something should be said about all of them. Submit with
 submit_output."""
+
+
+def _query_words(database: str | None) -> str:
+    """How the pilot query is written for ``database`` (#756): plain words where it reads no
+    operators (:data:`~literate.stages.search.PLAIN_WORDS`), else words, phrases, AND and OR."""
+    if database in PLAIN_WORDS:
+        return (
+            "Write plain words only, the few that best name the topic: no AND, OR, NOT, brackets "
+            "or *, which this database would read as words to match."
+        )
+    words = "Use plain words and quoted phrases; AND and OR are allowed"
+    return words + (", but no *." if database in NO_TRUNCATION else ".")
+
+
+def explore_prompt(database: str | None) -> str:
+    """:data:`EXPLORE_PROMPT` for pilots on ``database`` (``None`` when no database can run)."""
+    return EXPLORE_PROMPT.format(
+        database=database or "a bibliographic database",
+        query_words=_query_words(database),
+    )
+
+
+def _query_rules(database: str | None) -> dict[str, Any] | None:
+    """The output rule that refuses operators in a query for a plain-words database (#756)."""
+    if database not in PLAIN_WORDS:
+        return None
+    return {
+        "properties": {
+            "directions": {
+                "items": {
+                    "properties": {
+                        "query": {
+                            "not": {
+                                "pattern": OPERATORS,
+                                "$comment": f"the query holds AND, OR, NOT or a bracket, which "
+                                f"{database} reads as words to match: give plain words",
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
 
 class ExploreOutcome(BaseModel):
@@ -136,29 +181,37 @@ def explore_scoping(
     uploads = store.list_files()
     if uploads:
         first += "\n\nUploads (read them with the read tools if useful): " + ", ".join(uploads)
-    task, tools = build_task(
-        store,
-        CHECKPOINT,
-        EXPLORE_PROMPT,
-        tracker,
-        messages=[Message(role="user", content=first)],
-        output_schema=DIRECTIONS_OUTPUT_SCHEMA,
-        model=model,
-        max_turns=max_turns,
-        seed=seed,
-        by=AGENT_ID,
-    )
-    result, usage_known = run_agent(runtime, task, tools, tracker)
-    record_agent_run(store, CHECKPOINT, AGENT_ID, result, usage_known=usage_known)
-    if not result.ok:
-        return _failed(
-            flow, result.stop_reason, f"{result.stop_reason}: {result.error}", result.cost_usd
-        )
+    # the pilot database is chosen first, so the agent writes its queries for that database
+    connector, unavailable = _pilot_connector(connectors)
     try:
-        drafted = directions_from_output(result.output, asked)
-    except DirectionsError as exc:
-        return _failed(flow, "invalid_output", f"invalid_output: {exc}", result.cost_usd)
-    directions = with_pilots(drafted, connectors)
+        database = connector.name if connector is not None else None
+        task, tools = build_task(
+            store,
+            CHECKPOINT,
+            explore_prompt(database),
+            tracker,
+            messages=[Message(role="user", content=first)],
+            output_schema=DIRECTIONS_OUTPUT_SCHEMA,
+            output_rules=_query_rules(database),
+            model=model,
+            max_turns=max_turns,
+            seed=seed,
+            by=AGENT_ID,
+        )
+        result, usage_known = run_agent(runtime, task, tools, tracker)
+        record_agent_run(store, CHECKPOINT, AGENT_ID, result, usage_known=usage_known)
+        if not result.ok:
+            return _failed(
+                flow, result.stop_reason, f"{result.stop_reason}: {result.error}", result.cost_usd
+            )
+        try:
+            drafted = directions_from_output(result.output, asked)
+        except DirectionsError as exc:
+            return _failed(flow, "invalid_output", f"invalid_output: {exc}", result.cost_usd)
+        directions = _with_pilots_on(drafted, connector, unavailable)
+    finally:
+        if connector is not None:
+            connector.close()
     version = store.write_version("directions", directions_to_yaml(directions))
     store.append(
         "events",
@@ -187,26 +240,38 @@ def with_pilots(directions: Directions, provider: ConnectorProvider) -> Directio
 
     While searching is switched off (H2-16b) every pilot carries that one reason instead.
     """
+    connector, unavailable = _pilot_connector(provider)
+    try:
+        return _with_pilots_on(directions, connector, unavailable)
+    finally:
+        if connector is not None:
+            connector.close()
+
+
+def _pilot_connector(provider: ConnectorProvider) -> tuple[Connector | None, str]:
+    """The first database of :data:`PILOT_ORDER` that can run, or ``None`` and why none can
+    (searching switched off, or every database unavailable)."""
     if not searching_enabled():
-        return _replace(directions, lambda d: Pilot(reason=SEARCH_OFF))
-    connector: Connector | None = None
+        return None, SEARCH_OFF
     skipped: list[str] = []
     for name in PILOT_ORDER:
         try:
-            connector = provider(name)
-            break
+            return provider(name), ""
         except ConnectorUnavailableError as exc:
             skipped.append(f"{name}: {exc}")
         except Exception as exc:  # a broken factory: try the next database, and say so
             _log.exception("building the %s connector failed", name)
             skipped.append(f"{name}: unexpected {type(exc).__name__}")
+    return None, "no database can run for this review (" + "; ".join(skipped[:3]) + ")"
+
+
+def _with_pilots_on(
+    directions: Directions, connector: Connector | None, unavailable: str
+) -> Directions:
+    """``directions`` with a pilot on ``connector`` each, or ``unavailable`` as every reason."""
     if connector is None:
-        reason = "no database can run for this review (" + "; ".join(skipped[:3]) + ")"
-        return _replace(directions, lambda d: Pilot(reason=reason))
-    try:
-        return _replace(directions, lambda d: _pilot(connector, d))
-    finally:
-        connector.close()
+        return _replace(directions, lambda d: Pilot(reason=unavailable))
+    return _replace(directions, lambda d: _pilot(connector, d))
 
 
 def _pilot(connector: Connector, direction: Direction) -> Pilot:

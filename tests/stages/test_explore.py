@@ -14,6 +14,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.machine import ApprovalError, TransitionError
 from literate.core.models import ChatMessage, Event, PaperRecord
 from literate.core.protocol import ProtocolError, protocol_from_yaml
+from literate.runtime.base import Message
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.explore import EXPLORED, explore_scoping
@@ -23,7 +24,7 @@ from tests.stages.test_scoping import HUMAN
 from tests.stages.test_scoping import _output as scoping_output
 
 
-def _directions(n: int = 3) -> dict[str, Any]:
+def _directions(n: int = 3, query: str = '"long context" AND angle{i}') -> dict[str, Any]:
     return {
         "directions": [
             {
@@ -32,7 +33,7 @@ def _directions(n: int = 3) -> dict[str, Any]:
                 "finds": f"What angle {i} finds.",
                 "helps": "Researchers choosing a benchmark.",
                 "scope": ["narrow", "medium", "broad"][i % 3],
-                "query": f'"long context" AND angle{i}',
+                "query": query.format(i=i),
             }
             for i in range(1, n + 1)
         ]
@@ -89,7 +90,7 @@ def test_directions_with_pilots(flow: ProjectFlow, tracker: CostTracker) -> None
         built[name] = Stub(name)
         return built[name]
 
-    runtime = FakeRuntime([FakeTurn.final(_directions())], tracker)
+    runtime = FakeRuntime([FakeTurn.final(_directions(query="long context angle{i}"))], tracker)
     outcome = explore_scoping(
         flow, runtime, tracker, request="something on LLMs", provider=provider
     )  # type: ignore[arg-type]
@@ -103,7 +104,7 @@ def test_directions_with_pilots(flow: ProjectFlow, tracker: CostTracker) -> None
     assert pilot is not None and pilot.database == "semantic_scholar" and pilot.total == 2000
     assert [e.title for e in pilot.examples] == ["Paper 0", "Paper 1"]
     assert pilot.examples[0].abstract is not None and len(pilot.examples[0].abstract) == 601
-    assert built["semantic_scholar"].queries[0] == ('"long context" AND angle1', 3)
+    assert built["semantic_scholar"].queries[0] == ("long context angle1", 3)
     # advice only: the stage did not move; the person's words and a summary are in the chat
     assert flow.machine.status == "not_started"
     chat = flow.store.read("chat")
@@ -111,6 +112,48 @@ def test_directions_with_pilots(flow: ProjectFlow, tracker: CostTracker) -> None
     assert "D1 Angle 1" in chat[-1].text
     assert [e.data for e in flow.store.read("events") if e.kind == EXPLORED] == [{"version": 1}]
     assert "something on LLMs" in runtime.tasks[0].messages[0].content
+
+
+def test_the_query_is_worded_for_the_pilot_database(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    """#756: OpenAlex reads AND and OR; when it cannot run the pilot goes to Semantic Scholar,
+    which reads plain words, and the agent is told so and corrected if it writes AND anyway."""
+
+    def provider(name: str) -> Stub:
+        if name == "openalex":
+            raise ConnectorUnavailableError("off")
+        return Stub(name)
+
+    seen: list[str] = []
+
+    def script(messages: list[Message]) -> FakeTurn:
+        rejected = [m.tool_result for m in messages if m.tool_result and m.tool_result.error]
+        if not rejected:
+            return FakeTurn.final(_directions())
+        seen.append(str(rejected[0].error))
+        return FakeTurn.final(_directions(query="long context angle{i}"))
+
+    runtime = FakeRuntime(script, tracker)
+    outcome = explore_scoping(flow, runtime, tracker, provider=provider)  # type: ignore[arg-type]
+    assert outcome.ok
+    (task,) = runtime.tasks
+    assert "query for semantic_scholar" in task.system
+    assert "no AND, OR, NOT, brackets or *" in task.system
+    assert "AND and OR are allowed" not in task.system
+    (feedback,) = seen  # the AND queries were refused once, then the plain ones passed
+    assert "/query: the query holds AND" in feedback and "reads as words to match" in feedback
+
+
+def test_openalex_queries_may_use_and_or(flow: ProjectFlow, tracker: CostTracker) -> None:
+    runtime = FakeRuntime([FakeTurn.final(_directions())], tracker)
+    outcome = explore_scoping(flow, runtime, tracker, provider=Stub)  # type: ignore[arg-type]
+    assert outcome.ok
+    (task,) = runtime.tasks
+    assert task.output_rules is None
+    assert (
+        "query for openalex" in task.system and "AND and OR are allowed, but no *." in task.system
+    )
 
 
 def test_a_pilot_that_fails_says_why(flow: ProjectFlow, tracker: CostTracker) -> None:
