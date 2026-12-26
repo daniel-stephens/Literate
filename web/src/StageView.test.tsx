@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { BURST_QUIET_MS } from "./events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
 import { spentLabel } from "./stages";
@@ -640,6 +641,24 @@ describe("StageView", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Draft this" }));
     await waitFor(() => expect(screen.getByRole("tab", { name: "Protocol" })).toHaveAttribute("aria-selected", "true"));
     expect(screen.getByText('Drafting the protocol for "Wellbeing".')).toBeInTheDocument();
+  });
+
+  it("reads the review again at once when directions are explored, not after the event burst (#902)", async () => {
+    const current = { status: status({ status: "not_started" }) };
+    const served = writing(current, { slug: "demo", checkpoint: "scoping", version: null }, () => [500, {}]);
+    mockApi((method, path, body) => {
+      if (path.endsWith("/checkpoints/scoping/directions")) return [200, { version: null, request: null, notes: null, directions: [] }];
+      if (method === "POST" && path.endsWith("/checkpoints/scoping/explore")) return [202, { job_id: "job-1" }];
+      if (path.endsWith("/jobs/job-1")) return [200, { job_id: "job-1", state: "running" }];
+      return served(method, path, body);
+    });
+    render(<StageView slug="demo" person="dana" />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Directions" }));
+    const reads = () => calls.filter((c) => c.method === "GET" && c.path === "/projects/demo").length;
+    const before = reads();
+    await userEvent.click(await screen.findByRole("button", { name: "Explore directions" }));
+    // no event is sent: the read comes from the person's own action, well inside the burst window
+    await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: BURST_QUIET_MS - 50 });
   });
 
   it("says a refusal on the page when the protocol form is open under a tab that is not shown (H14-1d)", async () => {
