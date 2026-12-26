@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
+import { spentLabel } from "./stages";
 import type { ProjectStatus } from "./api";
 import { FakeEventSource } from "./setupTests";
 import { stageTitle } from "./stages";
@@ -368,7 +369,7 @@ describe("StageView", () => {
     const next = await screen.findByRole("region", { name: "Next step" });
     expect(next).toHaveTextContent("Read the draft, try its criteria on your papers, then approve it or send it back.");
     const trail = within(next).getByRole("list", { name: "Scoping, step by step" });
-    expect(within(trail).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["✓Talk it through (done)", "2Check the draft", "3Approve"]);
+    expect(within(trail).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["✓Draft (done)", "2Check the draft", "3Approve"]);
     expect(within(trail).getByText("Check the draft").closest("li")).toHaveAttribute("aria-current", "step");
     expect(screen.queryByText("Read the protocol, then decide")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Approve scoping" }));
@@ -692,6 +693,13 @@ describe("StageView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Project" }));
     await screen.findByRole("heading", { level: 1, name: "Project settings" });
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  });
+
+  it("says what was spent in cents (H14-4)", () => {
+    expect(spentLabel(0)).toBe("$0.00 spent");
+    expect(spentLabel(0.001)).toBe("under $0.01 spent");
+    expect(spentLabel(0.0412)).toBe("$0.04 spent");
+    expect(spentLabel(12.5)).toBe("$12.50 spent");
   });
 
   it("keeps a notice while the review is where the action took it, and drops it once the review moves on", async () => {

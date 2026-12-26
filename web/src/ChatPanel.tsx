@@ -421,7 +421,7 @@ export default function ChatPanel({
       ? "Ask for changes and the agent revises the draft. Approve it on the left when it is right."
       : place?.checkpoint === "scoping"
         ? "The protocol is approved."
-        : "Ask anything. You run any suggestion.";
+        : "Ask about the review, its papers or what to do next.";
 
   if (place === null && error === null) return null; // which stage is shown is not known yet
 

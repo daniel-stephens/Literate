@@ -34,6 +34,7 @@ import {
   stageIndex,
   stagesFor,
   stepLabel,
+  spentLabel,
   stageLabel,
   stageOf,
   stageTitle,
@@ -323,7 +324,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
         <span>
           {status.papers} {status.papers === 1 ? "paper" : "papers"}
         </span>
-        <span title="Spent on agent calls so far">${status.spent_usd.toFixed(4)} spent</span>
+        <span title="Spent on agent calls so far">{spentLabel(status.spent_usd)}</span>
         <LlmPill slug={slug} onOpen={() => setView("project")} />
         <button
           type="button"
@@ -697,7 +698,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
           {/* the dock stays a direct child of .stage-scroll: index.css drops the bottom padding with
               `.stage-scroll:has(> .dock)`, or the sticky footer would cover the last card */}
-          {showingCurrent && awaiting && (
+          {/* the library's own Next approves it (and starts the searches where they are on); no
+              agent writes it, so there is nothing to send back: no second bar */}
+          {showingCurrent && awaiting && checkpoint !== "gather.upload" && (
             <div className={checking ? "dock slim" : "dock"} role="group" aria-label="Your decision">
               {queriesPending && unsavedQueries && (
                 <p className="hint dock-wide" role="status">
@@ -828,7 +831,7 @@ function CheckTheDraft({ what }: { what: string }) {
           <span className="trail-n" aria-hidden="true">
             ✓
           </span>
-          Talk it through<span className="visually-hidden"> (done)</span>
+          Draft<span className="visually-hidden"> (done)</span>
         </li>
         <li aria-current="step">
           <span className="trail-n" aria-hidden="true">
