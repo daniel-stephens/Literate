@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LibraryMetadata from "./LibraryMetadata";
-import type { Paper } from "./api";
+import type { Paper } from "../../api";
 
 const PAPERS: Paper[] = [
   { id: "a", title: "Alpha", year: 2024, venue: "NeurIPS", authors: ["Ada Lovelace"], source: "upload", found_via: "upload" },

@@ -1,8 +1,8 @@
 // What the gathered papers are made of (H13-8): counts by year, venue, author, source and how
 // each paper was found, worked out from the paper list the library already shows. Pure functions,
 // so the view and its tests share one way of counting.
-import type { Paper } from "./api";
-import { connectorLabel } from "./reviewConfig";
+import type { Paper } from "../../api";
+import { connectorLabel } from "../../reviewConfig";
 
 /** One value of a group ("2024", "NeurIPS") with the papers that have it. */
 export interface MetadataValue {
