@@ -348,17 +348,20 @@ items:
     title: "A folder per feature, a data-fetching layer, shared components"
     milestone: H14
     depends_on: [H14-1]
-    status: open
+    status: done
     issue: 694
+    pr: 913
   - id: H14-3
     title: "Speed: code on demand, visible rows only, quiet live updates"
     milestone: H14
     depends_on: [H14-2]
-    status: open
+    status: done
     issue: 803
+    pr: 897
   - id: H14-4
     title: "A pass over wording, empty states, errors and keyboard use"
     milestone: H14
     depends_on: [H14-2]
-    status: open
+    status: done
     issue: 848
+    pr: 908
