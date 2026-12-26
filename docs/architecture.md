@@ -2478,6 +2478,14 @@ with its report `paper_id`, `page` and `quote_check`, `by`, `at` and `confirmed`
 send-back the new run replaces every item, and this is how a page shows what the person had
 decided.
 
+A relink after a send-back from appraisal (#772, #801) can change a study's reports or give its
+id to another study. Each appraisal record and `appraisal.needs_person` event carries the study's
+`reports` when it was made, and `made_for` keeps only records made for the study as linked now
+(an older record without `reports` counts while its report is still the study's). A stale agent
+run is left out of `runs`, so the study is unappraised and the next run appraises it again; a
+person's stale judgement is offered as `earlier` to the study its report is in now. Links can be
+changed freely: nothing is refused.
+
 Appraisal keeps what it can (H8-10). `study_output` checks the output item by item: an item judged
 invalidly (no quote for an answer that needs one, an unknown answer) or not at all is a `Gap` with
 its reason, and the valid items are kept, also from output the runtime refused (`invalid_output`
