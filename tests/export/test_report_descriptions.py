@@ -11,7 +11,14 @@ from pathlib import Path
 from literate.api.reports import REPORT_FILE
 from literate.export.report import CHECKLIST_2020_FILES, EXPORT_FILES
 
-PANEL = Path(__file__).resolve().parents[2] / "web" / "src" / "features" / "synthesis" / "ReportsPanel.tsx"
+PANEL = (
+    Path(__file__).resolve().parents[2]
+    / "web"
+    / "src"
+    / "features"
+    / "synthesis"
+    / "ReportsPanel.tsx"
+)
 
 
 def described() -> set[str]:
