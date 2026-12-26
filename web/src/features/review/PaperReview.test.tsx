@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PaperReview from "./PaperReview";
-import type { Cell, ReviewRow } from "./reviewView";
+import type { Cell, ReviewRow } from "../../reviewView";
 
 const cell: Cell = {
   question: { id: "Q1", text: "Which benchmark?", answer_type: "text", categories: [] },

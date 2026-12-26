@@ -5,8 +5,8 @@
 // (SPEC §2 rule 5).
 import { useEffect, useState } from "react";
 import { Correction, Note, type AnswerInput } from "./EvidencePanel";
-import PaperSource from "./PaperSource";
-import { CHECK_HELP, CHECK_WORDS, FAILED, type AnswerFact, type Cell, type CellRef, type ReviewRow } from "./reviewView";
+import PaperSource from "../../PaperSource";
+import { CHECK_HELP, CHECK_WORDS, FAILED, type AnswerFact, type Cell, type CellRef, type ReviewRow } from "../../reviewView";
 
 interface Actions {
   slug: string;

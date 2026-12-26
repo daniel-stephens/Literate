@@ -2439,7 +2439,7 @@ identification counts have no ids: they count records, and duplicates have no pa
 The web UI's Insights view (H5-9, H5-15) was removed in H5-17 on the owner's decision; the endpoint
 stays for other clients, and the PRISMA files in the exports carry the same counts.
 
-## The Review workspace (`web/src/PaperReview.tsx`, H5-10)
+## The Review workspace (`web/src/features/review/PaperReview.tsx`, H5-10)
 
 The Review page's default view: one paper at a time, `PaperSource` (its text or PDF, the evidence
 panel's pane) on the left and its answers on the right, from the same rows and API calls as the table

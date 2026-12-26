@@ -1,4 +1,4 @@
-/* The Appraisal page (web/src/AppraisalPage.tsx). */
+/* The Appraisal page (AppraisalPage.tsx). */
 
 /* what a person had decided before the agent judged the study again (#395) */
 .earlier-judgement { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; padding: 0.65rem 0.75rem; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 0.5rem; background: var(--paper); }
