@@ -1,7 +1,8 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import StageView, { spentLabel } from "./StageView";
+import StageView from "./StageView";
+import { spentLabel } from "./stages";
 import type { ProjectStatus } from "./api";
 import { FakeEventSource } from "./setupTests";
 import { stageTitle } from "./stages";

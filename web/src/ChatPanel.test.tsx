@@ -205,6 +205,13 @@ describe("ChatPanel", () => {
     vi.useRealTimers();
   });
 
+  it("tells the person what to ask on a stage past scoping (H14-4)", async () => {
+    checkpoint = "gather";
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" viewing="gather" />);
+    expect(await screen.findByText("Ask about the review, its papers or what to do next.")).toBeInTheDocument();
+  });
+
   it.each(["project", "scoping", "gather", "filter", "review", "synthesis"])(
     "is a panel beside the page on the %s stage, not a window over it (H14-1c2)",
     async (at) => {

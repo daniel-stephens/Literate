@@ -208,6 +208,9 @@ describe("Gather page", () => {
     );
     await openGather();
     expect(await screen.findByText(/Approves the library of 2 papers/)).toBeInTheDocument();
+    // one way to approve, its own Next, with searching on too (H14-4)
+    expect(screen.getByText(/approves it with your name and the agent drafts a query for each database/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Your decision" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Next: search the databases/ }));
     expect(await screen.findByText(/unexpected POST \/projects\/demo\/checkpoints\/gather.upload\/approve/)).toBeInTheDocument();
     const posts = calls.filter((c) => c.method === "POST" && c.path.startsWith("/projects/"));

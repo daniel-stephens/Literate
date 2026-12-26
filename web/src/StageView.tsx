@@ -34,6 +34,7 @@ import {
   stageIndex,
   stagesFor,
   stepLabel,
+  spentLabel,
   stageLabel,
   stageOf,
   stageTitle,
@@ -844,12 +845,6 @@ function CheckTheDraft({ what }: { what: string }) {
       </ol>
     </section>
   );
-}
-
-/** What the review has spent on agent calls: cents, or "under $0.01" for a little more than none. */
-export function spentLabel(usd: number): string {
-  if (usd > 0 && usd < 0.005) return "under $0.01 spent";
-  return `$${usd.toFixed(2)} spent`;
 }
 
 function NextStepNote({ step }: { step: NextStep }) {
