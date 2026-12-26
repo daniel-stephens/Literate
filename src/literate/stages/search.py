@@ -269,7 +269,8 @@ PLAIN_WORDS = ("semantic_scholar", "crossref")
 no boolean operators and ranks by how many of the words match (Crossref's support forum). A
 query for one may hold no ``AND``, ``OR``, ``NOT`` or bracket; :func:`plain_word_rules` refuses
 those, since they would be read as words to match."""
-_OPERATORS = r"\b(?:AND|OR|NOT)\b|[()]"
+OPERATORS = r"\b(?:AND|OR|NOT)\b|[()]"
+"""An operator or bracket, which a :data:`PLAIN_WORDS` database reads as words to match."""
 
 
 def truncation_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
@@ -325,7 +326,7 @@ def plain_word_rules(databases: Sequence[str]) -> list[dict[str, Any]]:
                 "not": {
                     "$comment": f"the query for {name} holds AND, OR, NOT or a bracket, which "
                     f"{name} does not read as operators: give plain words there",
-                    "properties": {"query": {"pattern": _OPERATORS}},
+                    "properties": {"query": {"pattern": OPERATORS}},
                     "required": ["query"],
                 }
             },
