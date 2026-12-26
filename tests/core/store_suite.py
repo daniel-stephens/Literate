@@ -277,6 +277,21 @@ class StoreSuite:
         [(number, event)] = store.read_events_since(numbers[-1])
         assert number > numbers[-1] and event == store.read("events")[-1]
 
+    def test_decisions_since_a_cursor(self, store: Store) -> None:
+        """#847: the decisions appended after a cursor, and the cursor to pass next."""
+        start, none = store.read_decisions_since(0)
+        assert none == []
+        for p in ("p1", "p2"):
+            store.append("decisions", decision(paper_id=p))
+        cursor, first = store.read_decisions_since(start)
+        assert [d.paper_id for d in first] == ["p1", "p2"] and cursor > start
+        assert store.read_decisions_since(cursor) == (cursor, [])  # nothing new: same cursor
+        store.append("decisions", decision(paper_id="p3"))
+        later, new = store.read_decisions_since(cursor)
+        assert [d.paper_id for d in new] == ["p3"] and later > cursor
+        assert new[0] == store.read("decisions")[-1]
+        assert [d.paper_id for d in store.read_decisions_since(0)[1]] == ["p1", "p2", "p3"]
+
     # ---- papers, page text, search runs, notes ---------------------------------------------------
 
     def test_papers_and_pages(self, store: Store) -> None:

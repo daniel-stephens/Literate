@@ -36,7 +36,10 @@ The rules, one mechanism for every read path:
 
 from __future__ import annotations
 
+import threading
+import weakref
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
@@ -207,6 +210,28 @@ def _blind_screen(d: Decision, stage: str) -> bool:
     return d.stage == stage and d.blind and d.role == "screen" and is_person(d.by)
 
 
+_BLIND: weakref.WeakKeyDictionary[Any, tuple[int, dict[str, dict[str, list[Decision]]]]] = (
+    weakref.WeakKeyDictionary()
+)
+"""Per store object: the decisions cursor and every person's blind screen read up to it, by stage
+and paper (#847). Kept current on each use, so it is never stale, only incomplete until read."""
+_BLIND_LOCK = threading.Lock()
+
+
+def _blind_screens(store: Store, stage: str) -> dict[str, list[Decision]]:
+    """Each paper's blind screens by a person at ``stage``, under any criteria, read
+    incrementally (:meth:`~literate.core.store_api.Store.read_decisions_since`)."""
+    with _BLIND_LOCK:
+        cursor, found = _BLIND.get(store, (0, {}))
+        cursor, new = store.read_decisions_since(cursor)
+        for d in new:
+            if _blind_screen(d, d.stage):
+                found.setdefault(d.stage, {}).setdefault(d.paper_id, []).append(d)
+        _BLIND[store] = (cursor, found)
+        # a copy: the cache is changed only here, under the lock
+        return {paper: list(ds) for paper, ds in found.get(stage, {}).items()}
+
+
 def blind_decisions(store: Store, stage: str = FILTER) -> dict[str, Decision]:
     """Each paper's newest blind screening decision by a person at ``stage`` (adopted protocol
     versions), by paper id."""
@@ -285,9 +310,10 @@ def record_verdict(store: Store, decision: Decision) -> None:
         return
     stage, paper = decision.stage, decision.paper_id
     # The common case first and cheaply: the agent screens a paper no person has decided yet.
-    # One pass over the decisions finds this paper's blind screens; the protocol versions and
-    # the events are read only when there is one (#822).
-    blind = [d for d in store.read("decisions") if d.paper_id == paper and _blind_screen(d, stage)]
+    # The blind screens are kept per store and brought up to date with the decisions appended
+    # since the last verdict (#847), so a run reads each decision once, not once per verdict; the
+    # protocol versions and the events are read only when this paper has one (#822).
+    blind = _blind_screens(store, stage).get(paper, [])
     if not blind:
         return
     versions = screening_versions(store)

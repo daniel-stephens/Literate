@@ -2538,6 +2538,9 @@ blind and so shows at once (#415): every first showing of a verdict is on record
 may already reflect the person's view, for example after a send-back note naming the paper.
 `agent_before_reveal` ignores `after_blind_decision` events: such a paper is compared by the
 agent's first verdict.
+`record_verdict` keeps each store object's blind screens and brings them up to date with
+`Store.read_decisions_since` (a byte offset in the folder store, a `seq` in Postgres), so a run
+reads each decision once, not the whole log per verdict (#847).
 `agent_before_reveal` gives the agent's decision as it stood before the reveal; `phase_report`
 compares it with `blind_decisions` (disagreements, agreement, Cohen's kappa from
 `core/calibration.py`, prevalence of includes, recall on final includes a person made or checked).

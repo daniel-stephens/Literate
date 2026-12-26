@@ -689,6 +689,31 @@ class ProjectStore:
                 continue  # passed over, as the stream always has (see the docstring)
         return events
 
+    def read_decisions_since(self, after: int) -> tuple[int, list[Decision]]:
+        """Decisions after byte ``after`` of ``decisions.jsonl``, and the offset after the last
+        complete line: only the new bytes are read, so a caller that keeps the cursor pays for
+        what was appended, not the whole log (#847).
+
+        Raises:
+            CorruptProjectError: The log is missing, or a line cannot be parsed or validated.
+        """
+        target, _ = self._log_file("decisions")
+        with open(target, "rb") as handle:
+            handle.seek(after)
+            data = handle.read()
+        end = data.rfind(b"\n") + 1  # complete lines only: a line being written waits
+        records: list[Decision] = []
+        offset = after
+        for line in data[:end].split(b"\n")[:-1]:
+            start, offset = offset, offset + len(line) + 1
+            if not line.strip():
+                continue
+            try:
+                records.append(Decision.model_validate_json(line))
+            except ValidationError as exc:
+                raise CorruptProjectError(f"{target.name} at byte {start}: {exc}") from exc
+        return after + end, records
+
     def last_event_number(self) -> int:
         """The number of complete lines in ``events.jsonl`` (0 for none).
 
