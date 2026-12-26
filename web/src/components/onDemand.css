@@ -1,0 +1,7 @@
+/* A page loaded on demand (onDemand.tsx). */
+
+/* After Try again the page is drawn inside this place, which takes focus. It must not change the
+   page's layout: a page that is a flex child of the app (the protocol page: flex 1, min-height 0,
+   its own scroll) keeps those through it. It is a place, not a control, so no ring. */
+.on-demand-place { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.on-demand-place:focus { outline: none; }
