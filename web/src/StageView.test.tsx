@@ -1148,6 +1148,8 @@ describe("StageView", () => {
   });
 
   describe("loads of the status that overlap (#887)", () => {
+    // CI runners are slower than a laptop: the waits here allow 3 s, as DirectionCards' do (#833)
+    const WAIT = { timeout: 3000 };
     // Each load reads the status, then the checkpoint's draft. Once held, every draft read waits
     // until the test lets it answer, so a load is still running when the next one starts.
     function overlapping(first: ProjectStatus) {
@@ -1198,34 +1200,34 @@ describe("StageView", () => {
     it("shows a load that completes while a later one is still running", async () => {
       const api = overlapping(status({ status: "not_started" }));
       render(<StageView slug="demo" person="dana" />);
-      await screen.findByText("Scoping · not started");
+      await screen.findByText("Scoping · not started", {}, WAIT);
       api.hold();
       api.set(status({ status: "awaiting_review" })); // the agent submitted
       act(() => FakeEventSource.emit("stage.submit"));
-      await waitFor(() => expect(api.held).toHaveLength(1));
+      await waitFor(() => expect(api.held).toHaveLength(1), WAIT);
       api.set(status({ status: "drafting" })); // and the next move, before the first load ends
       act(() => FakeEventSource.emit("stage.start_drafting"));
-      await waitFor(() => expect(api.held).toHaveLength(2));
+      await waitFor(() => expect(api.held).toHaveLength(2), WAIT);
       act(() => api.held[0]()); // the first of the two loads completes; the second still runs
       // before #887 the first load was dropped when the second started, and the page stayed on
       // "not started" for as long as events kept coming faster than a load completed
-      expect(await screen.findByText("Scoping · waiting for you")).toBeInTheDocument();
+      expect(await screen.findByText("Scoping · waiting for you", {}, WAIT)).toBeInTheDocument();
       act(() => api.held[1]());
-      expect(await screen.findByText("Scoping · agent drafting")).toBeInTheDocument();
+      expect(await screen.findByText("Scoping · agent drafting", {}, WAIT)).toBeInTheDocument();
     });
 
     it("ignores a load that completes after a later one has been shown", async () => {
       const api = overlapping(status({ status: "not_started" }));
       render(<StageView slug="demo" person="dana" />);
-      await screen.findByText("Scoping · not started");
+      await screen.findByText("Scoping · not started", {}, WAIT);
       api.hold();
       act(() => FakeEventSource.emit("stage.start_drafting")); // reads "not started"
-      await waitFor(() => expect(api.held).toHaveLength(1));
+      await waitFor(() => expect(api.held).toHaveLength(1), WAIT);
       api.set(status({ status: "awaiting_review" }));
       act(() => FakeEventSource.emit("stage.submit")); // reads "awaiting review"
-      await waitFor(() => expect(api.held).toHaveLength(2));
+      await waitFor(() => expect(api.held).toHaveLength(2), WAIT);
       act(() => api.held[1]());
-      await screen.findByText("Scoping · waiting for you");
+      await screen.findByText("Scoping · waiting for you", {}, WAIT);
       act(() => api.held[0]()); // the older answer, late: it must not take the page back
       await act(async () => {
         await Promise.resolve();
@@ -1237,15 +1239,15 @@ describe("StageView", () => {
     it("keeps an action's notice when a load started before the action completes after it", async () => {
       const api = overlapping(status({ checkpoint: "project" }));
       render(<StageView slug="demo" person="dana" />);
-      const approve = await screen.findByRole("button", { name: "Start scoping" });
+      const approve = await screen.findByRole("button", { name: "Start scoping" }, WAIT);
       api.hold();
       act(() => FakeEventSource.emit("brief.updated")); // a load that reads the review before the approval
-      await waitFor(() => expect(api.heldPaths).toContain("/projects/demo/checkpoints/project"));
+      await waitFor(() => expect(api.heldPaths).toContain("/projects/demo/checkpoints/project"), WAIT);
       await userEvent.click(approve);
       const said = "Approved. Scoping is next.";
-      expect(await screen.findByText(said)).toBeInTheDocument();
+      expect(await screen.findByText(said, {}, WAIT)).toBeInTheDocument();
       // the approval's own reload, held too
-      await waitFor(() => expect(api.heldPaths).toContain("/projects/demo/checkpoints/scoping"));
+      await waitFor(() => expect(api.heldPaths).toContain("/projects/demo/checkpoints/scoping"), WAIT);
       act(() => api.release("/projects/demo/checkpoints/project")); // the old load completes
       await act(async () => {
         await Promise.resolve();
@@ -1253,16 +1255,16 @@ describe("StageView", () => {
       // it started before the notice was said, so it cannot judge it (R1-1 of #889)
       expect(screen.getByText(said)).toBeInTheDocument();
       act(() => api.release("/projects/demo/checkpoints/scoping"));
-      await screen.findByText("Scoping · not started"); // where the approval took the review
+      await screen.findByText("Scoping · not started", {}, WAIT); // where the approval took the review
       expect(screen.getByText(said)).toBeInTheDocument();
       api.set(status({ checkpoint: "scoping", status: "drafting" })); // the review moves on
       const before = api.heldPaths.length;
       act(() => FakeEventSource.emit("stage.start_drafting"));
       // the event's reload starts once its burst is over (H14-3c): wait for that read to be held
-      await waitFor(() => expect(api.heldPaths.length).toBeGreaterThan(before));
+      await waitFor(() => expect(api.heldPaths.length).toBeGreaterThan(before), WAIT);
       act(() => api.release("/projects/demo/checkpoints/scoping"));
-      await screen.findByText("Scoping · agent drafting");
-      await waitFor(() => expect(screen.queryByText(said)).not.toBeInTheDocument());
+      await screen.findByText("Scoping · agent drafting", {}, WAIT);
+      await waitFor(() => expect(screen.queryByText(said)).not.toBeInTheDocument(), WAIT);
     });
   });
 
