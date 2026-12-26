@@ -1087,7 +1087,7 @@ describe("Review page, paper by paper", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(document.body).not.toHaveFocus();
-    expect(document.activeElement?.getAttribute("aria-label") ?? "").toMatch(/^Q1 for /);
+    expect(document.activeElement?.getAttribute("aria-label") ?? "").toMatch(/^Q1 for Second paper(, needs your check)?$/); // p-two's
   });
 
   it("gives focus to the chosen filter chip when the table it filters is left empty (#878)", async () => {
