@@ -248,6 +248,10 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
   counts as the folder store, and rates within run-to-run noise;
 - *replication:* two or three published systematic reviews in computing or AI that list their included
   studies: the share of those studies the app finds and keeps (SYNERGY or CLEF TAR sets if the cap allows);
+- *head to head:* published reviews in several fields, from answer keys in `eval/headtohead/`: the
+  agents' screening decisions against the review's (recall, specificity, kappa with intervals), then
+  extraction and synthesis rated by code and by an independent judge, with the spread over repeated
+  runs (#716);
 - *query and keyword agent:* recall of known relevant papers, and whether it names a perspective left
   out of a seed query on purpose;
 - *gap analysis:* on a paper set with planted gaps, gaps found and false gaps raised;
