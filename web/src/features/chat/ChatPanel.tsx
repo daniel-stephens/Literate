@@ -11,7 +11,7 @@ import { RUNTIME_LABEL, useReviewConfig } from "../../reviewConfig";
 import { stageOf } from "../../stages";
 import { useLoadOrder } from "../../data/useLoadOrder";
 import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "../../api";
-import { useProjectEvents } from "../../events";
+import { useProjectBursts } from "../../events";
 
 const POLL_MS = 1000;
 /** The person's yes to a restatement, and how a note about an edited answer begins: neither is an
@@ -143,8 +143,9 @@ export default function ChatPanel({
 
   // agent.run is the last thing a chat turn records, so the reply is there when it arrives;
   // "open" covers anything recorded before the stream started
-  useProjectEvents(slug, (kind) => {
-    if (kind === "agent.run" || kind === "open" || kind.startsWith("stage.")) setRevision((n) => n + 1);
+  // once per burst of events (H14-3c): a run records several at once
+  useProjectBursts(slug, (kinds) => {
+    if (kinds.some((kind) => kind === "agent.run" || kind === "open" || kind.startsWith("stage."))) setRevision((n) => n + 1);
   });
 
   useEffect(() => {

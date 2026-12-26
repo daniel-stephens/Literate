@@ -71,7 +71,7 @@ export default function EvidencePanel(props: Props) {
   const pressedOutside = useRef(false); // a selection dragged out of the panel must not close it
   // Tab stays inside while it is open, and closing gives focus back to what opened it (#762)
   useTabInside(panel, close);
-  useFocusBackAcross("evidence");
+  useFocusBackAcross("evidence", `${question.id} for ${paper.title}`);
 
   useEffect(() => {
     close.current?.focus();

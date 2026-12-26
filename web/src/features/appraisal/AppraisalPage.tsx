@@ -21,7 +21,7 @@ import {
   type Paper,
   type ProjectStatus,
 } from "../../api";
-import { TabEdge, useFocusBackAcross, useTabInside } from "../../components/focus";
+import { NEEDS_CHECK, TabEdge, useFocusBackAcross, useTabInside } from "../../components/focus";
 import PaperSource from "../../PaperSource";
 import { Working } from "../../PaperUpload";
 import { CHECK_HELP, CHECK_WORDS, type AnswerFact } from "../../reviewView";
@@ -444,7 +444,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
                             <button
                               type="button"
                               className="cell"
-                              aria-label={`${c.id} for ${title(study)}${isOpen(r) ? ", needs your check" : ""}`}
+                              aria-label={`${c.id} for ${title(study)}${isOpen(r) ? NEEDS_CHECK : ""}`}
                               onClick={() => setOpen({ study: study.study_id, item: c.id })}
                             >
                               <span className="cell-answer">{isGap(r) ? "Needs you" : labels.get(r.judgement) ?? r.judgement}</span>
@@ -559,7 +559,7 @@ function JudgementPanel({
   const panel = useRef<HTMLElement>(null);
   // Tab stays inside while it is open, and closing gives focus back to what opened it (#762)
   useTabInside(panel, close);
-  useFocusBackAcross("appraisal");
+  useFocusBackAcross("appraisal", `${criterion.id} for ${title}`);
   const canConfirm = editable && named && !busy && editing === null && isOpen(record) && !gap;
   const confirmKey = useRef(() => {});
   useEffect(() => {
