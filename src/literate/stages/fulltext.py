@@ -23,7 +23,7 @@ from literate.core.decisions import (
     fulltext_candidates,
     latest_agent_decisions,
 )
-from literate.core.dual import BLIND_NOTE, is_dual
+from literate.core.dual import BLIND_NOTE, is_dual, record_verdict
 from literate.core.flow import ProjectFlow
 from literate.core.fulltext import (
     FulltextCounts,
@@ -155,8 +155,8 @@ def screen_report(
     except ScreeningError as exc:
         return _failed(store, paper_id, "invalid_output", f"invalid_output: {exc}", result)
     decision, criterion, reason = exclusion_reason(screening, other)
-    store.append(
-        "decisions",
+    record_verdict(
+        store,
         Decision(
             paper_id=paper_id,
             stage=CHECKPOINT,
@@ -308,8 +308,8 @@ def _failed(
 
 
 def _hand_over(store: Store, paper_id: str, failure: str) -> None:
-    store.append(
-        "decisions",
+    record_verdict(
+        store,
         Decision(
             paper_id=paper_id,
             stage=CHECKPOINT,

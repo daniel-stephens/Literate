@@ -28,7 +28,7 @@ from literate.core.decisions import (
     latest_human_decisions,
     require_person,
 )
-from literate.core.dual import BLIND_NOTE, is_dual
+from literate.core.dual import BLIND_NOTE, is_dual, record_verdict
 from literate.core.flow import ProjectFlow
 from literate.core.guide import AdoptedGuide, adopted_guide, guide_message
 from literate.core.holdout import below_message, check_state, record_check
@@ -192,8 +192,8 @@ def screen_paper(
         screening = checklist_from_output(result.output, protocol)
     except ScreeningError as exc:
         return _failed(store, paper_id, "invalid_output", f"invalid_output: {exc}", result)
-    store.append(
-        "decisions",
+    record_verdict(
+        store,
         Decision(
             paper_id=paper_id,
             stage=CHECKPOINT,
@@ -485,8 +485,8 @@ def run_filter(
 
 def _hand_over(store: Store, paper_id: str, failure: str, guide: AdoptedGuide | None) -> None:
     """Record the agent's ``unsure`` on a paper it could not screen, for a person to decide."""
-    store.append(
-        "decisions",
+    record_verdict(
+        store,
         Decision(
             paper_id=paper_id,
             stage=CHECKPOINT,
