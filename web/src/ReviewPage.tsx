@@ -5,7 +5,8 @@
 // text at the cited page, with Verify, Correct and Not reported. Approve and Send back stay in the
 // decision dock; this page says what still blocks approval.
 import { useCanAct, cannot } from "./access";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useVisibleRows } from "./components/visibleRows";
 import { api, type ProjectStatus } from "./api";
 import EvidencePanel, { type AnswerInput } from "./EvidencePanel";
 import { Working } from "./PaperUpload";
@@ -391,7 +392,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
           ) : shown.length === 0 ? (
             <p className="quiet">{shownChip === "needs" ? "Nothing waits for you." : "No papers here."}</p>
           ) : (
-            <Grid rows={shown} onOpen={openCellAt} />
+            <Grid rows={shown} onOpen={openCellAt} open={open?.paper ?? null} />
           )}
           {layout === "papers" && editable && !named && <p className="hint">{cannot("check answers")}</p>}
           {layout === "table" && (
@@ -556,13 +557,18 @@ function Controls({
   );
 }
 
-function Grid({ rows, onOpen }: { rows: ReviewRow[]; onOpen: (cell: CellRef) => void }) {
+function Grid({ rows, onOpen, open }: { rows: ReviewRow[]; onOpen: (cell: CellRef) => void; open: string | null }) {
   const questions = rows[0]?.cells.map((c) => c.question) ?? [];
+  // a grid of thousands of papers draws only the rows near its view (H14-3b). The paper whose cell
+  // was opened last stays drawn: the panel gives focus back to that cell when it closes (#762)
+  const [kept, setKept] = useState<string | null>(null);
+  if (open !== null && open !== kept) setKept(open);
+  const { ref: rowsRef, pieces } = useVisibleRows(rows.length, { rowHeight: 72, keep: rows.findIndex((r) => r.paper.id === kept) });
   return (
     <div className="grid-scroll">
-      <table className="answer-grid">
+      <table className="answer-grid" aria-rowcount={rows.length + 1}>
         <thead>
-          <tr>
+          <tr aria-rowindex={1}>
             <th scope="col" className="paper-col">
               Paper
             </th>
@@ -574,52 +580,62 @@ function Grid({ rows, onOpen }: { rows: ReviewRow[]; onOpen: (cell: CellRef) => 
             ))}
           </tr>
         </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.paper.id}>
-              <th scope="row" className="paper-col">
-                <span className="queue-title">{row.paper.title}</span>
-                <span className="queue-meta">
-                  {row.paper.year && <span>{row.paper.year}</span>}
-                  {row.inSample && <span className="chip">Calibration</span>}
-                  {row.hasNote && <span className="chip">Note</span>}
-                </span>
-              </th>
-              {row.cells.map((cell) => {
-                const a = cell.answer;
-                return (
-                  <td key={cell.question.id} className={cell.needsYou ? "needs" : undefined}>
-                    <button
-                      type="button"
-                      className="cell"
-                      aria-label={`${cell.question.id} for ${row.paper.title}${cell.needsYou ? ", needs your check" : ""}`}
-                      onClick={() => onOpen({ paper: row.paper.id, question: cell.question.id })}
-                    >
-                      {a === null ? (
-                        <span className="quiet">—</span>
-                      ) : cell.blind ? (
-                        <span className="cell-answer none">Hidden until you answer</span>
-                      ) : (
-                        <>
-                          <span className={`cell-answer${a.found ? "" : " none"}`}>{a.found ? a.answer : "Not reported"}</span>
-                          <span className="cell-meta">
-                            {a.quote_check && <span className={`qc ${a.quote_check}`}>{CHECK_WORDS[a.quote_check]}</span>}
-                            {a.source === "person" ? (
-                              <span className="checked" title={`Checked by ${a.verified_by ?? a.by}`}>
-                                ✓ {a.verified_by ?? a.by}
-                              </span>
-                            ) : (
-                              <span className="hint">agent</span>
-                            )}
-                          </span>
-                        </>
-                      )}
-                    </button>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
+        <tbody ref={rowsRef as RefObject<HTMLTableSectionElement>}>
+          {pieces.map((piece) => {
+            if (!("row" in piece)) {
+              return (
+                <tr key={piece.key} data-spacer="true" aria-hidden="true">
+                  <td colSpan={questions.length + 1} style={{ height: piece.room, padding: 0, border: 0 }} />
+                </tr>
+              );
+            }
+            const row = rows[piece.row];
+            return (
+              <tr key={row.paper.id} aria-rowindex={piece.row + 2}>
+                <th scope="row" className="paper-col">
+                  <span className="queue-title">{row.paper.title}</span>
+                  <span className="queue-meta">
+                    {row.paper.year && <span>{row.paper.year}</span>}
+                    {row.inSample && <span className="chip">Calibration</span>}
+                    {row.hasNote && <span className="chip">Note</span>}
+                  </span>
+                </th>
+                {row.cells.map((cell) => {
+                  const a = cell.answer;
+                  return (
+                    <td key={cell.question.id} className={cell.needsYou ? "needs" : undefined}>
+                      <button
+                        type="button"
+                        className="cell"
+                        aria-label={`${cell.question.id} for ${row.paper.title}${cell.needsYou ? ", needs your check" : ""}`}
+                        onClick={() => onOpen({ paper: row.paper.id, question: cell.question.id })}
+                      >
+                        {a === null ? (
+                          <span className="quiet">—</span>
+                        ) : cell.blind ? (
+                          <span className="cell-answer none">Hidden until you answer</span>
+                        ) : (
+                          <>
+                            <span className={`cell-answer${a.found ? "" : " none"}`}>{a.found ? a.answer : "Not reported"}</span>
+                            <span className="cell-meta">
+                              {a.quote_check && <span className={`qc ${a.quote_check}`}>{CHECK_WORDS[a.quote_check]}</span>}
+                              {a.source === "person" ? (
+                                <span className="checked" title={`Checked by ${a.verified_by ?? a.by}`}>
+                                  ✓ {a.verified_by ?? a.by}
+                                </span>
+                              ) : (
+                                <span className="hint">agent</span>
+                              )}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

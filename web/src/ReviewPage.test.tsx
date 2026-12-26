@@ -1,6 +1,6 @@
 import { asReadOnlyMember } from "./readOnlyMember.testing";
 import { tabStops } from "./components/focus";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ReviewPage from "./ReviewPage";
@@ -77,7 +77,7 @@ const ANSWERED = {
 
 type Call = { method: string; path: string; body: unknown };
 
-function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}, role?: ProjectStatus["role"]) {
+function server(state: ProjectStatus["status"], draft: unknown, routes: Record<string, unknown> = {}, role?: ProjectStatus["role"], library: { id: string; title: string }[] = LIBRARY) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -88,7 +88,7 @@ function server(state: ProjectStatus["status"], draft: unknown, routes: Record<s
       const json = (data: unknown, code = 200) => new Response(JSON.stringify(data), { status: code });
       if (method === "GET" && path === "/projects/demo") return json(status(state, role));
       if (method === "GET" && path === "/projects/demo/checkpoints/review") return json(draft);
-      if (method === "GET" && path === "/projects/demo/papers") return json({ papers: LIBRARY });
+      if (method === "GET" && path === "/projects/demo/papers") return json({ papers: library });
       const pages = /^\/projects\/demo\/papers\/([^/]+)\/pages$/.exec(path);
       if (pages) return json({ paper_id: pages[1], pages: PAGES[pages[1] as keyof typeof PAGES] });
       const note = /^\/projects\/demo\/notes\/([^/]+)$/.exec(path);
@@ -626,6 +626,32 @@ describe("Review page, the summary table over the whole window (H9-1c)", () => {
     await userEvent.click(within(grid).getByRole("button", { name: "Q2 for Second paper" }));
     const other = await screen.findByRole("dialog");
     expect(within(other).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("draws only the grid rows near its view in a long review, and gives focus back to the opened cell (H14-3b)", async () => {
+    const library = Array.from({ length: 600 }, (_, i) => ({ id: `p-${i}`, title: `Paper ${String(i).padStart(3, "0")}`, has_pdf: true, has_text: true }));
+    const draft = { ...ANSWERED, included: library.map((p) => p.id), answers: library.map((p) => answer(p.id, "Q1")) };
+    server("awaiting_review", draft, {}, undefined, library);
+    const grid = await open();
+    const titles = () => within(grid).queryAllByRole("rowheader").map((th) => th.textContent?.slice(0, 9));
+    await waitFor(() => expect(titles().length).toBeGreaterThan(5));
+    expect(titles().length).toBeLessThan(100);
+    expect(within(grid).getByRole("table")).toHaveAttribute("aria-rowcount", "601");
+    // open a cell, scroll far away while the panel is open, close it: the cell is still there for
+    // the panel to give focus back to
+    const cell = within(grid).getByRole("button", { name: /^Q1 for Paper 002\b/ });
+    await userEvent.click(cell);
+    await screen.findByRole("dialog");
+    vi.spyOn(HTMLTableSectionElement.prototype, "getBoundingClientRect").mockReturnValue({ top: -72 * 500 } as DOMRect);
+    await act(async () => {
+      document.dispatchEvent(new Event("scroll"));
+      await new Promise((done) => requestAnimationFrame(() => done(null)));
+    });
+    expect(titles()).toContain("Paper 500");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(grid).getByRole("button", { name: /^Q1 for Paper 002\b/ })).toHaveFocus();
+    vi.restoreAllMocks();
   });
 
   it("leaves full screen when the person chooses Paper by paper, and does not come back to it", async () => {

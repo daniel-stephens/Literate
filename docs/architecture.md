@@ -1271,8 +1271,9 @@ keeps the paper last opened, which the viewer gives focus back to, and the scree
 open beside it. The scroller may be the list itself (the queue scrolls on its own); every scroll is
 caught on its way down, so it is followed whichever element scrolls. The rows' height is measured
 once: measured on every draw, rows of another height coming into view would change the room left
-for the others, move the scroll and draw other rows without end. Used by the library table and the
-screening queue; the answer grids follow.
+for the others, move the scroll and draw other rows without end. Used by the library table, the
+screening queue and the two answer grids (Review, Appraisal; #883), which keep the row whose cell
+was opened last, so the panel's focus-back finds its cell.
 
 ### Chat panel, run button and live updates (H1-5b)
 

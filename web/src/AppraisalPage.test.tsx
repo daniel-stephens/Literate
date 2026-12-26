@@ -1,5 +1,5 @@
 import { asReadOnlyMember } from "./readOnlyMember.testing";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CHECK_WORDS } from "./reviewView";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -543,6 +543,29 @@ describe("Appraisal page", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Save my judgement" }));
     await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/override")).toHaveLength(1));
     expect(posted(calls, "/projects/demo/appraisal/override")[0]).toMatchObject({ item: "4", judgement: "yes", paper: "p-long" });
+  });
+
+  it("draws only the grid rows near its view with many studies, and gives focus back to the opened cell (H14-3b)", async () => {
+    const many = { tool: TOOL, studies: Array.from({ length: 400 }, (_, i) => study(`s-${String(i).padStart(3, "0")}`, [judgement(`s-${String(i).padStart(3, "0")}`, "4", { by: "dana", confirms: "x" })])) };
+    server("awaiting_review", {}, many);
+    const grid = await open();
+    const heads = () => within(grid).queryAllByRole("rowheader");
+    await waitFor(() => expect(heads().length).toBeGreaterThan(3));
+    expect(heads().length).toBeLessThan(60);
+    expect(within(grid).getByRole("table")).toHaveAttribute("aria-rowcount", "401");
+    const cell = within(grid).getAllByRole("button", { name: /^4 for / })[1];
+    const name = cell.getAttribute("aria-label")!;
+    await userEvent.click(cell);
+    await screen.findByRole("dialog");
+    vi.spyOn(HTMLTableSectionElement.prototype, "getBoundingClientRect").mockReturnValue({ top: -120 * 300 } as DOMRect);
+    await act(async () => {
+      document.dispatchEvent(new Event("scroll"));
+      await new Promise((done) => requestAnimationFrame(() => done(null)));
+    });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(grid).getByRole("button", { name })).toHaveFocus();
+    vi.restoreAllMocks();
   });
 
   it("corrects a study's design with a reason", async () => {
