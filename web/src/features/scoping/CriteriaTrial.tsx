@@ -3,10 +3,10 @@
 // recorded and the review does not move. The papers the criteria would exclude or leave unsure come
 // first, so a criterion that works against the review shows up before it is adopted.
 import { useEffect, useState } from "react";
-import { api, type TrialRow, type TrialView } from "./api";
-import { Working } from "./PaperUpload";
+import { api, type TrialRow, type TrialView } from "../../api";
+import { Working } from "../../PaperUpload";
 import type { ItemData } from "./protocolEdits";
-import { useJob } from "./useJob";
+import { useJob } from "../../useJob";
 
 const MAX_PAPERS = 10; // the server's default (stages/criteria_trial.py)
 

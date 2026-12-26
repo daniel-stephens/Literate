@@ -4,17 +4,17 @@
 import "./StageView.css";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CanWrite, type Role, READ_ONLY } from "./access";
-import AmendProtocol from "./AmendProtocol";
+import AmendProtocol from "./features/scoping/AmendProtocol";
 import { api, type Draft, type ProjectStatus } from "./api";
 import { useProjectBursts } from "./events";
 import { useLoadOrder } from "./data/useLoadOrder";
 import DatabaseConnection from "./features/project/DatabaseConnection";
 import Tabs, { panelId, TabPanel, tabId } from "./components/Tabs";
-import CriteriaTrial from "./CriteriaTrial";
-import DirectionCards from "./DirectionCards";
+import CriteriaTrial from "./features/scoping/CriteriaTrial";
+import DirectionCards from "./features/scoping/DirectionCards";
 import StageProgress from "./StageProgress";
 import { linkProps } from "./routes";
-import Understanding from "./Understanding";
+import Understanding from "./features/scoping/Understanding";
 import type { QueryEdits } from "./features/gather/GatherPage";
 import { onDemand } from "./components/onDemand";
 import GoBack from "./GoBack";
@@ -22,9 +22,9 @@ import LlmConnection, { LlmPill } from "./features/project/LlmConnection";
 import Members from "./features/project/Members";
 import PaperUpload from "./PaperUpload";
 import ProjectConfig from "./features/project/ProjectConfig";
-import ProtocolDocument from "./ProtocolDocument";
-import ProtocolForm from "./ProtocolForm";
-import { emptyProtocol, fromDraft, type ProtocolData } from "./protocolEdits";
+import ProtocolDocument from "./features/scoping/ProtocolDocument";
+import ProtocolForm from "./features/scoping/ProtocolForm";
+import { emptyProtocol, fromDraft, type ProtocolData } from "./features/scoping/protocolEdits";
 import {
   approveLabel,
   STAGES,

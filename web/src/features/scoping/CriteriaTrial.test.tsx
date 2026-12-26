@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CriteriaTrial, { summary } from "./CriteriaTrial";
-import type { TrialView } from "./api";
+import type { TrialView } from "../../api";
 
 const CRITERIA = [
   { id: "I1", text: "Evaluates an LLM" },

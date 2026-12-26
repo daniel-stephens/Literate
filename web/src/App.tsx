@@ -17,7 +17,7 @@ import StageView from "./StageView";
 import { positionIn, stagesFor, summary, spentLabel } from "./stages";
 
 // the protocol page is looked at now and then: its code loads when it is opened (H14-3a)
-const ProtocolPage = onDemand(() => import("./ProtocolPage"));
+const ProtocolPage = onDemand(() => import("./features/scoping/ProtocolPage"));
 
 /** The review an old link names (`/#demo`, from before the routes), when the address is one:
  * only the home page's hash is. A malformed hash (`/#%`) names none and shows the home page. */

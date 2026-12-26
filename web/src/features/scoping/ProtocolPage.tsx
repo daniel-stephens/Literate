@@ -4,11 +4,11 @@
 // /reviews/<slug>/protocol; the data is GET /projects/{slug}/protocol/versions.
 import { useId, useState } from "react";
 import "./ProtocolPage.css";
-import { api, type ProtocolAct, type ProtocolVersionHistory, type RecordSplit } from "./api";
-import { useLoad } from "./data/useLoad";
+import { api, type ProtocolAct, type ProtocolVersionHistory, type RecordSplit } from "../../api";
+import { useLoad } from "../../data/useLoad";
 import ProtocolDocument from "./ProtocolDocument";
-import { linkProps } from "./routes";
-import { stageLabel } from "./stages";
+import { linkProps } from "../../routes";
+import { stageLabel } from "../../stages";
 
 /** "In force", "Adopted earlier" or "Draft, never adopted". */
 export function versionState(version: ProtocolVersionHistory): string {

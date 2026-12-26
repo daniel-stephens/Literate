@@ -3,11 +3,11 @@
 // search: a rough paper count and example papers (open one in the viewer). "Draft this" starts the
 // scoping draft from that direction; nothing is drafted until the person picks one.
 import { useEffect, useState } from "react";
-import { api, type Directions, type Paper } from "./api";
-import PaperViewer from "./PaperViewer";
-import { useJob } from "./useJob";
-import { connectorLabel } from "./reviewConfig";
-import { useCanAct, READ_ONLY } from "./access";
+import { api, type Directions, type Paper } from "../../api";
+import PaperViewer from "../../PaperViewer";
+import { useJob } from "../../useJob";
+import { connectorLabel } from "../../reviewConfig";
+import { useCanAct, READ_ONLY } from "../../access";
 
 interface Props {
   slug: string;

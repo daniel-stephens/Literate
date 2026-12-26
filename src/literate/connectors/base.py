@@ -343,8 +343,8 @@ SEARCH_OFF = (
     f"(set {SEARCH_ENV}=on to search the databases)"
 )
 """Why no connector is built while searching is off. The web UI's ``pilotNote``
-(``web/src/DirectionCards.tsx``) matches its opening words, "searching is switched off": keep
-them."""
+(``web/src/features/scoping/DirectionCards.tsx``) matches its opening words, "searching is
+switched off": keep them."""
 
 
 def searching_enabled() -> bool:

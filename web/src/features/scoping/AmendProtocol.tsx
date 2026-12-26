@@ -2,11 +2,11 @@
 // protocol in force, says why, and it becomes the next adopted version. Records whose criteria or
 // question did not change carry over; a change to an approved stage returns the review there.
 import { useEffect, useState } from "react";
-import { api, ApiError, type Amendment } from "./api";
+import { api, ApiError, type Amendment } from "../../api";
 import ProtocolForm from "./ProtocolForm";
 import { emptyProtocol, fromDraft } from "./protocolEdits";
-import { stageLabel } from "./stages";
-import { useCanAct, READ_ONLY } from "./access";
+import { stageLabel } from "../../stages";
+import { useCanAct, READ_ONLY } from "../../access";
 
 interface Props {
   slug: string;
