@@ -1,0 +1,11 @@
+review_question: Does sleep loss impair memory in adults?
+questions:
+  - id: Q1
+    text: Which memory outcome is measured?
+    answer_type: text
+inclusion:
+  - id: I1
+    text: An empirical study of sleep and memory in adult humans.
+exclusion:
+  - id: E1
+    text: Not an empirical study (an essay, a commentary).

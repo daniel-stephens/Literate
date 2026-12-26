@@ -140,6 +140,12 @@ export function reviewRows(papers: Paper[], facts: ReviewFacts): ReviewRow[] {
   );
 }
 
+/** The paper the Review workspace shows, which the chat is told about (H5-12). */
+export interface PaperOnScreen {
+  id: string;
+  title: string;
+}
+
 export type ReviewChip = "needs" | "failed" | "calibration" | "all";
 
 export const REVIEW_CHIPS: { id: ReviewChip; label: string }[] = [

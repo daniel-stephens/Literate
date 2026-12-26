@@ -584,6 +584,88 @@ def test_a_negated_suggested_exclusion_is_refused() -> None:
     assert problem is not None and "worded in the negative" in problem
 
 
+def test_every_negated_exclusion_is_told_in_one_correction() -> None:
+    """#559: three negated criteria took three corrections, one each, and the run had two."""
+    problem = _exclusion_problem(
+        ["Non-empirical studies", "Published before 2015", "Studies not about LLMs"]
+    )
+    assert problem is not None
+    first = problem.split(" (the same holds at ")[0]
+    assert "worded in the negative" in first and (
+        "'Non-empirical studies'" in first or "'Studies not about LLMs'" in first
+    )
+    assert "exclusion/0" in problem and "exclusion/2" in problem and "exclusion/1" not in problem
+    assert "correct them all at once" in problem
+
+
+def test_a_draft_with_three_negated_exclusions_is_corrected_in_one_turn(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    """#559, on the fake runtime: a model that rewrites only the criteria a rejection names, as
+    the live one did, used up its two corrections on three negated criteria and scoping failed."""
+    import re
+
+    negated = ["Non-empirical studies", "Studies not about LLMs", "Papers without results"]
+    drafts: list[list[str]] = []
+
+    def script(messages: list[Message]) -> FakeTurn:
+        exclusion = list(drafts[-1]) if drafts else list(negated)
+        rejected = [m.tool_result for m in messages if m.tool_result and m.tool_result.error]
+        if rejected:
+            for n in re.findall(r"exclusion/(\d+)", str(rejected[-1].error)):
+                exclusion[int(n)] = f"Positive condition {n}"
+        drafts.append(exclusion)
+        return FakeTurn.final(_output(exclusion=exclusion))
+
+    outcome = run_scoping(flow, FakeRuntime(script, tracker), tracker)
+    assert outcome.ok, outcome.reason
+    assert len(drafts) == 2  # the first draft and one corrected draft
+    protocol = protocol_from_yaml(flow.store.read_version("protocol", outcome.protocol_version))
+    assert [c.text for c in protocol.exclusion] == [f"Positive condition {n}" for n in range(3)]
+
+
+def test_one_negated_exclusion_lists_no_others() -> None:
+    problem = _exclusion_problem(["Published before 2015", "Non-empirical studies"])
+    assert problem is not None and "the same holds" not in problem
+
+
+def test_a_gap_question_may_leave_its_answer_type_out() -> None:
+    """#559: a gap question is always text; a draft that left the type out failed scoping."""
+    from literate.core.protocol import (
+        SCOPING_OUTPUT_SCHEMA,
+        protocol_from_output,
+        scoping_output_rules,
+    )
+    from literate.runtime.base import check_submission
+
+    gap = {"text": "What is understudied?", "kind": "gap", "serves": ["RQ1"]}
+    output = _output(questions=[*_output()["questions"], gap])
+    assert check_submission(output, SCOPING_OUTPUT_SCHEMA, scoping_output_rules()) is None
+    assert protocol_from_output(output).questions[-1].answer_type == "text"
+
+
+@pytest.mark.parametrize(
+    ("suggestion", "told"),
+    [
+        ({"categories": ["a", "b"], "kind": "extract"}, "'kind' was unexpected"),
+        ({"categories": ["a"]}, "has 1 items, needs at least 2"),
+        ({}, "'categories' is a required property"),
+    ],
+)
+def test_a_suggested_category_question_is_told_what_is_wrong(
+    suggestion: dict[str, Any], told: str
+) -> None:
+    """#559: each of these was told "'category' is not one of ['text', 'yes_no', 'number']",
+    which named a value the agent may use and left it nothing to correct."""
+    from literate.core.protocol import SCOPING_OUTPUT_SCHEMA, scoping_output_rules
+    from literate.runtime.base import check_submission
+
+    question = {"text": "Which setting?", "answer_type": "category", **suggestion}
+    output = _output(suggestions={"questions": [question]})
+    problem = check_submission(output, SCOPING_OUTPUT_SCHEMA, scoping_output_rules())
+    assert problem is not None and told in problem and "is not one of" not in problem
+
+
 OUTCOMES = [
     {"name": "Attack success rate", "description": "Share of attacks that succeed."},
     {"name": "Utility cost"},

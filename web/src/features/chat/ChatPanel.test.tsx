@@ -864,3 +864,14 @@ describe("quiet live updates (H14-3c)", () => {
     expect(reads()).toBe(2);
   });
 });
+
+describe("the paper on screen (H5-12)", () => {
+  it("is not named while a message goes to the scoping agent, which is not told of it", async () => {
+    checkpoint = "scoping";
+    stageStatus = "awaiting_review";
+    stub(() => [200, {}]);
+    render(<ChatPanel slug="demo" viewing="scoping" paper={{ id: "p1", title: "Alpha" }} />);
+    await openChat();
+    expect(screen.queryByText("About the paper on screen:")).toBeNull();
+  });
+});

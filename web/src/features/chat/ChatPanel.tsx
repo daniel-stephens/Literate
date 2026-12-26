@@ -8,6 +8,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import "./ChatInterview.css";
 import { CanWrite, READ_ONLY } from "../../access";
 import { RUNTIME_LABEL, useReviewConfig } from "../../reviewConfig";
+import type { PaperOnScreen } from "../../reviewView";
 import { stageIndex, stageOf } from "../../stages";
 import { useLoadOrder } from "../../data/useLoadOrder";
 import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "../../api";
@@ -62,10 +63,13 @@ export default function ChatPanel({
   slug,
   viewing = null,
   person = "",
+  paper = null,
 }: {
   slug: string;
   viewing?: string | null;
   person?: string;
+  /** The paper on show in the Review workspace: a message to the chat agent says which (H5-12). */
+  paper?: PaperOnScreen | null;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [text, setText] = useState("");
@@ -128,6 +132,8 @@ export default function ChatPanel({
   const earlier = indexed.filter(({ m, i }) => m.stage !== "scoping" && i < firstInterview);
   const later = indexed.filter(({ m, i }) => m.stage !== "scoping" && i > firstInterview);
   const folded = scopingDone && interview.length > 0;
+  // the paper goes with a message to the chat agent only: the scoping agent is not told of it
+  const reading = scoping || revisable ? null : paper;
   // on Scoping with a draft to check: the state the Ink mock-up's agent panel was signed off in
   const checking = revisable && onScoping;
 
@@ -398,7 +404,7 @@ export default function ChatPanel({
         setRevising(true);
         setJobId((await api.revise(slug, person.trim(), message)).job_id);
       } else {
-        const reply = await api.chat(slug, message);
+        const reply = await api.chat(slug, message, paper?.id);
         setText("");
         setProposed(reply.proposed);
         setError(reply.ok ? null : `The chat agent could not answer: ${reply.reason}`);
@@ -687,6 +693,11 @@ export default function ChatPanel({
       {onScoping && <AttachedList attached={attached} named={named && canWrite} onDetach={(name) => void detach(name)} />}
       {!canWrite && <p className="hint chat-read-only">Your role in this review is read-only: you can read the chat but not write in it.</p>}
       <form hidden={!canWrite} onSubmit={(e) => void send(e)}>
+        {reading && (
+          <p className="chat-paper" title={reading.title}>
+            <span className="hint">About the paper on screen:</span> {reading.title}
+          </p>
+        )}
         <textarea
           ref={box}
           aria-label="Message"
@@ -696,7 +707,9 @@ export default function ChatPanel({
               ? "Say what this review should cover, or answer the agent"
               : revisable
                 ? "What should change in the draft?"
-                : "Ask about the brief, the protocol, or what to do next"
+                : reading
+                  ? "Ask about this paper, or about the review"
+                  : "Ask about the brief, the protocol, or what to do next"
           }
           value={text}
           autoFocus={opened}

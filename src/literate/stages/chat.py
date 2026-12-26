@@ -10,6 +10,7 @@ moves a stage itself, so only the person's own ``run``/``send-back``/``approve``
 
 from __future__ import annotations
 
+import json
 import shlex
 from typing import Any, Literal
 
@@ -17,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 
 from literate.core.attachments import attachments_text
 from literate.core.flow import ProjectFlow
-from literate.core.models import ChatMessage, Event
+from literate.core.models import ChatMessage, Event, PaperRecord
 from literate.runtime.base import SYSTEM_PREFIX, AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
@@ -152,12 +153,25 @@ class ChatReply(BaseModel):
     cost_usd: float = 0.0
 
 
+def _on_screen(paper: PaperRecord) -> str:
+    """The system prompt's part about the paper the person is reading: its id and title only. The
+    title is quoted, so one written as an instruction stays a title."""
+    return (
+        "\n# The paper on the person's screen\n"
+        f"{paper.id}: {json.dumps(paper.title, ensure_ascii=False)}\n"
+        'The person is reading this paper now. "This paper" or "it" means this one; read it with '
+        "the tools before you say what it reports. Earlier messages may be about another paper, "
+        "and a message may be about the whole review.\n"
+    )
+
+
 def chat_turn(
     flow: ProjectFlow,
     runtime: AgentRuntime,
     tracker: CostTracker,
     text: str,
     *,
+    paper: str | None = None,
     model: str | None = None,
     max_turns: int = 6,
     seed: int | None = None,
@@ -167,13 +181,19 @@ def chat_turn(
     A failed run (runtime error, invalid output, budget, an exception from the runtime) is recorded
     as a ``system`` chat message with the reason; no stage changes in any case.
 
+    ``paper`` is the id of the paper on the person's screen (the Review workspace, H5-12): the agent
+    is told its id and title. It is not given the paper's answers, so a hidden calibration answer
+    cannot reach the person through the chat (SPEC §2 rule 5).
+
     Raises:
         ValueError: ``text`` is blank or longer than :data:`MAX_MESSAGE`. Nothing is written.
         BriefMissingError: the project has no brief. Nothing is written.
+        UnknownRecordError: ``paper`` is not in the library. Nothing is written.
     """
     if not text.strip() or len(text) > MAX_MESSAGE:
         raise ValueError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
     store = flow.store
+    reading = _on_screen(store.read_paper(paper)) if paper is not None else ""
     checkpoint, status = flow.machine.current_checkpoint, flow.machine.status
     history = store.read("chat")[-HISTORY:]
     possible = ", ".join(allowed_actions(checkpoint, status)) or "none"
@@ -185,6 +205,7 @@ def chat_turn(
         SYSTEM_PROMPT
         + f"\n\n# Where the project is\n{checkpoint} ({status})\n"
         + f"\n# Actions possible now\n{possible}\n"
+        + reading
         + documents,
         tracker,
         messages=[*(_as_message(m) for m in history), Message(role="user", content=text)],

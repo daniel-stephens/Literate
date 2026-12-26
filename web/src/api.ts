@@ -1358,7 +1358,9 @@ export const api = {
     call<{ removed: string }>("DELETE", `/projects/${enc(slug)}/attachments/${enc(name)}?by=${enc(by)}`),
   chatHistory: (slug: string) =>
     call<{ messages: ChatMessage[] }>("GET", `/projects/${enc(slug)}/chat`),
-  chat: (slug: string, text: string) => call<ChatReply>("POST", `/projects/${enc(slug)}/chat`, { text }),
+  /** `paper` is the id of the paper on the person's screen, when one is (H5-12). */
+  chat: (slug: string, text: string, paper?: string) =>
+    call<ChatReply>("POST", `/projects/${enc(slug)}/chat`, paper === undefined ? { text } : { text, paper }),
   eventsUrl: (slug: string) => `/api/projects/${enc(slug)}/events`,
   editProtocol: (slug: string, by: string, text: string) =>
     call<{ protocol_version: number; status: Status }>(
