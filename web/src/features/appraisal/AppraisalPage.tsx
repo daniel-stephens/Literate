@@ -559,7 +559,7 @@ function JudgementPanel({
   const panel = useRef<HTMLElement>(null);
   // Tab stays inside while it is open, and closing gives focus back to what opened it (#762)
   useTabInside(panel, close);
-  useFocusBackAcross("appraisal");
+  useFocusBackAcross("appraisal", `${criterion.id} for ${title}`);
   const canConfirm = editable && named && !busy && editing === null && isOpen(record) && !gap;
   const confirmKey = useRef(() => {});
   useEffect(() => {

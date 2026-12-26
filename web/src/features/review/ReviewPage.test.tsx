@@ -1071,4 +1071,22 @@ describe("Review page, paper by paper", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: /^Q2 for LongBench paper/ })).toHaveFocus();
   });
+
+  it("gives focus to the cell shown last when the opener's row has left the table (#878)", async () => {
+    showTable();
+    // verifying p-long's only open answer takes its row out of the "needs you" table
+    const draft = structuredClone(ANSWERED);
+    server("awaiting_review", draft, { "POST /projects/demo/answers/verify": { recorded: {} } });
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: /^Q2 for LongBench paper/ }));
+    const first = await screen.findByRole("dialog");
+    draft.checks_due = ["p-two Q1"];
+    draft.answers[1] = { ...draft.answers[1], verified_by: "dana" };
+    await userEvent.click(within(first).getByRole("button", { name: /^Verify/ })); // records, moves on to p-two Q1
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Q2 for LongBench paper/ })).not.toBeInTheDocument());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.body).not.toHaveFocus();
+    expect(document.activeElement?.getAttribute("aria-label") ?? "").toMatch(/^Q1 for /);
+  });
 });
