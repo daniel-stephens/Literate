@@ -146,4 +146,27 @@ describe("AmendProtocol", () => {
       "Protocol amended: now v2. Work on unchanged criteria and questions is kept.",
     );
   });
+
+  it("sends the version the edit started from, and says when the current one could not be checked (#324)", async () => {
+    const posts = stub([], { status: 409, body: { detail: "this amendment was written against protocol v2, but v3 is in force now" } });
+    const view = render(<AmendProtocol slug="demo" person="dana" text={TEXT} version={2} revision={0} onDone={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Amend the protocol" }));
+    expect(screen.queryByText(/Could not check the current version/)).toBeNull();
+    // the page's re-read of the protocol failed while the edit is open: said, saving still allowed
+    view.rerender(<AmendProtocol slug="demo" person="dana" text={TEXT} version={2} checkFailed revision={0} onDone={() => {}} />);
+    expect(screen.getByText(/Could not check the current version/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Protocol text"), "# a comment\n");
+    await userEvent.type(screen.getByLabelText("Reason for the amendment"), "Why");
+    await userEvent.click(screen.getByRole("button", { name: "Save amendment" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("v3 is in force now"); // the server refused it
+    expect((posts[0] as { base_version?: number }).base_version).toBe(2);
+  });
+
+  it("is stale when the version moved on, though the text came back the same (#324)", async () => {
+    stub([]);
+    const view = render(<AmendProtocol slug="demo" person="dana" text={TEXT} version={2} revision={0} onDone={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Amend the protocol" }));
+    view.rerender(<AmendProtocol slug="demo" person="dana" text={TEXT} version={4} revision={0} onDone={() => {}} />);
+    expect(screen.getByText(/The protocol was amended while you were editing/)).toBeInTheDocument();
+  });
 });

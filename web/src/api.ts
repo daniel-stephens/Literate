@@ -1359,12 +1359,14 @@ export const api = {
       `/projects/${enc(slug)}/checkpoints/scoping/protocol`,
       { by, text },
     ),
-  /** Amend the adopted protocol after scoping is approved: the next version, adopted at once. */
-  amend: (slug: string, by: string, text: string, reason: string) =>
+  /** Amend the adopted protocol after scoping is approved: the next version, adopted at once.
+   * ``baseVersion`` is the version the edit started from; the server refuses the amendment when
+   * another is in force now (#324). */
+  amend: (slug: string, by: string, text: string, reason: string, baseVersion?: number | null) =>
     call<Amendment & { checkpoint: string; status: Status }>(
       "POST",
       `/projects/${enc(slug)}/protocol/amendments`,
-      { by, text, reason },
+      { by, text, reason, ...(baseVersion ? { base_version: baseVersion } : {}) },
     ),
   amendments: (slug: string) =>
     call<{ amendments: Amendment[] }>("GET", `/projects/${enc(slug)}/protocol/amendments`),
