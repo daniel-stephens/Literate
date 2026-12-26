@@ -242,6 +242,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
           criteria={criteria}
           editable={editable}
           refusal={refusal?.checkpoint === FULLTEXT ? refusal.message : null}
+          waitsFor={(paper) => !rows.some((r) => r.paper.id === paper && r.settledByLink)}
           onOpen={(id) => {
             setChip("all");
             setSelected(id);
