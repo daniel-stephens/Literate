@@ -29,6 +29,7 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await page.keyboard.press("Tab");
   expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
   // a page number typed first replaces the frame: focus is in the new one, not lost or sent on (#813)
+  await expect(viewer.getByText("of 2", { exact: true })).toBeVisible(); // the routed answer has come
   await viewer.getByLabel("Page").fill("2");
   await page.keyboard.press("Tab");
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe("IFRAME");
