@@ -1,11 +1,11 @@
 // Certainty of evidence per outcome, adapted from GRADE (H8-6b): the agent rates each domain with a
 // reason, the default level is computed on the server, and a person may override it with a reason.
 import { useState } from "react";
-import { api, type CertaintyDomain, type CertaintyLevel, type CertaintyRow, type SynthesisPlanView } from "./api";
-import { useLoad } from "./data/useLoad";
+import { api, type CertaintyDomain, type CertaintyLevel, type CertaintyRow, type SynthesisPlanView } from "../../api";
+import { useLoad } from "../../data/useLoad";
 import { outcomesOf } from "./SynthesisPlanPanel";
-import { useJob } from "./useJob";
-import { cannot, useCanAct } from "./access";
+import { useJob } from "../../useJob";
+import { cannot, useCanAct } from "../../access";
 
 export const LEVELS: Record<CertaintyLevel, string> = { high: "High", moderate: "Moderate", low: "Low", very_low: "Very low" };
 /** The domains as the API's ``core/certainty.py`` names them (Dybå & Dingsøyr 2008). */

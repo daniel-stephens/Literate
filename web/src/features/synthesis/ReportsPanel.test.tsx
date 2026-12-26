@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ReportsPanel from "./ReportsPanel";
-import type { ReportFile } from "./api";
+import type { ReportFile } from "../../api";
 
 const NAMES = ["prisma.json", "prisma.md", "references.bib", "papers.csv", "screening.csv", "charting.csv", "search_strategy.md", "search_strategy.csv", "prisma_scr_checklist.md", "prisma_scr_checklist.csv", "methods.md", "availability.zip", "report.md"];
 

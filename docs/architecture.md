@@ -2590,7 +2590,7 @@ record that the review is not registered (`not_registered`, #747; refused togeth
 registration): item 24a of the PRISMA 2020 checklist then says so, with who recorded it, where it
 otherwise says nothing is recorded; `literate reporting <slug> --not-registered --by <id>` records it
 from the command line, keeping the other details. `literate.api.reporting`
-serves `GET` and `PUT /projects/{slug}/reporting`; `web/src/ReportingDetails.tsx` is its form on a
+serves `GET` and `PUT /projects/{slug}/reporting`; `web/src/features/synthesis/ReportingDetails.tsx` is its form on a
 systematic review's Synthesis page. The server's keys come from its environment (`.env` through
 `make server` or compose's `env_file`). `literate.export.methods.agent_roles` counts completed `agent.run`
 events per agent id for the methods' "Use of AI" section, and

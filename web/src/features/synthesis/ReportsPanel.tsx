@@ -5,8 +5,8 @@
 // stage.
 import { useState } from "react";
 import "./ReportsPanel.css";
-import { api, type ReportFile } from "./api";
-import { useLoad } from "./data/useLoad";
+import { api, type ReportFile } from "../../api";
+import { useLoad } from "../../data/useLoad";
 import FileView from "./FileView";
 import { fileKind } from "./fileFormats";
 

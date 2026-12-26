@@ -46,8 +46,8 @@ const GatherPage = onDemand(() => import("./GatherPage"));
 const FilterSteps = onDemand(async () => ({ default: (await import("./FulltextPage")).FilterSteps }));
 const ReviewPage = onDemand(() => import("./ReviewPage"));
 const AppraisalPage = onDemand(() => import("./AppraisalPage"));
-const SynthesisPage = onDemand(() => import("./SynthesisPage"));
-const ReportsPanel = onDemand(() => import("./ReportsPanel"));
+const SynthesisPage = onDemand(() => import("./features/synthesis/SynthesisPage"));
+const ReportsPanel = onDemand(() => import("./features/synthesis/ReportsPanel"));
 
 /** Scoping statuses at which the person may write the protocol without the agent (H1-12a). */
 const WRITABLE = ["not_started", "sent_back", "failed"] as const;

@@ -1,10 +1,10 @@
 // The synthesis plan and certainty panels of a systematic review's Synthesis page (H8-6b, #386).
-import { CanWrite } from "./access";
+import { CanWrite } from "../../access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CertaintyRow, ProjectStatus, SynthesisPlan, SynthesisPlanView } from "./api";
+import type { CertaintyRow, ProjectStatus, SynthesisPlan, SynthesisPlanView } from "../../api";
 import SynthesisPage from "./SynthesisPage";
 
 const STATUS: ProjectStatus = {

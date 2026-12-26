@@ -2,9 +2,9 @@
 // and 26 read them from project.yaml, and this form records them by name. Shown on a systematic
 // review's Synthesis page, next to the exports that report them.
 import { useEffect, useState } from "react";
-import { api, type ReportingDetails as Details } from "./api";
+import { api, type ReportingDetails as Details } from "../../api";
 import "./ReportingDetails.css";
-import { useCanAct, cannot } from "./access";
+import { useCanAct, cannot } from "../../access";
 
 interface Props {
   slug: string;
