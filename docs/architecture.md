@@ -96,7 +96,7 @@ Guarantees:
 - **Platform note.** The directory fsync after a write is skipped on Windows, where a directory cannot
   be opened for fsync; writes stay atomic there, only durability across a power loss is weaker.
 
-Other files: `write_paper`/`read_paper`/`list_papers` (`papers/<id>.json`, `PaperRecord`),
+Other files: `write_paper`/`read_paper`/`list_papers` (`papers/<id>.json`, `PaperRecord`; `read_papers` gives every paper in one read, one query on Postgres, #548),
 `write_pages`/`read_pages` (`text/<id>.pages.json`, a list of `PageText`), `write_search_run`/
 `read_search_run` (`searches/<run_id>.json`, `SearchRun`), `write_note`/`read_note` (`notes/<id>.md`),
 `add_file`/`read_file`/`list_files` (`files/`), and `write_report_artifact`/`read_report_artifact` for

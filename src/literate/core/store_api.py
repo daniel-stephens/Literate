@@ -263,6 +263,12 @@ class Store(Protocol):
         """One paper. UnknownRecordError: none; CorruptProjectError: does not validate."""
         ...
 
+    def read_papers(self) -> list[PaperRecord]:
+        """Every paper, sorted by id: ``[read_paper(i) for i in list_papers()]`` in one read (a
+        store with a database answers it with one query, #548). CorruptProjectError: one does not
+        validate."""
+        ...
+
     def write_paper(self, record: PaperRecord) -> None:
         """Create or atomically replace a paper (re-validated first)."""
         ...

@@ -761,6 +761,10 @@ class ProjectStore:
         """Ids of all papers in the library, sorted."""
         return sorted(p.stem for p in (self._path / "papers").glob("*.json"))
 
+    def read_papers(self) -> list[PaperRecord]:
+        """Every paper, sorted by id (each file read once)."""
+        return [self.read_paper(paper_id) for paper_id in self.list_papers()]
+
     def _pages_file(self, paper_id: str) -> Path:
         return self._path / "text" / f"{validate_id(paper_id, 'paper id')}.pages.json"
 

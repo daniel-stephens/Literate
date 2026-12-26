@@ -294,6 +294,14 @@ class StoreSuite:
 
     # ---- papers, page text, search runs, notes ---------------------------------------------------
 
+    def test_read_papers_is_every_paper_in_list_order(self, store: Store) -> None:
+        """#548: one read of the library gives what reading each listed paper gives."""
+        assert store.read_papers() == []
+        for paper_id in ("p3", "p1", "p2"):
+            store.write_paper(paper(paper_id, year=2020))
+        assert store.read_papers() == [store.read_paper(i) for i in store.list_papers()]
+        assert [p.id for p in store.read_papers()] == ["p1", "p2", "p3"]
+
     def test_papers_and_pages(self, store: Store) -> None:
         assert store.list_papers() == [] and not store.has_paper("p1")
         record = paper("p1", authors=["A", "B"], year=2024, doi="10.1/x")
