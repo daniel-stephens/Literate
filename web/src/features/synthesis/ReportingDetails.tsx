@@ -92,7 +92,10 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
         competing_interests: current.interests,
       });
       setForm(toForm(stored));
-      setOnRecord(recorded(toForm(stored)));
+      // while not folded the wrapper is not drawn, so what is on record can change without a
+      // remount (a later sign-off must not hide it); while folded it stays as it is, or the swap
+      // would remount the form and lose focus (#780)
+      if (!folded) setOnRecord(recorded(toForm(stored)));
       setSaved(true);
     } catch (err) {
       setError((err as Error).message);
@@ -109,7 +112,7 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!partial) void save(form);
+          if (!partial && !busy) void save(form); // a second press while saving sends nothing
         }}
       >
         <div className="form-row">
@@ -153,7 +156,9 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
           </p>
         )}
         <div className="actions">
-          <button type="submit" disabled={!named || busy || partial}>
+          {/* busy is aria-disabled, not disabled: a browser moves focus off a control that becomes
+              disabled and does not bring it back, so a keyboard Save would lose focus (#780) */}
+          <button type="submit" disabled={!named || partial} aria-disabled={busy}>
             {busy ? "Saving…" : "Save"}
           </button>
           {saved && <span className="quiet">Saved.</span>}
@@ -162,7 +167,9 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
     </section>
   );
   // After sign-off an empty form is five blank fields above the report: one line that opens them.
-  // Once something is on record the form shows as it is.
+  // Once something is on record the form shows as it is. A save made while folded does not change
+  // it, as switching the wrapper would remount the form and lose focus (#780); one made before
+  // sign-off does, so the sign-off does not fold what was just recorded.
   if (folded && !onRecord) {
     return (
       <details className="reporting-fold">

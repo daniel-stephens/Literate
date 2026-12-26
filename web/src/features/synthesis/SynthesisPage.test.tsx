@@ -29,6 +29,7 @@ const NO_REPORT = { slug: "demo", checkpoint: "synthesis", version: null };
 
 type Call = { method: string; path: string };
 let planFails = false;
+let systematicPlan = false; // the plan view of a systematic review (quality_scoring)
 
 /** A fake API; ``after`` is the status once a run has started. */
 function server(first: ProjectStatus, draft: unknown, after: ProjectStatus = first, jobState = "running", result: unknown = null) {
@@ -48,9 +49,17 @@ function server(first: ProjectStatus, draft: unknown, after: ProjectStatus = fir
         return json({ job_id: "job-1" }, 202);
       }
       if (path === "/projects/demo/jobs/job-1") return json({ job_id: "job-1", state: jobState, result });
-      if (path === "/projects/demo/reports") return json({ files: [], report_version: null });
+      if (path === "/projects/demo/reports")
+        return json(
+          systematicPlan
+            ? { files: [{ name: "report.md", exists: true, modified: null, bytes: 10 }], report_version: 2 }
+            : { files: [], report_version: null },
+        );
       if (path === "/projects/demo/synthesis-plan" && planFails) return json({ detail: "plan view failed" }, 409);
-      if (path === "/projects/demo/synthesis-plan") return json({ quality_scoring: false, outcomes: [], blocked: null, latest: null, approved: null, certainty: null });
+      if (path === "/projects/demo/synthesis-plan")
+        return json({ quality_scoring: systematicPlan, outcomes: [], blocked: null, latest: null, approved: null, certainty: null });
+      if (path === "/projects/demo/reporting")
+        return json({ registration: null, not_registered: false, funding: null, competing_interests: null });
       if (path === "/config") return json({ runtimes: [], connectors: [], problems: [] });
       if (path === "/projects/demo/config") return json({ runtime: null, model: null, databases: null });
       if (path === "/config/llm/check") return json({ runtime: null, active: true, reason: null, model: null, model_listed: null, models: [], base_url: null, ms: 1 });
@@ -63,6 +72,7 @@ function server(first: ProjectStatus, draft: unknown, after: ProjectStatus = fir
 afterEach(() => {
   vi.unstubAllGlobals();
   planFails = false;
+  systematicPlan = false;
 });
 
 async function open(person = "dana") {
@@ -173,5 +183,19 @@ describe("Synthesis page", () => {
     expect(screen.getByRole("region", { name: "Downloads" })).toBeInTheDocument();
     expect(screen.queryByTestId("earlier-report")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Write|Run again/ })).not.toBeInTheDocument();
+  });
+
+  it("folds the empty registration and funding to one line in a systematic review after sign-off (#780)", async () => {
+    const signedOff = status("approved", { review_type: "systematic", settings_bundle: "systematic", checkpoint: "done", done: true });
+    systematicPlan = true; // a systematic plan: its panels and the registration form are drawn
+    server(signedOff, REPORT);
+    render(<StageView slug="demo" person="dana" view="synthesis" onView={() => {}} />);
+    const line = await screen.findByText("Add registration and funding");
+    expect(line.closest("details")).not.toHaveAttribute("open"); // folded behind the line
+    expect(screen.getByLabelText("Funding")).not.toBeVisible();
+    // on the Synthesis view the downloads come after the report (on the done view, before it)
+    const report = await screen.findByRole("article", { name: /Report v2/ });
+    const downloads = await screen.findByRole("region", { name: "Downloads" });
+    expect(report.compareDocumentPosition(downloads) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

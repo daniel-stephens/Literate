@@ -49,12 +49,15 @@ describe("ReportingDetails", () => {
     await userEvent.click(line);
     expect(screen.getByLabelText("Funding")).toBeVisible();
     await userEvent.type(screen.getByLabelText("Funding"), "NIST internal");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const save = screen.getByRole("button", { name: "Save" });
+    await userEvent.click(save);
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
-    // on record now: the form stands open, with no line to fold it behind
-    await waitFor(() => expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument());
+    // saved: the form stays as it was drawn, open behind its line, so keyboard focus is not lost
+    // by a remount (#780); on the next load it shows open, with no line
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBe(save));
     expect(screen.getByLabelText("Funding")).toHaveValue("NIST internal");
     expect(screen.getByLabelText("Funding")).toBeVisible();
+    expect(save).toHaveFocus();
   });
 
   it("does not fold a recorded statement that the review is not registered", async () => {
@@ -140,5 +143,42 @@ describe("ReportingDetails", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("needs a human id");
     await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ registration: null, funding: "None" }));
+  });
+
+  it("keeps Save enabled and focused while saving, and a second press sends nothing (#780)", async () => {
+    const calls = server(NONE);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (init?.method === "PUT") await held; // the save is still going
+      return base(url, init);
+    });
+    render(<ReportingDetails slug="demo" person="dana" />);
+    await userEvent.type(await screen.findByLabelText("Funding"), "NIST internal");
+    const save = screen.getByRole("button", { name: "Save" });
+    save.focus();
+    await userEvent.keyboard("{Enter}");
+    // saving: not disabled (focus stays on it in a browser), said to be unavailable, and inert
+    expect(save).not.toBeDisabled();
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    release();
+    await waitFor(() => expect(save).toHaveAttribute("aria-disabled", "false"));
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
+    expect(save).toHaveFocus();
+  });
+
+  it("does not fold what was saved before sign-off when the review is signed off (#780)", async () => {
+    const calls = server(NONE);
+    const view = render(<ReportingDetails slug="demo" person="dana" />);
+    await userEvent.type(await screen.findByLabelText("Funding"), "NIST internal");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "false"));
+    view.rerender(<ReportingDetails slug="demo" person="dana" folded />); // the report is approved
+    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Funding")).toBeVisible();
   });
 });
