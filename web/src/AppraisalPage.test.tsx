@@ -523,6 +523,26 @@ describe("Appraisal page", () => {
     );
   });
 
+  it("cites the draft's report again on Override after Start from it was cancelled (#395)", async () => {
+    const other = { judgement: "yes", reason: "The companion paper says so.", quote: "a claim nobody can find", paper_id: "p-two", page: 2, quote_check: "not_found", by: "lee", at: "2026-12-20T10:00:00Z", confirmed: false };
+    const redone = { tool: TOOL, studies: [study("p-long", [judgement("p-long", "4", { earlier: other })], { report_ids: ["p-long", "p-two"] })] };
+    const calls = server("awaiting_review", { "POST /projects/demo/appraisal/override": { recorded: {} } }, redone);
+    await open();
+    const panel = await openCell(/^4 for Long study/);
+    const was = within(panel).getByRole("region", { name: "The judgement before this draft" });
+    await userEvent.click(within(was).getByRole("button", { name: "Start from it" }));
+    expect(within(panel).getByLabelText("Report")).toHaveValue("p-two");
+    await userEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Override" }));
+    const form = within(panel).getByRole("form", { name: "Your judgement" });
+    await userEvent.selectOptions(within(form).getByLabelText("Judgement"), "yes"); // an answer that needs a quote shows the report
+    expect(within(form).getByLabelText("Report")).toHaveValue("p-long"); // the draft's quote is from the draft's report
+    await userEvent.type(within(form).getByLabelText("Reason (required)"), "The draft's quote says so.");
+    await userEvent.click(within(form).getByRole("button", { name: "Save my judgement" }));
+    await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/override")).toHaveLength(1));
+    expect(posted(calls, "/projects/demo/appraisal/override")[0]).toMatchObject({ item: "4", judgement: "yes", paper: "p-long" });
+  });
+
   it("corrects a study's design with a reason", async () => {
     const calls = server("awaiting_review", { "POST /projects/demo/appraisal/design": { recorded: {} } });
     const grid = await open();

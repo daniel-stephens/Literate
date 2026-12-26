@@ -747,6 +747,8 @@ function JudgementPanel({
                   disabled={!named || busy}
                   onClick={() => {
                     setRefused(null);
+                    // the draft's quote is from the draft's report, even after Start from it chose another
+                    setReport(record.paper_id);
                     setEditing({ judgement: "", reason: "", quote: record.quote ?? "", page: record.page ?? shownPage });
                   }}
                 >
