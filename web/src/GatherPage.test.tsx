@@ -153,7 +153,7 @@ describe("Gather page", () => {
     await openGather();
     expect(await screen.findByText("No papers in the library yet.")).toBeInTheDocument();
     project.draft.papers = [{ id: "p-1", title: "First paper", year: 2023, pages: 12 }];
-    project.status = { ...project.status, papers: 1 };
+    project.status = { ...status("gather.upload", "drafting"), papers: 1 }; // a.pdf left the step drafting
     project.library = [{ id: "p-1", title: "First paper", year: 2023, source: "upload", found_via: "upload", has_pdf: true }];
     const files = [new File(["%PDF-1"], "a.pdf", { type: "application/pdf" }), new File(["%PDF-1"], "b.pdf", { type: "application/pdf" })];
     await userEvent.upload(screen.getByLabelText("PDF files"), files);
@@ -342,6 +342,30 @@ describe("Gather page", () => {
     await userEvent.upload(await screen.findByLabelText("PDF files"), files);
     expect(await screen.findByText("1 added · 1 failed")).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/gather.upload/submit"))).toHaveLength(0);
+  });
+
+  it("submits the library after a refused last file even when no earlier file went in (#232)", async () => {
+    const project = {
+      status: { ...status("gather.upload", "awaiting_review"), papers: 2 },
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [] as unknown[] },
+      library: [] as unknown[],
+    };
+    const calls = server(project, {
+      "PUT /projects/demo/files/a.pdf": {
+        items: [{ file: "a.pdf", ok: false, paper_id: null, title: null, duplicate: false, error: "NoTextError: no text" }],
+        library_size: 2,
+        submitted: false,
+        checkpoint: "gather.upload",
+        status: "drafting",
+      },
+      "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "2 papers in the library", status: "awaiting_review" },
+    });
+    await openGather();
+    project.status = { ...status("gather.upload", "drafting"), papers: 2 }; // a.pdf reopened the step
+    const files = ["a.pdf", "b.pdf"].map((n) => new File(["%PDF-1"], n, { type: "application/pdf" }));
+    await userEvent.upload(await screen.findByLabelText("PDF files"), files);
+    await screen.findByRole("list", { name: "Upload problems" });
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.path.endsWith("/gather.upload/submit"))).toHaveLength(1));
   });
 
   it("uploads papers from the Project page before Gather", async () => {
