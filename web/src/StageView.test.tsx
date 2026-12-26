@@ -83,7 +83,7 @@ describe("StageView", () => {
     const current = { status: status({ send_back_notes: ["add a cost question"] }) };
     mockApi(scopingAwaitingReview(current));
     render(<StageView slug="demo" person="dana" />);
-    expect(await screen.findByTestId("position")).toHaveTextContent("scoping · awaiting review");
+    expect(await screen.findByTestId("position")).toHaveTextContent("Scoping · waiting for your check");
     expect(screen.getByText("Protocol v1")).toBeInTheDocument();
     expect(screen.getByText("Why")).toBeInTheDocument();
     expect(screen.getByText("How")).toBeInTheDocument();
@@ -418,7 +418,7 @@ describe("StageView", () => {
     render(<StageView slug="demo" person=" dana " />);
     await userEvent.click(await screen.findByRole("button", { name: "Approve scoping" }));
     await waitFor(() =>
-      expect(screen.getByTestId("position")).toHaveTextContent("gather.upload · not started"),
+      expect(screen.getByTestId("position")).toHaveTextContent("Gather: upload · not started"),
     );
     const approve = calls.find((c) => c.path.endsWith("/approve"));
     expect(approve?.body).toEqual({ by: "dana" });
@@ -722,12 +722,12 @@ describe("StageView", () => {
     expect(await screen.findByText("Approved. Scoping is next.")).toBeInTheDocument();
     // the page has loaded again and shows Scoping, not started: the notice is about this
     await screen.findByRole("heading", { level: 1, name: "Scoping" });
-    await screen.findByText("scoping · not started");
+    await screen.findByText("Scoping · not started");
     expect(screen.getByText("Approved. Scoping is next.")).toBeInTheDocument();
     // the agent starts drafting: the review has moved on, and the notice is out of date
     now = status({ checkpoint: "scoping", status: "drafting" });
     act(() => FakeEventSource.emit("stage.start_drafting"));
-    await screen.findByText("scoping · drafting");
+    await screen.findByText("Scoping · agent working");
     await waitFor(() => expect(screen.queryByText("Approved. Scoping is next.")).not.toBeInTheDocument());
   });
 
@@ -749,7 +749,7 @@ describe("StageView", () => {
     });
     render(<StageView slug="demo" person="dana" />);
     await userEvent.click(await screen.findByRole("button", { name: "Start scoping" }));
-    await screen.findByText("scoping · drafting");
+    await screen.findByText("Scoping · agent working");
     // gone with that load, not left until the timer as though drafting were where it went (before
     // #793 it stayed the full six seconds)
     await waitFor(() => expect(screen.queryByText("Approved. Scoping is next.")).not.toBeInTheDocument(), { timeout: 2000 });
@@ -770,7 +770,7 @@ describe("StageView", () => {
     render(<StageView slug="demo" person="dana" />);
     await userEvent.type(await screen.findByLabelText("Note for the agent"), "Narrow the years");
     await userEvent.click(screen.getByRole("button", { name: "Send back" }));
-    await screen.findByText("scoping · drafting");
+    await screen.findByText("Scoping · agent working");
     await waitFor(() => expect(screen.queryByText("Sent back. The agent has your note.")).not.toBeInTheDocument(), { timeout: 2000 });
   });
 
@@ -792,11 +792,11 @@ describe("StageView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send back" }));
     const said = "Sent back. The agent has your note.";
     expect(await screen.findByText(said)).toBeInTheDocument();
-    await screen.findByText("scoping · sent back"); // where the action took the review
+    await screen.findByText("Scoping · sent back"); // where the action took the review
     expect(screen.getByText(said)).toBeInTheDocument();
     now = status({ checkpoint: "scoping", status: "awaiting_review" }); // the next draft is in
     act(() => FakeEventSource.emit("stage.submit"));
-    await screen.findByText("scoping · awaiting review");
+    await screen.findByText("Scoping · waiting for your check");
     await waitFor(() => expect(screen.queryByText(said)).not.toBeInTheDocument());
   });
 
@@ -819,7 +819,7 @@ describe("StageView", () => {
     expect(screen.getByText(said)).toBeInTheDocument(); // the page loaded again: still the same place
     now = status({ checkpoint: "gather.upload", status: "not_started", protocol_version: 2 }); // approved in another tab
     act(() => FakeEventSource.emit("stage.approve"));
-    await screen.findByText("gather.upload · not started");
+    await screen.findByText("Gather: upload · not started");
     await waitFor(() => expect(screen.queryByText(said)).not.toBeInTheDocument());
   });
 
@@ -1058,11 +1058,11 @@ describe("StageView", () => {
     const current = { status: status({ status: "drafting" }) };
     mockApi(scopingAwaitingReview(current));
     const { unmount } = render(<StageView slug="demo" person="dana" />);
-    expect(await screen.findByTestId("position")).toHaveTextContent("scoping · drafting");
+    expect(await screen.findByTestId("position")).toHaveTextContent("Scoping · agent working");
     current.status = status();
     act(() => FakeEventSource.emit("stage.submit"));
     await waitFor(() =>
-      expect(screen.getByTestId("position")).toHaveTextContent("scoping · awaiting review"),
+      expect(screen.getByTestId("position")).toHaveTextContent("Scoping · waiting for your check"),
     );
     unmount();
     expect(FakeEventSource.instances.every((s) => s.closed)).toBe(true);
@@ -1178,7 +1178,7 @@ describe("StageView", () => {
     it("shows a load that completes while a later one is still running", async () => {
       const api = overlapping(status({ status: "not_started" }));
       render(<StageView slug="demo" person="dana" />);
-      await screen.findByText("scoping · not started");
+      await screen.findByText("Scoping · not started");
       api.hold();
       api.set(status({ status: "awaiting_review" })); // the agent submitted
       act(() => FakeEventSource.emit("stage.submit"));
@@ -1189,15 +1189,15 @@ describe("StageView", () => {
       act(() => api.held[0]()); // the first of the two loads completes; the second still runs
       // before #887 the first load was dropped when the second started, and the page stayed on
       // "not started" for as long as events kept coming faster than a load completed
-      expect(await screen.findByText("scoping · awaiting review")).toBeInTheDocument();
+      expect(await screen.findByText("Scoping · waiting for your check")).toBeInTheDocument();
       act(() => api.held[1]());
-      expect(await screen.findByText("scoping · drafting")).toBeInTheDocument();
+      expect(await screen.findByText("Scoping · agent working")).toBeInTheDocument();
     });
 
     it("ignores a load that completes after a later one has been shown", async () => {
       const api = overlapping(status({ status: "not_started" }));
       render(<StageView slug="demo" person="dana" />);
-      await screen.findByText("scoping · not started");
+      await screen.findByText("Scoping · not started");
       api.hold();
       act(() => FakeEventSource.emit("stage.start_drafting")); // reads "not started"
       await waitFor(() => expect(api.held).toHaveLength(1));
@@ -1205,13 +1205,13 @@ describe("StageView", () => {
       act(() => FakeEventSource.emit("stage.submit")); // reads "awaiting review"
       await waitFor(() => expect(api.held).toHaveLength(2));
       act(() => api.held[1]());
-      await screen.findByText("scoping · awaiting review");
+      await screen.findByText("Scoping · waiting for your check");
       act(() => api.held[0]()); // the older answer, late: it must not take the page back
       await act(async () => {
         await Promise.resolve();
       });
-      expect(screen.getByText("scoping · awaiting review")).toBeInTheDocument();
-      expect(screen.queryByText("scoping · not started")).not.toBeInTheDocument();
+      expect(screen.getByText("Scoping · waiting for your check")).toBeInTheDocument();
+      expect(screen.queryByText("Scoping · not started")).not.toBeInTheDocument();
     });
 
     it("keeps an action's notice when a load started before the action completes after it", async () => {
@@ -1233,13 +1233,13 @@ describe("StageView", () => {
       // it started before the notice was said, so it cannot judge it (R1-1 of #889)
       expect(screen.getByText(said)).toBeInTheDocument();
       act(() => api.release("/projects/demo/checkpoints/scoping"));
-      await screen.findByText("scoping · not started"); // where the approval took the review
+      await screen.findByText("Scoping · not started"); // where the approval took the review
       expect(screen.getByText(said)).toBeInTheDocument();
       api.set(status({ checkpoint: "scoping", status: "drafting" })); // the review moves on
       act(() => FakeEventSource.emit("stage.start_drafting"));
       await waitFor(() => expect(api.heldPaths.length).toBeGreaterThan(2));
       act(() => api.release("/projects/demo/checkpoints/scoping"));
-      await screen.findByText("scoping · drafting");
+      await screen.findByText("Scoping · agent working");
       await waitFor(() => expect(screen.queryByText(said)).not.toBeInTheDocument());
     });
   });

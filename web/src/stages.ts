@@ -442,3 +442,22 @@ export function spentLabel(usd: number): string {
   if (usd > 0 && usd < 0.005) return "under $0.01 spent";
   return `$${usd.toFixed(2)} spent`;
 }
+
+/** How the facts band says where a review is: the stage, its step where it has one, and the
+ * status, in words ("Gather: upload · waiting for your check"); "Complete" once it is done. The
+ * checkpoint's id is for the pill's title, not its text (H14-4). */
+export function placeLabel(checkpoint: string, status: Status): string {
+  if (checkpoint === "done") return "Complete";
+  const step = GATHER_STEPS[checkpoint] ?? (checkpoint === "filter.fulltext" ? FILTER_STEPS[checkpoint] : undefined);
+  const place = step ? `${stageLabel(stageOf(checkpoint))}: ${step.toLowerCase()}` : stageLabel(stageOf(checkpoint));
+  return `${place} · ${PLACE_STATUS[status]}`;
+}
+
+const PLACE_STATUS: Record<Status, string> = {
+  not_started: "not started",
+  drafting: "agent working",
+  awaiting_review: "waiting for your check",
+  approved: "approved",
+  sent_back: "sent back",
+  failed: "failed",
+};

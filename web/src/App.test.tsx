@@ -252,7 +252,7 @@ describe("the frame (H14-1c1)", () => {
     window.history.replaceState(null, "", "/reviews/demo");
     render(<App />);
     const facts = await screen.findByRole("group", { name: "About this review" });
-    expect(facts).toHaveTextContent("gather.upload · not started");
+    expect(facts).toHaveTextContent("Gather: upload · not started");
     expect(facts).toHaveTextContent("protocol v1");
     expect(facts).toHaveTextContent("0 papers");
     expect(facts).toHaveTextContent("$0.00 spent");
@@ -260,7 +260,7 @@ describe("the frame (H14-1c1)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
     await stageHeading("Scoping");
     expect(screen.getAllByRole("group", { name: "About this review" })).toHaveLength(1);
-    expect(screen.getByRole("group", { name: "About this review" })).toHaveTextContent("gather.upload · not started");
+    expect(screen.getByRole("group", { name: "About this review" })).toHaveTextContent("Gather: upload · not started");
     expect(screen.getAllByTestId("position")).toHaveLength(1);
   });
 

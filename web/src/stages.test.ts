@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectStatus } from "./api";
 
-import { aboutStage, approveLabel, nextStep, positionIn, stagesFor, stepLabel } from "./stages";
+import { aboutStage, approveLabel, nextStep, placeLabel, positionIn, stagesFor, stepLabel } from "./stages";
 
 describe("stages a review type uses (H8-0)", () => {
   it("leaves appraisal out of a scoping review and keeps it in a systematic one", () => {
@@ -56,5 +56,15 @@ describe("the approve button (H9-3b)", () => {
     for (const checkpoint of ["gather.upload", "filter", "filter.fulltext", "review", "appraisal", "synthesis"]) {
       expect(approveLabel(checkpoint)).not.toBe(`Approve ${checkpoint}`);
     }
+  });
+});
+
+describe("placeLabel (H14-4)", () => {
+  it("says where a review is in words, with the step where a stage has one", () => {
+    expect(placeLabel("scoping", "awaiting_review")).toBe("Scoping · waiting for your check");
+    expect(placeLabel("gather.upload", "not_started")).toBe("Gather: upload · not started");
+    expect(placeLabel("filter", "drafting")).toBe("Filter · agent working");
+    expect(placeLabel("filter.fulltext", "sent_back")).toBe("Filter: full text · sent back");
+    expect(placeLabel("done", "approved")).toBe("Complete");
   });
 });

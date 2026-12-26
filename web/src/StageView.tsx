@@ -35,6 +35,7 @@ import {
   stageIndex,
   stagesFor,
   stepLabel,
+  placeLabel,
   spentLabel,
   stageLabel,
   stageOf,
@@ -326,8 +327,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     <div className="stage">
       {/* the line of facts: a band under the header, on every stage (H14-1c1) */}
       <div className="facts" role="group" aria-label="About this review">
-        <span className={`pill ${awaiting ? "you" : status.status}`} data-testid="position">
-          {checkpoint} · {status.status.replaceAll("_", " ")}
+        <span className={`pill ${awaiting ? "you" : status.status}`} data-testid="position" title={`${checkpoint} · ${status.status}`}>
+          {placeLabel(checkpoint, status.status)}
         </span>
         {status.protocol_version >= 1 ? (
           <a {...linkProps({ name: "protocol", slug })} title="The protocol's versions and what was done under each">

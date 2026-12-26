@@ -684,7 +684,7 @@ describe("Gather page", () => {
     const post = calls.find((c) => c.path === "/projects/demo/go-back");
     expect(post?.body).toEqual({ by: "dana", to: "gather.upload", note: "two more papers" });
     expect(await screen.findByText(/Back at Upload\. Change what you need/)).toBeInTheDocument();
-    expect(await screen.findByTestId("position")).toHaveTextContent("gather.upload · awaiting review");
+    expect(await screen.findByTestId("position")).toHaveTextContent("Gather: upload · waiting for your check");
   });
 
   it("keeps the confirm open with the reason when going back is refused", async () => {
