@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-search eval-pdfs eval-parity eval-replication e2e image image-check image-e2e web server clean
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-search eval-pdfs eval-parity eval-replication eval-headtohead e2e image image-check image-e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -110,6 +110,18 @@ eval-replication:
 		$(PY) -m literate eval-replication --fetch && \
 		LITERATE_AUTO_APPROVE=1 LITERATE_SEARCH=on $(PY) -m literate eval-replication --slug "$(REPLICATION_SLUG)" \
 		--max-usd "$(REPLICATION_MAX_USD)" --sample "$(REPLICATION_SAMPLE)"
+
+## eval-headtohead: the head-to-head eval's screening half (SPEC §6, #716): a systematic project on a
+## published review's included and excluded papers, scored against its decisions. Needs an answer key
+## (H2H_KEY) and its PDFs (H2H_PAPERS). Live, estimated first and refused above H2H_MAX_USD; capped
+## by LITERATE_BUDGET_USD; not part of `check`.
+H2H_SLUG ?= eval-headtohead-$(shell date -u +%Y%m%d-%H%M)
+H2H_MAX_USD ?= 2.00
+eval-headtohead:
+	@test -n "$(H2H_KEY)" -a -n "$(H2H_PAPERS)" || { echo "set H2H_KEY=eval/headtohead/<review> and H2H_PAPERS=<folder of its PDFs>"; exit 2; }
+	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
+		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval-headtohead screen --key "$(H2H_KEY)" \
+		--papers "$(H2H_PAPERS)" --slug "$(H2H_SLUG)" --max-usd "$(H2H_MAX_USD)"
 
 ## eval-parity: the port-parity eval (SPEC §6, H10-8): the eval twice on the same papers, on the
 ## folder store and on the server's Postgres store (the database as for `test`, the files as for

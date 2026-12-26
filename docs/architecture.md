@@ -2292,6 +2292,23 @@ breach, but the agent was not told the limit before it wrote and could use up it
 (`MAX_CORRECTIONS`) on it. The replication eval runs with no database
 available, so it does not exercise the truncation rule; the fake-runtime tests do.
 
+## The head-to-head eval (`literate.eval_headtohead`, `literate eval-headtohead`, `make eval-headtohead`, #716)
+
+`literate eval-headtohead screen --key eval/headtohead/<review> --papers <folder> [--slug S] [--model M] [--max-usd X]`
+runs a systematic project on a published review's included and excluded papers and scores the
+agents' screening against the review's decisions (#924, part 1 of #716). The answer key
+(`eval/headtohead/README.md`) is the review's `protocol.yaml` and a `papers.yaml` of each paper's
+key, title, DOI, SHA-256, file name, decision and reason; `load_key` refuses with the paper's key
+when a PDF is missing or its checksum differs. The driver adopts the key's protocol after scoping,
+uploads the PDFs, has the stand-in label every paper `include` at title/abstract (each reached the
+review's full-text stage) and settle each disagreement the same way, and runs the full-text agent.
+`screen_scores` gives tp, fn, fp, tn, recall and specificity with 95% Wilson intervals, precision,
+Cohen's kappa, PABAK and MCC per stage and combined (a paper dropped at title/abstract is excluded);
+`unsure` and undecided count as kept. The run is estimated first on a throwaway project (scoping,
+title/abstract, and full text for every paper) and refused with nothing written above `--max-usd`;
+the result is `eval/results/<date>-<slug>.json`. `make eval-headtohead H2H_KEY=... H2H_PAPERS=...`
+is live and never part of `make check`.
+
 ## Checkpoint views (`literate.core.views`, H5-1a)
 
 `checkpoint_view(store, checkpoint)` returns a `View`: the ordered facts (`facts`, the JSON values)

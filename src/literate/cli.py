@@ -55,6 +55,8 @@ from literate.core.store import ProjectStore, StoreError
 from literate.core.store_api import Store
 from literate.core.views import View, checkpoint_view, plain
 from literate.eval_features import DEFAULT_MARGIN, DEFAULT_MODEL, run_features
+from literate.eval_headtohead import DEFAULT_MAX_USD as H2H_MAX_USD
+from literate.eval_headtohead import run_screen
 from literate.eval_pdfs import run_pdf_eval
 from literate.eval_replication import (
     DEFAULT_MAX_USD,
@@ -1238,6 +1240,37 @@ def cmd_eval_replication(args: argparse.Namespace, out: Output) -> int:
     return EXIT_FAILED
 
 
+def cmd_eval_headtohead(args: argparse.Namespace, out: Output) -> int:
+    """Run the head-to-head eval's ``screen`` mode on a published review's answer key (SPEC §6)
+    and write its result as JSON. Exit 1 when the run stopped."""
+    try:
+        runtime_for, preflight = _runtimes(args)
+        result = run_screen(
+            _root(args), Path(args.key), Path(args.papers), runtime_for, slug=args.slug,
+            model=args.model, max_usd=args.max_usd, preflight=preflight,
+        )  # fmt: skip
+    except EvalError as exc:
+        raise CliError(str(exc)) from exc
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
+    target = Path(args.out or f"eval/results/{stamp}-{args.slug}.json")
+    try:
+        write_result(result, target)
+    except OSError as exc:
+        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
+    out.fact("result", str(target))
+    out.fact("reached", result.reached)
+    out.fact("stopped", result.stopped)
+    for stage, scores in result.screening.model_dump().items():
+        keep = ("tp", "fn", "fp", "tn", "recall", "specificity", "kappa")
+        out.fact(stage, None if scores is None else {k: scores[k] for k in keep})
+    out.fact("estimate_high_usd", result.estimate_high_usd)
+    out.fact("total_cost_usd", result.total_cost_usd)
+    if result.stopped is None:
+        return EXIT_OK
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    return EXIT_FAILED
+
+
 def cmd_upload(args: argparse.Namespace, out: Output) -> int:
     """Copy PDFs into the project and ingest them; drafts and submits ``gather.upload`` there."""
     flow = ProjectFlow(_open(args))
@@ -1681,6 +1714,17 @@ def build_parser() -> argparse.ArgumentParser:
     rep.add_argument("--max-usd", type=float, default=DEFAULT_MAX_USD, help="refuse above this")
     rep.add_argument("--out", default=None, help="result file (default eval/results/…)")
     rep.set_defaults(func=cmd_eval_replication)
+
+    h2h = sub.add_parser("eval-headtohead", help="head to head on a published review (live)")
+    h2h.add_argument("mode", choices=["screen"], help="screen: title/abstract and full text")
+    h2h.add_argument("--key", required=True, help="the answer key, eval/headtohead/<review>")
+    h2h.add_argument("--papers", required=True, help="the folder of the key's PDFs")
+    h2h.add_argument("--slug", default="eval-headtohead", help="the new project's slug")
+    h2h.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
+    h2h.add_argument("--model", default=DEFAULT_MODEL, help=f"model (default {DEFAULT_MODEL})")
+    h2h.add_argument("--max-usd", type=float, default=H2H_MAX_USD, help="refuse above this")
+    h2h.add_argument("--out", default=None, help="result file (default eval/results/…)")
+    h2h.set_defaults(func=cmd_eval_headtohead)
 
     export = sub.add_parser(
         "export",
