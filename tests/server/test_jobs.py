@@ -899,6 +899,8 @@ def test_a_late_end_fails_the_checkpoint_when_the_row_was_still_owed(
     assert job["state"] == "failed" and "the connection dropped" in str(job)
     machine = StageMachine(backend.open("demo"))
     assert machine.status == "failed"  # the checkpoint too, not left drafting for ever
+    fails = [e for e in machine.history() if e.kind == "stage.fail" and e.stage == "scoping"]
+    assert fails and "the connection dropped" in str(fails[-1].data)  # with the job's error
     events = _job_events(backend)
     assert [kind for kind, _ in events] == [JOB_QUEUED, JOB_STARTED, JOB_FAILED]
     assert "the connection dropped" in str(events[-1][1])
@@ -937,6 +939,15 @@ def test_a_late_end_waits_while_another_process_holds_the_row(
     holder.start()
     assert held.wait(timeout=10)
     calls: list[str] = []
+    looks: list[int] = []
+    real_filter = m.JobRow.objects.filter
+
+    def counting_filter(*args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("pk") == row.pk and "state" in kwargs:
+            looks.append(1)
+        return real_filter(*args, **kwargs)
+
+    monkeypatch.setattr(m.JobRow.objects, "filter", counting_filter)
     try:
         thread = jobs._end_later(
             row, jobs.RUNNING, lambda: calls.append("append"), lambda: calls.append("save")
@@ -944,6 +955,8 @@ def test_a_late_end_waits_while_another_process_holds_the_row(
         assert thread is not None
         time.sleep(0.5)  # some twenty looks, each finding the row held
         assert calls == [] and thread.is_alive()
+        # it skipped the locked row and looked again: a blocking wait would be one look, stuck
+        assert (looked := len(looks)) >= 3, looked
     finally:
         release.set()
         holder.join(timeout=10)
