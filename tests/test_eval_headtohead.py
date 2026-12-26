@@ -280,11 +280,11 @@ def test_a_run_stopped_by_the_budget_scores_what_was_decided(
     assert "budget" in result.stopped
     ta = result.screening.title_abstract
     assert ta is not None and ta.undecided == 0 and (ta.tp, ta.fn, ta.fp, ta.tn) == (2, 0, 1, 1)
-    # part-way: how many full-text papers fit depends on each call's estimate, which counts the
-    # PDF's extracted text, and that differs between environments (one paper fewer in the image)
+    # part-way: how many full-text papers fit depends on the size of each call's estimate, the
+    # prompt included, so a longer prompt (#933's) leaves one paper fewer
     ft = result.screening.full_text
     assert ft is not None and 0 < ft.undecided < ft.papers
-    assert ft.undecided == sum(r.agent is None for r in result.full_text)
+    assert all(r.agent == FT[r.key] for r in result.full_text if r.agent)  # as the agent decided
     assert [e.run for e in result.cost_estimate] == ["scoping", "filter", "filter.fulltext"]
 
 
