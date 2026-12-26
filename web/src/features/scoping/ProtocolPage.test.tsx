@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ProtocolPage, { changeSummary, listed, recordLines, standing, versionState } from "./ProtocolPage";
-import type { ProtocolVersionHistory } from "./api";
+import type { ProtocolVersionHistory } from "../../api";
 
 const NONE = { agent: 0, people: 0 };
 

@@ -4,9 +4,9 @@
 // the agent then keeps it as they wrote it.
 import { useContext, useState } from "react";
 import "./Understanding.css";
-import { CanWrite } from "./access";
-import { api, type Understood } from "./api";
-import { useLoad } from "./data/useLoad";
+import { CanWrite } from "../../access";
+import { api, type Understood } from "../../api";
+import { useLoad } from "../../data/useLoad";
 
 /** The most lines the summary holds, as the server and the agent's output allow. */
 const MOST_LINES = 12;

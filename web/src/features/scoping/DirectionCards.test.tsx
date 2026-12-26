@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DirectionCards, { pilotNote } from "./DirectionCards";
-import type { Directions } from "./api";
+import type { Directions } from "../../api";
 
 const FOUND: Directions = {
   version: 1,

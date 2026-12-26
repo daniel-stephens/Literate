@@ -1151,15 +1151,16 @@ itself goes on to whatever is above it.
 
 ### A folder per feature (`web/src/features/`, H14-2e, #861)
 
-A feature's pages and panels, their stylesheets, the modules only they use and their tests live
-in `web/src/features/<feature>/`. `synthesis` is the first (the Synthesis page, the synthesis
-plan, the certainty table, the report and its citations, the reporting details, the downloads and
-their viewers); the others follow one feature per PR: project, chat, appraisal, review, gather,
-filter (with full text) and scoping. What more than one feature uses stays where it is:
-`components/` (shared components) and `data/` (loading), and at the top `App.tsx`, `main.tsx`,
-`routes.ts`, `api.ts`, `access.ts`, `stages.ts` and the small modules every page reads
-(`reviewConfig.ts`, `CostEstimate.tsx`). A module moves with its feature only when no other
-feature imports it.
+A feature's pages and panels, their stylesheets, the modules only they use and their tests live in
+`web/src/features/<feature>/`. There are eight: `project` (settings, connections, members,
+attempts), `scoping` (the interview outline, directions, the criteria trial, the protocol, its form,
+its page and amendments), `gather`, `filter` (with full text, dual screening, the guide, learning
+rounds and checks), `review`, `appraisal`, `synthesis` (the plan, certainty, the report and its
+citations, the reporting details, the downloads and their viewers) and `chat`. What more than one
+feature uses stays where it is: `components/` (shared components) and `data/` (loading), and at the
+top `App.tsx`, `main.tsx`, `routes.ts`, `api.ts`, `access.ts`, `stages.ts` and the small modules
+every page reads (`reviewConfig.ts`, `CostEstimate.tsx`). A module moves with its feature only when
+no other feature imports it.
 
 ### Loading data (`web/src/data/useLoad.ts`, H14-2a)
 

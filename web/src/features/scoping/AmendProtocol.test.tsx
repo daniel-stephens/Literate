@@ -1,9 +1,9 @@
-import { CanWrite } from "./access";
+import { CanWrite } from "../../access";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AmendProtocol, { amendedMessage } from "./AmendProtocol";
-import type { Amendment } from "./api";
+import type { Amendment } from "../../api";
 
 const TEXT = "review_question: How?\nquestions:\n- {id: Q1, text: Which benchmark?}\n";
 
