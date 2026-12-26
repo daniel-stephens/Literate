@@ -1,6 +1,5 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BURST_QUIET_MS } from "./events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
 import { spentLabel } from "./stages";
@@ -657,8 +656,8 @@ describe("StageView", () => {
     const reads = () => calls.filter((c) => c.method === "GET" && c.path === "/projects/demo").length;
     const before = reads();
     await userEvent.click(await screen.findByRole("button", { name: "Explore directions" }));
-    // no event is sent: the read comes from the person's own action, well inside the burst window
-    await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: BURST_QUIET_MS - 50 });
+    // no event is sent, so only the person's own action can cause this read
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
   it("says a refusal on the page when the protocol form is open under a tab that is not shown (H14-1d)", async () => {
