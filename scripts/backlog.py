@@ -93,6 +93,31 @@ def ready(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def stuck(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The ``todo`` items that cannot start however the work in progress goes (#780), in file
+    order: those with a ``blocked`` item anywhere down their chain of dependencies, followed
+    transitively through items of every status (so an ``open`` item that waits on a blocked one
+    counts as stuck too). A loaded backlog has no cycles (:func:`validate`), so every other chain
+    ends at a ready ``todo`` item or an ``open`` one, and moves."""
+    by_id = {i["id"]: i for i in items}
+
+    def blocked(item: dict[str, Any]) -> bool:
+        """Whether a dependency of ``item``, followed transitively, is ``blocked``."""
+        seen: set[str] = set()
+        todo = list(item.get("depends_on", []))
+        while todo:
+            dep = todo.pop()
+            if dep in seen or dep not in by_id:
+                continue
+            seen.add(dep)
+            if by_id[dep]["status"] == "blocked":
+                return True
+            todo.extend(by_id[dep].get("depends_on", []))
+        return False
+
+    return [i for i in items if i["status"] == "todo" and blocked(i)]
+
+
 def set_status(path: Path, item_id: str, status: str, issue: int | None, pr: int | None) -> None:
     """Change one item's status (and issue or PR number) in place, keeping the file's layout.
 
