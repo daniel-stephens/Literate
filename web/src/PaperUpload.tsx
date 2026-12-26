@@ -19,20 +19,34 @@ interface UploadProps {
 
 type UploadHookProps = UploadProps & { onDone: (items: Item[]) => void };
 
-/** Upload PDFs one at a time; ``progress`` says which one is going, ``onDone`` gets what became of each. */
+/** Upload PDFs one at a time; ``progress`` says which one is going, ``onDone`` gets what became of each.
+ * One request per file, but only the last submits the upload step, so a batch reopens and submits it
+ * once (#232); if the last one fails after others went in, the library is submitted on its own. */
 function useUpload({ slug, person, onChanged, setError, onDone }: UploadHookProps) {
   const [progress, setProgress] = useState<string | null>(null);
   async function upload(files: File[]) {
     setError(null);
     const done: Item[] = [];
     try {
+      let submitted = false;
       for (const [index, file] of files.entries()) {
         setProgress(`Uploading ${index + 1} of ${files.length}: ${file.name}`);
+        const last = index === files.length - 1;
         try {
-          const result = await api.upload(slug, file, person.trim());
+          const result = await api.upload(slug, file, person.trim(), last);
           done.push(...result.items);
+          submitted = last;
         } catch (err) {
           done.push({ file: file.name, ok: false, paper_id: null, title: null, duplicate: false, error: (err as Error).message });
+        }
+      }
+      // the last request failed (a network error, a refusal): the files before it went in with the
+      // step left drafting, so it is submitted now, as each request used to
+      if (!submitted && done.some((item) => item.ok)) {
+        try {
+          await api.submitLibrary(slug, person.trim());
+        } catch (err) {
+          setError((err as Error).message);
         }
       }
     } finally {

@@ -42,10 +42,13 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         return Status(202, gather.edit_plan(ctx, slug, body))
 
     @api.put("/projects/{slug}/files/{name}")
-    def upload(request: HttpRequest, slug: str, name: str, by: str) -> dict[str, Any]:
+    def upload(
+        request: HttpRequest, slug: str, name: str, by: str, submit: bool = True
+    ) -> dict[str, Any]:
         """Upload one PDF (the raw request body) and ingest it, like ``literate upload``; the
-        ingest jobs are waited for under the write lock."""
-        return gather.upload(ctx, slug, name, _read_upload(request), by)
+        ingest jobs are waited for under the write lock. ``submit=false`` for all but the last
+        file of a batch leaves the checkpoint drafting, so the batch is submitted once (#232)."""
+        return gather.upload(ctx, slug, name, _read_upload(request), by, submit=submit)
 
     @api.get("/projects/{slug}/papers")
     def list_papers(request: HttpRequest, slug: str) -> dict[str, Any]:

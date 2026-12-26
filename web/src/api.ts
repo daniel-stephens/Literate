@@ -1188,8 +1188,14 @@ export const api = {
       { by },
     ),
   /** Upload one PDF; the server ingests it before answering. */
-  upload: (slug: string, file: File, by: string) =>
-    call<UploadResult>("PUT", `/projects/${enc(slug)}/files/${enc(file.name)}?by=${enc(by)}`, undefined, file),
+  /** ``submit`` false leaves the upload step drafting: every file of a batch but the last (#232). */
+  upload: (slug: string, file: File, by: string, submit = true) =>
+    call<UploadResult>(
+      "PUT",
+      `/projects/${enc(slug)}/files/${enc(file.name)}?by=${enc(by)}${submit ? "" : "&submit=false"}`,
+      undefined,
+      file,
+    ),
   /** Submit gather.upload with the papers already in the library, uploading nothing. */
   submitLibrary: (slug: string, by: string) =>
     call<{ summary: string; status: Status }>("POST", `/projects/${enc(slug)}/checkpoints/gather.upload/submit`, { by }),

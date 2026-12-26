@@ -133,8 +133,13 @@ def upload_data(
     by: str,
     *,
     after_job: Callable[[], None] | None = None,
+    submit: bool = True,
 ) -> UploadReport:
     """Store ``(name, data)`` uploads and ingest them, as :func:`upload_files` does for paths.
+
+    ``submit=False`` leaves ``gather.upload`` drafting after the upload instead of submitting it
+    with the new summary: the page sends a batch one file per request with ``submit`` false for
+    all but the last, so the batch reopens the checkpoint once and is submitted once (#232).
 
     The ingest jobs run on a runner of their own; ``after_job`` goes to it (:class:`JobRunner`):
     the Django server closes the worker thread's database connection there.
@@ -186,7 +191,7 @@ def upload_data(
             items.append(UploadItem(file=name, ok=False, error=outcome.error))
     library = len(store.list_papers())
     submitted = False
-    if at_upload and library > 0:
+    if at_upload and library > 0 and submit:
         added = sum(1 for i in items if i.ok and not i.duplicate)
         duplicates = sum(1 for i in items if i.duplicate)
         failed = sum(1 for i in items if not i.ok)

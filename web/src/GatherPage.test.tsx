@@ -148,6 +148,7 @@ describe("Gather page", () => {
         checkpoint: "gather.upload",
         status: "awaiting_review",
       },
+      "POST /projects/demo/checkpoints/gather.upload/submit": { summary: "1 papers in the library", status: "awaiting_review" },
     });
     await openGather();
     expect(await screen.findByText("No papers in the library yet.")).toBeInTheDocument();
@@ -160,7 +161,13 @@ describe("Gather page", () => {
     const problems = screen.getByRole("list", { name: "Upload problems" });
     expect(within(problems).getByText(/unexpected PUT/)).toBeInTheDocument();
     const puts = calls.filter((c) => c.method === "PUT");
-    expect(puts.map((c) => c.path)).toEqual(["/projects/demo/files/a.pdf?by=dana", "/projects/demo/files/b.pdf?by=dana"]);
+    // one request per file, only the last submitting the step (#232): b.pdf failed, so the library
+    // that a.pdf went into is submitted on its own afterwards
+    expect(puts.map((c) => c.path)).toEqual([
+      "/projects/demo/files/a.pdf?by=dana&submit=false",
+      "/projects/demo/files/b.pdf?by=dana",
+    ]);
+    expect(calls.filter((c) => c.method === "POST" && c.path === "/projects/demo/checkpoints/gather.upload/submit")).toHaveLength(1);
     expect(puts[0].body).toBeInstanceOf(Blob);
     // no second list of files: the added paper is marked New in the library itself
     expect(screen.queryByRole("list", { name: "Upload results" })).not.toBeInTheDocument();
