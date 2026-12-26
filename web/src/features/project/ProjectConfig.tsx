@@ -2,11 +2,11 @@
 // ceiling, and a warning when the server lets stages advance without a person (auto-approve). The
 // review's other choices (its LLM and its databases) have their status bars at the top of the page.
 import { useEffect, useRef, useState } from "react";
-import { api, type ApiError, type ServerConfig } from "./api";
-import { loadServerConfig } from "./data/serverConfig";
-import Dialog from "./components/Dialog";
-import { announceConfig, DEFAULTS, useReviewConfig } from "./reviewConfig";
-import { useCanAct, cannot } from "./access";
+import { api, type ApiError, type ServerConfig } from "../../api";
+import { loadServerConfig } from "../../data/serverConfig";
+import Dialog from "../../components/Dialog";
+import { announceConfig, DEFAULTS, useReviewConfig } from "../../reviewConfig";
+import { useCanAct, cannot } from "../../access";
 
 const OLD_SERVER =
   "This server does not report its configuration. Update Literate and restart the server to see it here.";

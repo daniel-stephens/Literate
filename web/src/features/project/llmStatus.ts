@@ -2,7 +2,7 @@
 // are shared and cached for a minute per (runtime, model, address), so moving between stages does
 // not ask again; Test asks afresh. Views read the shared state and re-render when it changes.
 import { useEffect, useState } from "react";
-import { api, type LlmCheck, type ReviewConfig } from "./api";
+import { api, type LlmCheck, type ReviewConfig } from "../../api";
 
 const TTL_MS = 60_000;
 const EVENT = "literate:llm-check";

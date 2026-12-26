@@ -6,10 +6,10 @@
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { api, type AttemptEntry, type ProjectStatus } from "./api";
-import Dialog from "./components/Dialog";
-import { useLoad } from "./data/useLoad";
-import { stageLabel, stageOf, STATUS_WORDS } from "./stages";
+import { api, type AttemptEntry, type ProjectStatus } from "../../api";
+import Dialog from "../../components/Dialog";
+import { useLoad } from "../../data/useLoad";
+import { stageLabel, stageOf, STATUS_WORDS } from "../../stages";
 
 /** "attempt of <original>, from event N": said wherever an attempt's name is shown. */
 export function AttemptOf({ of, name }: { of: { slug: string; point: number }; name?: string | null }) {

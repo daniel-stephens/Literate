@@ -1,9 +1,9 @@
 // Who is on a review and in which role (H12-2b, SPEC §3.10). Every member sees the list; an
 // owner adds people from the server's accounts, changes their roles and removes them.
 import { useState, type FormEvent } from "react";
-import type { Role } from "./access";
-import { api } from "./api";
-import { useLoad } from "./data/useLoad";
+import type { Role } from "../../access";
+import { api } from "../../api";
+import { useLoad } from "../../data/useLoad";
 
 const ROLES: { id: Role; label: string }[] = [
   { id: "owner", label: "Owner" },

@@ -1,8 +1,8 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import App from "./App";
-import type { AttemptEntry, ProjectStatus } from "./api";
+import App from "../../App";
+import type { AttemptEntry, ProjectStatus } from "../../api";
 import { familyOrder } from "./Attempts";
 
 const SESSION = { account: { username: "ana", admin: false }, logOut: () => {} };

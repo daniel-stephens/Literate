@@ -1,10 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import App from "./App";
-import type { ModelConnection } from "./api";
+import App from "../../App";
+import type { ModelConnection } from "../../api";
 import ModelConnectionsButton from "./ModelConnections";
-import type { Session } from "./SignIn";
+import type { Session } from "../../SignIn";
 
 const KEY = "sk-own-key-not-real-7f3a9c2e1b";
 
