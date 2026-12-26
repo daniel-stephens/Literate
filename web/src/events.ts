@@ -19,7 +19,7 @@ export const RETRY_MAX_MS = 30_000;
 /** Told each event's kind and, for a named event, its record as the stream sent it (JSON). */
 type Listener = (kind: string, data?: string) => void;
 
-/** A burst of events told once: every kind in it, the last last. */
+/** A burst of events told once: every kind in it, in the order they arrived. */
 type BurstListener = (kinds: readonly string[]) => void;
 
 /** Quiet this long after an event, a burst is over and its listeners are told (H14-3c). */

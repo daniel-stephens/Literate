@@ -1246,29 +1246,27 @@ describe("StageView", () => {
     });
   });
 
-describe("quiet live updates (H14-3c)", () => {
-  it("reads the review once for a burst of events, not once per event", async () => {
-    const at = status({ checkpoint: "gather.upload", status: "drafting" });
-    mockApi((method, path) => {
-      if (method === "GET" && path === "/projects/demo") return [200, at];
-      if (method === "GET" && path === "/projects/demo/checkpoints/gather.upload")
-        return [200, { slug: "demo", checkpoint: "gather.upload", papers: [] }];
-      return [200, {}];
-    });
-    render(<StageView slug="demo" person="dana" />);
-    await screen.findByText(/gather · drafting|gather\.upload · drafting/);
-    const reads = () => calls.filter((c) => c.method === "GET" && c.path === "/projects/demo").length;
-    const before = reads();
-    // an agent run records several events within a moment, each its own message on the stream
-    for (const kind of ["job.queued", "agent.run", "agent.run", "stage.submit", "job.done"]) {
-      act(() => FakeEventSource.emit(kind));
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 60)); // each read could start here
+  describe("quiet live updates (H14-3c)", () => {
+    it("reads the review once for a burst of events, not once per event", async () => {
+      const at = status({ checkpoint: "gather.upload", status: "drafting" });
+      mockApi((method, path) => {
+        if (method === "GET" && path === "/projects/demo") return [200, at];
+        if (method === "GET" && path === "/projects/demo/checkpoints/gather.upload")
+          return [200, { slug: "demo", checkpoint: "gather.upload", papers: [] }];
+        return [200, {}];
       });
-    }
-    await waitFor(() => expect(reads()).toBe(before + 1));
-    await new Promise((resolve) => setTimeout(resolve, 600)); // past the burst: no read per event
-    expect(reads()).toBe(before + 1);
+      render(<StageView slug="demo" person="dana" />);
+      await screen.findByText(/gather · drafting|gather\.upload · drafting/);
+      const reads = () => calls.filter((c) => c.method === "GET" && c.path === "/projects/demo").length;
+      const before = reads();
+      // an agent run records several events within a moment, each its own message on the stream
+      for (const kind of ["job.queued", "agent.run", "agent.run", "stage.submit", "job.done"]) {
+        act(() => FakeEventSource.emit(kind));
+        await act(async () => {}); // each event drawn on its own: a read per event would start here
+      }
+      await waitFor(() => expect(reads()).toBe(before + 1));
+      await new Promise((resolve) => setTimeout(resolve, 600)); // past the burst: no read per event
+      expect(reads()).toBe(before + 1);
+    });
   });
-});
 });

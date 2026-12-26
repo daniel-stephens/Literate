@@ -699,7 +699,10 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                   canDraft={status.status !== "awaiting_review" && status.status !== "approved"}
                   folded={draft?.version != null || status.status === "drafting"}
                   none="No directions were explored for this review. They are offered before the first draft."
-                  onStarted={(message) => setNotice(message)}
+                  onStarted={(message) => {
+                    setNotice(message);
+                    setRevision((n) => n + 1); // the person's own action: read again now, not after the burst
+                  }}
                   onDrafting={() => setScopingTab("protocol")} // the draft arrives under Protocol
                   onError={(message) => setError(message)}
                 />
