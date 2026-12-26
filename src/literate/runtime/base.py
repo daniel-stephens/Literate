@@ -288,7 +288,8 @@ def _schema_message(exc: jsonschema.ValidationError) -> str:
     if rule == "contains" and isinstance(bound, dict) and isinstance(bound.get("$comment"), str):
         return str(bound["$comment"])  # a rule that names what is missing says it in its comment
     if rule == "not" and isinstance(bound, dict) and isinstance(bound.get("$comment"), str):
-        return str(bound["$comment"])  # a rule that says what must not hold, in its comment
+        # a rule that says what must not hold, in its comment, after the value that breaks it
+        return f"{shown}: {bound['$comment']}" if isinstance(value, str) else str(bound["$comment"])
     if rule == "not" and isinstance(bound, dict) and set(bound) == {"pattern"}:
         return f"{shown} must not match {bound['pattern']!r}"
     return str(exc.message)
@@ -332,11 +333,90 @@ def validate_output(output: Any, schema: dict[str, Any] | None) -> str | None:
     try:
         jsonschema.validate(output, schema)
     except jsonschema.ValidationError as exc:
-        path = "/".join(str(p) for p in exc.absolute_path) or "<root>"
-        return f"{_BREACH}{path}: {_schema_message(exc)}"
+        exc = _chosen_branch(_outer_any_of(exc), exc)
+        message = f"{_BREACH}{_path(exc)}: {_schema_message(exc)}"
+        others = _same_rule_elsewhere(output, schema, exc)
+        if others:
+            message += f" (the same holds at {', '.join(others)}: correct them all at once)"
+        return message
     except jsonschema.SchemaError as exc:
         return f"the output schema itself is invalid: {exc.message}"
     return None
+
+
+def _path(exc: jsonschema.ValidationError) -> str:
+    return "/".join(str(p) for p in exc.absolute_path) or "<root>"
+
+
+def _outer_any_of(exc: jsonschema.ValidationError) -> jsonschema.ValidationError:
+    """The outermost ``anyOf`` breach ``exc`` was chosen from, else ``exc``: ``jsonschema`` picks
+    a branch's error by its own heuristic, which :func:`_chosen_branch` replaces."""
+    outer, at = exc, exc.parent
+    while isinstance(at, jsonschema.ValidationError):
+        if at.validator == "anyOf":
+            outer = at
+        at = at.parent
+    return outer
+
+
+def _misfit(errors: list[jsonschema.ValidationError]) -> bool:
+    """Whether a branch's ``errors`` show the value was not meant for it: an ``enum`` it fails (a
+    category question against the shape for other types) or a ``type`` at the branch's own root
+    (an object against ``{"type": "null"}``)."""
+    return any(
+        e.validator == "enum" or (e.validator == "type" and not e.relative_path) for e in errors
+    )
+
+
+def _chosen_branch(
+    exc: jsonschema.ValidationError, fallback: jsonschema.ValidationError
+) -> jsonschema.ValidationError:
+    """For an ``anyOf`` breach ``exc``, the error of the one branch the value meant; else
+    ``fallback``, the error ``jsonschema`` chose itself.
+
+    Branches the value does not fit (:func:`_misfit`) are set aside. If one branch has fewer
+    errors than every other left, its error is told: "categories is a required property", not
+    "'category' is not one of ['text', …]", which named a value the agent may use and left it
+    nothing to correct (#559). With no branch left, or a tie, ``jsonschema``'s choice stands, so a
+    message is never less specific than before.
+    """
+    if exc.validator != "anyOf" or not exc.context:
+        return fallback
+    branches: dict[str | int, list[jsonschema.ValidationError]] = {}
+    for error in exc.context:
+        branches.setdefault(error.relative_schema_path[0], []).append(error)
+    meant = sorted((errs for errs in branches.values() if not _misfit(errs)), key=len)
+    if not meant or (len(meant) > 1 and len(meant[0]) == len(meant[1])):
+        return fallback
+    inner = meant[0][0]
+    deeper = jsonschema.exceptions.best_match(inner.context) if inner.context else None
+    return _chosen_branch(inner, deeper or inner)
+
+
+def _same_rule_elsewhere(
+    output: Any, schema: dict[str, Any], exc: jsonschema.ValidationError
+) -> list[str]:
+    """Other paths that break the same commented ``not`` rule as ``exc``: a draft with three
+    negated exclusion criteria is told of all three in one correction, not one per correction,
+    which used up the corrections in the live eval (#559)."""
+    if exc.validator != "not" or not isinstance(exc.validator_value, dict):
+        return []
+    comment = exc.validator_value.get("$comment")
+    if not isinstance(comment, str):
+        return []
+    validator = jsonschema.validators.validator_for(schema)(schema)
+    found: list[str] = []
+    for error in validator.iter_errors(output):
+        for each in [error, *(error.context or ())]:
+            rule = each.validator_value
+            if (
+                each.validator == "not"
+                and isinstance(rule, dict)
+                and rule.get("$comment") == comment
+            ):
+                found.append(_path(each))
+    first = _path(exc)
+    return sorted({p for p in found if p != first})
 
 
 def estimate_tokens(text: str) -> int:

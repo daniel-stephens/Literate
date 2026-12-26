@@ -2,6 +2,7 @@
 
 import json
 
+import jsonschema
 import pytest
 from pydantic import ValidationError
 
@@ -189,3 +190,62 @@ def test_schema_breach_reads_back_what_validate_output_wrote() -> None:
     assert problem == f"output does not match the schema at {breach[0]}: {breach[1]}"
     assert schema_breach("the API is down") is None
     assert schema_breach("the output schema itself is invalid: x") is None
+
+
+ACTION = {"kind": "run", "checkpoint": "scoping"}
+
+
+@pytest.mark.parametrize(
+    ("action", "status", "told"),
+    [
+        # #559 review: an object action must not be told it should be null
+        ({**ACTION, "checkpoint": "gather"}, "not_started", "'gather' is not one of ['scoping']"),
+        ({**ACTION, "checkpoint": "gather"}, "awaiting_review", "'gather' is not one of"),
+        ({"kind": "send_back", "checkpoint": "scoping"}, "awaiting_review", "'note' is a required"),
+        ({**ACTION, "request": "a" * 1001}, "not_started", "needs at most 1000"),
+    ],
+)
+def test_an_any_of_breach_tells_the_branch_the_value_meant(
+    action: dict[str, str], status: str, told: str
+) -> None:
+    from literate.stages.chat import MAX_ACTION_TEXT, chat_output_schema
+
+    assert MAX_ACTION_TEXT == 1000
+    problem = validate_output(
+        {"reply": "ok", "action": action}, chat_output_schema("scoping", status)
+    )
+    assert problem is not None and told in problem and "of type 'null'" not in problem
+
+
+def test_a_tie_between_branches_keeps_jsonschemas_own_choice() -> None:
+    """Two branches the value fits, each with one error: neither is told over the other."""
+    schema = {
+        "anyOf": [
+            {"type": "object", "required": ["a"]},
+            {"type": "object", "required": ["b"]},
+        ]
+    }
+    expected = jsonschema.exceptions.best_match(
+        jsonschema.Draft202012Validator(schema).iter_errors({})
+    )
+    assert expected is not None
+    problem = validate_output({}, schema)
+    assert problem is not None and problem.endswith(expected.message)
+
+
+def test_a_value_that_fits_no_branch_keeps_jsonschemas_own_choice() -> None:
+    schema = {"anyOf": [{"enum": ["x"]}, {"type": "null"}]}
+    problem = validate_output("y", schema)
+    assert problem is not None and problem.endswith(
+        "'y' is not valid under any of the given schemas"
+    )
+
+
+def test_every_breach_of_one_commented_not_rule_is_listed() -> None:
+    rule = {"not": {"pattern": "^no", "$comment": "say what it is"}}
+    schema = {"type": "array", "items": rule}
+    problem = validate_output(["no a", "yes", "no b"], schema)
+    assert problem is not None and "'no " in problem and "say what it is" in problem
+    assert "(the same holds at " in problem and "correct them all at once" in problem
+    assert validate_output(["yes", "no b"], schema) is not None
+    assert "the same holds" not in str(validate_output(["yes", "no b"], schema))
