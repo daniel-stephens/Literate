@@ -1056,4 +1056,72 @@ describe("StageView", () => {
     render(<StageView slug="demo" person="dana" />);
     expect(await screen.findByText("Report v2")).toBeInTheDocument();
   });
+
+  describe("loads of the status that overlap (#887)", () => {
+    // Each load reads the status, then the checkpoint's draft. Here every draft read waits until
+    // the test lets it answer, so a load is still running when the next event starts another one.
+    function overlapping() {
+      let now = status({ status: "not_started" });
+      const held: (() => void)[] = [];
+      let hold = false;
+      calls = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          const path = url.replace(/^\/api/, "");
+          calls.push({ method: "GET", path, body: undefined });
+          if (path === "/projects/demo") return new Response(JSON.stringify(now));
+          if (path === "/projects/demo/checkpoints/scoping") {
+            const answer = () => new Response(JSON.stringify({ slug: "demo", checkpoint: "scoping", version: null }));
+            if (!hold) return answer();
+            return new Promise<Response>((resolve) => held.push(() => resolve(answer())));
+          }
+          return new Response(JSON.stringify({}));
+        }),
+      );
+      return {
+        set: (next: ProjectStatus) => (now = next),
+        hold: () => (hold = true),
+        held,
+      };
+    }
+
+    it("shows a load that completes while a later one is still running", async () => {
+      const api = overlapping();
+      render(<StageView slug="demo" person="dana" />);
+      await screen.findByText("scoping · not started");
+      api.hold();
+      api.set(status({ status: "awaiting_review" })); // the agent submitted
+      act(() => FakeEventSource.emit("stage.submit"));
+      await waitFor(() => expect(api.held).toHaveLength(1));
+      act(() => FakeEventSource.emit("job.done")); // the next event, before the first load ends
+      await waitFor(() => expect(api.held).toHaveLength(2));
+      act(() => api.held[0]()); // the first of the two loads completes; the second still runs
+      // before #887 the first load was dropped when the second started, and the page stayed on
+      // "not started" for as long as events kept coming faster than a load completed
+      expect(await screen.findByText("scoping · awaiting review")).toBeInTheDocument();
+      act(() => api.held[1]());
+      await waitFor(() => expect(screen.getByText("scoping · awaiting review")).toBeInTheDocument());
+    });
+
+    it("ignores a load that completes after a later one has been shown", async () => {
+      const api = overlapping();
+      render(<StageView slug="demo" person="dana" />);
+      await screen.findByText("scoping · not started");
+      api.hold();
+      act(() => FakeEventSource.emit("stage.start_drafting")); // reads "not started"
+      await waitFor(() => expect(api.held).toHaveLength(1));
+      api.set(status({ status: "awaiting_review" }));
+      act(() => FakeEventSource.emit("stage.submit")); // reads "awaiting review"
+      await waitFor(() => expect(api.held).toHaveLength(2));
+      act(() => api.held[1]());
+      await screen.findByText("scoping · awaiting review");
+      act(() => api.held[0]()); // the older answer, late: it must not take the page back
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByText("scoping · awaiting review")).toBeInTheDocument();
+      expect(screen.queryByText("scoping · not started")).not.toBeInTheDocument();
+    });
+  });
 });

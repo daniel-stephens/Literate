@@ -28,8 +28,9 @@ interface Answer<T> {
  * Load with `load` and keep the answer. `key` says what is loaded (`"reports:demo"`): a new key
  * drops the data at once and loads again; a null key loads nothing. A changed `options.revision`
  * (a number or a string, compared by value) or a call to `reload` loads again and keeps the data on screen until the new answer arrives; a
- * reload that fails keeps the data and sets `error`. An answer that arrives after the key changed,
- * or after the component is gone, is ignored. `load` may be a new function on every render: the
+ * reload that fails keeps the data and sets `error`. An answer is shown unless a later load has
+ * answered already, even while a later load still runs (#887); one that arrives after the key
+ * changed, or after the component is gone, is ignored. `load` may be a new function on every render: the
  * one of the latest render is called when a load starts.
  */
 export function useLoad<T>(
@@ -45,22 +46,39 @@ export function useLoad<T>(
     latest.current = load;
   });
 
+  // The loads for this key, numbered as they start. An answer is taken unless a later load has
+  // answered already: a newer load starting does not drop it, so reloads that come faster than a
+  // load answers (a run's events, on a busy server) cannot keep the old data on screen (#887). A
+  // new key, or leaving, drops every load.
+  const loads = useRef<{ key: string | null; started: number; shown: number } | null>(null);
   useEffect(() => {
-    if (key === null) return;
-    let current = true;
+    const mine = { key, started: 0, shown: 0 };
+    loads.current = mine;
+    return () => {
+      if (loads.current === mine) loads.current = null;
+    };
+  }, [key]);
+
+  useEffect(() => {
+    const mine = loads.current;
+    if (key === null || mine === null) return;
+    mine.started += 1;
+    const seq = mine.started;
+    const take = () => {
+      if (loads.current !== mine || seq <= mine.shown) return false;
+      mine.shown = seq;
+      return true;
+    };
     new Promise<T>((resolve) => resolve(latest.current())).then(
       (data) => {
-        if (current) setAnswer({ key, revision, tick, data, error: null });
+        if (take()) setAnswer({ key, revision, tick, data, error: null });
       },
       (err: unknown) => {
-        if (!current) return;
+        if (!take()) return;
         const error = err instanceof Error ? err.message : String(err);
         setAnswer((old) => ({ key, revision, tick, data: old.key === key ? old.data : null, error }));
       },
     );
-    return () => {
-      current = false;
-    };
   }, [key, revision, tick]);
 
   const reload = useCallback(() => setTick((n) => n + 1), []);

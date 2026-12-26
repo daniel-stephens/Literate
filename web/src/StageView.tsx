@@ -137,14 +137,36 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   // anything recorded by the agent, the CLI or another tab reloads the view
   useProjectEvents(slug, () => setRevision((n) => n + 1));
 
+  // The loads of the status for this project, numbered as they start. A load that completes is
+  // shown unless a later one has been shown already: a newer load starting does not drop it, so
+  // events that arrive faster than a load completes (an agent run's, on a busy server) cannot keep
+  // the page on a status from before them (#887). Another project, or leaving, drops every load.
+  const statusLoads = useRef<{ slug: string; started: number; shown: number } | null>(null);
   useEffect(() => {
-    let current = true; // ignore answers that arrive after the project changed
+    const mine = { slug, started: 0, shown: 0 };
+    statusLoads.current = mine;
+    return () => {
+      if (statusLoads.current === mine) statusLoads.current = null;
+    };
+  }, [slug]);
+
+  useEffect(() => {
+    const mine = statusLoads.current;
+    if (mine === null) return;
+    mine.started += 1;
+    const seq = mine.started;
+    /** Still this project, and no later load has been shown: then this answer is shown. */
+    const take = () => {
+      if (statusLoads.current !== mine || seq <= mine.shown) return false;
+      mine.shown = seq;
+      return true;
+    };
     api
       .status(slug)
       .then(async (loaded) => {
         // a finished review has no checkpoint to show (the API refuses "done")
         const shown = loaded.checkpoint === "done" ? null : await api.draft(slug, loaded.checkpoint);
-        if (!current) return;
+        if (!take()) return;
         setStatus(loaded);
         counts.current.loads += 1;
         setLoads(counts.current.loads);
@@ -160,11 +182,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
         });
       })
       .catch((err: Error) => {
-        if (current) setError(err.message);
+        if (take()) setError(err.message);
       });
-    return () => {
-      current = false;
-    };
   }, [slug, revision]);
 
   const role = status?.role;
