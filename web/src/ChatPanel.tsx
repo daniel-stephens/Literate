@@ -3,6 +3,7 @@
 // the Chat button, and the choice is remembered in the browser. At scoping a message is the scoping
 // run: the agent drafts the protocol, which the stage view then shows for approval. Elsewhere it
 // answers and may propose a command; it never runs it.
+import "./ChatPanel.css";
 import { useContext, useEffect, useRef, useState } from "react";
 import "./ChatInterview.css";
 import { CanWrite, cannot, READ_ONLY } from "./access";
@@ -97,6 +98,8 @@ export default function ChatPanel({
     place?.checkpoint === "scoping" && place.status !== "awaiting_review" && place.status !== "approved";
   // a draft awaiting review: a message asks for changes, and the agent drafts the next version
   const revisable = place?.checkpoint === "scoping" && place.status === "awaiting_review";
+  // on Scoping with a draft to check: the state the Ink mock-up's agent panel was signed off in
+  const checking = revisable && onScoping;
 
   useEffect(() => {
     let current = true;
@@ -444,14 +447,26 @@ export default function ChatPanel({
 
   return (
     <aside
-      className="chat docked"
+      className={checking ? "chat docked checking" : "chat docked"}
       aria-label="Project chat"
     >
       <header className="chat-head">
-        <div>
-          <h2>Chat</h2>
-          <p className="lead">{lead}</p>
-        </div>
+        {checking ? (
+          <>
+            <span className="logo" aria-hidden="true">
+              L
+            </span>
+            <div>
+              <h2>Scoping agent</h2>
+              <p className="lead agent-state">{canWrite ? "Revises the draft when you ask" : "Revises the draft when asked"}</p>
+            </div>
+          </>
+        ) : (
+          <div>
+            <h2>Chat</h2>
+            <p className="lead">{lead}</p>
+          </div>
+        )}
         <button type="button" className="icon" aria-label="Hide chat" title="Hide chat" onClick={hide}>
           ×
         </button>
@@ -708,6 +723,12 @@ export default function ChatPanel({
           </span>
         </div>
       </form>
+      {/* what to do with the draft is said here, at the foot, not in the head's hint */}
+      {checking && jobId === null && (
+        <p className="chat-ready">
+          {canWrite ? "The draft is ready. Approve it or send it back on the left." : "The draft is ready and waits for a decision."}
+        </p>
+      )}
     </aside>
   );
 }
