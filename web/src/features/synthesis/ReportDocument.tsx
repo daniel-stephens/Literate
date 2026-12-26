@@ -4,6 +4,7 @@
 // evidence without leaving the report; Open the paper shows the paper itself. The summary, Methods
 // and Overview stay open; each other section and the References fold (H5-16).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { METHODS_HEADING, OVERVIEW_HEADING, REFERENCES_HEADING } from "./reportHeadings";
 import { createPortal } from "react-dom";
 import { api, type Citation, type Paper } from "../../api";
 import PaperViewer from "../../PaperViewer";
@@ -288,7 +289,7 @@ function EvidenceList({ lines }: { lines: EvidenceLine[] }) {
 }
 
 /** The report's sections shown open: the methods and the overview. */
-const ALWAYS_OPEN = new Set(["Methods", "Overview"]);
+const ALWAYS_OPEN = new Set([METHODS_HEADING, OVERVIEW_HEADING]);
 
 interface Section {
   head: Extract<Block, { kind: "heading" }> | null;
@@ -316,7 +317,7 @@ function countItems(blocks: Block[]): number {
 /** The References section of the appendix: its heading and what follows, without the Evidence before it. */
 function referencesOf(blocks: Block[]): Block[] {
   const start = blocks.findIndex(
-    (b) => b.kind === "heading" && b.level === 2 && plain(b.inlines) === "References",
+    (b) => b.kind === "heading" && b.level === 2 && plain(b.inlines) === REFERENCES_HEADING,
   );
   return start === -1 ? [] : blocks.slice(start);
 }

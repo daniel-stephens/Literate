@@ -172,6 +172,14 @@ SYNTHESIS_OUTPUT_SCHEMA: dict[str, Any] = {
 and :func:`synthesis_output_rules`."""
 
 
+METHODS_HEADING = "Methods"
+OVERVIEW_HEADING = "Overview"
+REFERENCES_HEADING = "References"
+"""The report's level-2 headings the Synthesis page goes by (#418): it keeps Methods and Overview
+open and finds the References in the appendix. The page has the same names in
+``web/src/features/synthesis/reportHeadings.ts``, and a test checks the two agree."""
+
+
 def synthesis_output_schema(protocol: Protocol) -> dict[str, Any]:
     """:data:`SYNTHESIS_OUTPUT_SCHEMA` for ``protocol``: ``research_questions`` is required when it
     has research questions and absent (so refused) when it has none (H6-19)."""
@@ -353,7 +361,7 @@ def report_with_checks(
         "",
         f"**Review question.** {_plain(protocol.review_question)}",
         "",
-        "## Methods",
+        f"## {METHODS_HEADING}",
         "",
         (
             f"Records identified: {counts.records_from_databases} from databases, "
@@ -364,7 +372,7 @@ def report_with_checks(
         ),
         *methods,
         "",
-        "## Overview",
+        f"## {OVERVIEW_HEADING}",
         "",
         prose(synthesis.overview),
     ]
@@ -435,7 +443,7 @@ def report_with_checks(
             else:
                 lines.append(f"- {qid}: not reported ({final.source})")
         lines.append("")
-    lines += ["## References", ""]
+    lines += [f"## {REFERENCES_HEADING}", ""]
     lines += [f"- [{keys[pid]}] {_reference(papers[pid])}" for pid in cited]
     return "\n".join(lines).rstrip() + "\n", checks
 
