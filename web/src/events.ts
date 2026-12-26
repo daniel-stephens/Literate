@@ -19,6 +19,14 @@ export const RETRY_MAX_MS = 30_000;
 /** Told each event's kind and, for a named event, its record as the stream sent it (JSON). */
 type Listener = (kind: string, data?: string) => void;
 
+/** A burst of events told once: every kind in it, the last last. */
+type BurstListener = (kinds: readonly string[]) => void;
+
+/** Quiet this long after an event, a burst is over and its listeners are told (H14-3c). */
+export const BURST_QUIET_MS = 250;
+/** A burst that never goes quiet is still told this often, so a busy run keeps the page current. */
+export const BURST_MAX_MS = 1_000;
+
 interface Hub {
   listeners: Set<Listener>;
   source: EventSource | null;
@@ -38,6 +46,42 @@ export function useProjectEvents(slug: string, onEvent: Listener): void {
   useEffect(() => {
     const listener: Listener = (...args) => handler.current(...args);
     return subscribe(slug, listener);
+  }, [slug]);
+}
+
+/** {@link useProjectEvents} for a reader that only re-reads: a burst of events (an agent run
+ * records several at once, and every open page re-read on each, H14-3c) is told once, after
+ * {@link BURST_QUIET_MS} without another, or {@link BURST_MAX_MS} after the burst began, with
+ * every kind in it. A person's own action re-reads by itself and is not delayed by this. */
+export function useProjectBursts(slug: string, onBurst: BurstListener): void {
+  const handler = useRef(onBurst);
+  useEffect(() => {
+    handler.current = onBurst;
+  });
+
+  useEffect(() => {
+    let kinds: string[] = [];
+    let quiet: ReturnType<typeof setTimeout> | null = null;
+    let longest: ReturnType<typeof setTimeout> | null = null;
+    const flush = () => {
+      if (quiet) clearTimeout(quiet);
+      if (longest) clearTimeout(longest);
+      quiet = longest = null;
+      const told = kinds;
+      kinds = [];
+      if (told.length > 0) handler.current(told);
+    };
+    const unsubscribe = subscribe(slug, (kind) => {
+      kinds.push(kind);
+      if (quiet) clearTimeout(quiet);
+      quiet = setTimeout(flush, BURST_QUIET_MS);
+      longest ??= setTimeout(flush, BURST_MAX_MS);
+    });
+    return () => {
+      unsubscribe();
+      if (quiet) clearTimeout(quiet);
+      if (longest) clearTimeout(longest);
+    };
   }, [slug]);
 }
 

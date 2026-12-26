@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RETRY_MS, STALE_MS, subscribe } from "./events";
+import { renderHook } from "@testing-library/react";
+import { BURST_MAX_MS, BURST_QUIET_MS, RETRY_MS, STALE_MS, subscribe, useProjectBursts } from "./events";
 import { FakeEventSource } from "./setupTests";
 
 let visibility: DocumentVisibilityState = "visible";
@@ -115,5 +116,46 @@ describe("project event stream (#256)", () => {
     expect(source.closed).toBe(false);
     expect(FakeEventSource.instances).toHaveLength(1);
     stop();
+  });
+});
+
+describe("bursts of events told once (H14-3c)", () => {
+  it("tells a burst once, with every kind, after it goes quiet, while each-event listeners hear each", () => {
+    const each = vi.fn();
+    const stop = subscribe("demo", each);
+    const burst = vi.fn();
+    const { unmount } = renderHook(() => useProjectBursts("demo", burst));
+    for (const kind of ["job.queued", "agent.run", "stage.submit"]) FakeEventSource.emit(kind);
+    expect(each).toHaveBeenCalledTimes(3);
+    expect(burst).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(BURST_QUIET_MS - 1);
+    expect(burst).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(burst).toHaveBeenCalledTimes(1);
+    expect(burst).toHaveBeenCalledWith(["job.queued", "agent.run", "stage.submit"]);
+    vi.advanceTimersByTime(BURST_MAX_MS * 2);
+    expect(burst).toHaveBeenCalledTimes(1); // nothing more to tell
+    unmount();
+    stop();
+  });
+
+  it("still tells a burst that never goes quiet, every BURST_MAX_MS", () => {
+    const burst = vi.fn();
+    const { unmount } = renderHook(() => useProjectBursts("demo", burst));
+    for (let elapsed = 0; elapsed < BURST_MAX_MS; elapsed += BURST_QUIET_MS / 2) {
+      FakeEventSource.emit("agent.run");
+      vi.advanceTimersByTime(BURST_QUIET_MS / 2);
+    }
+    expect(burst).toHaveBeenCalledTimes(1); // told at BURST_MAX_MS though events kept coming
+    unmount();
+  });
+
+  it("tells nothing after it is gone", () => {
+    const burst = vi.fn();
+    const { unmount } = renderHook(() => useProjectBursts("demo", burst));
+    FakeEventSource.emit("stage.submit");
+    unmount();
+    vi.advanceTimersByTime(BURST_MAX_MS);
+    expect(burst).not.toHaveBeenCalled();
   });
 });
