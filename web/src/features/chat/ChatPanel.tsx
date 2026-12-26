@@ -360,7 +360,20 @@ export default function ChatPanel({
     setProposed(null);
     setError(null);
     try {
-      if (scoping) {
+      // Right after Start scoping the panel may still hold the project's place until the stage's
+      // events reach it: read where the review is before sending, so the message reaches the
+      // interview and not the chat agent (#468). Only before scoping, so a turn costs no extra read.
+      let at = place;
+      if (at === null || at.checkpoint === "project") {
+        const fresh = await api.status(slug).catch(() => null);
+        if (fresh) {
+          at = { checkpoint: fresh.checkpoint, status: fresh.status };
+          setPlace(at);
+        }
+      }
+      const interview = at?.checkpoint === "scoping" && at.status !== "awaiting_review" && at.status !== "approved";
+      const toRevise = at?.checkpoint === "scoping" && at.status === "awaiting_review";
+      if (interview) {
         // the interview: the agent asks what it needs and drafts only when asked
         setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
         setText("");
@@ -369,7 +382,7 @@ export default function ChatPanel({
         setPending(reply.ok && typeof reply.pending === "string");
         if (!reply.ok) setError(`The scoping agent could not answer: ${reply.reason}`);
         setRevision((n) => n + 1);
-      } else if (revisable) {
+      } else if (toRevise) {
         setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
         setText("");
         setRevising(true);
