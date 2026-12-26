@@ -88,10 +88,13 @@ def _query_words(database: str | None) -> str:
     """How the pilot query is written for ``database`` (#756): plain words where it reads no
     operators (:data:`~literate.stages.search.PLAIN_WORDS`), else words, phrases, AND and OR."""
     if database in PLAIN_WORDS:
-        return (
+        words = (
             "Write plain words only, the few that best name the topic: no AND, OR, NOT, brackets "
             "or *, which this database would read as words to match."
         )
+        if database == "semantic_scholar":  # as the search agent is told (TRUNCATION)
+            words += " Write a hyphenated word with a space (fault proneness)."
+        return words
     words = "Use plain words and quoted phrases; AND and OR are allowed"
     return words + (", but no *." if database in NO_TRUNCATION else ".")
 
@@ -105,26 +108,33 @@ def explore_prompt(database: str | None) -> str:
 
 
 def _query_rules(database: str | None) -> dict[str, Any] | None:
-    """The output rule that refuses operators in a query for a plain-words database (#756)."""
-    if database not in PLAIN_WORDS:
-        return None
-    return {
-        "properties": {
-            "directions": {
-                "items": {
-                    "properties": {
-                        "query": {
-                            "not": {
-                                "pattern": OPERATORS,
-                                "$comment": f"the query holds AND, OR, NOT or a bracket, which "
-                                f"{database} reads as words to match: give plain words",
-                            }
-                        }
-                    }
+    """The output rules for the pilot queries on ``database`` (#756): no operator or bracket where
+    it reads plain words, and no ``*`` where it takes none, as the search plan's rules."""
+    refused: list[dict[str, Any]] = []
+    if database in PLAIN_WORDS:
+        refused.append(
+            {
+                "not": {
+                    "pattern": OPERATORS,
+                    "$comment": f"the query holds AND, OR, NOT or a bracket, which {database} "
+                    "reads as words to match: give plain words",
                 }
             }
-        }
-    }
+        )
+    if database in NO_TRUNCATION:
+        refused.append(
+            {
+                "not": {
+                    "pattern": r"\*",
+                    "$comment": f"the query holds a *, which {database} does not take: write the "
+                    "word forms in full",
+                }
+            }
+        )
+    if not refused:
+        return None
+    query = {"allOf": refused}
+    return {"properties": {"directions": {"items": {"properties": {"query": query}}}}}
 
 
 class ExploreOutcome(BaseModel):

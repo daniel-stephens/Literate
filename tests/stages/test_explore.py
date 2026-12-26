@@ -114,14 +114,15 @@ def test_directions_with_pilots(flow: ProjectFlow, tracker: CostTracker) -> None
     assert "something on LLMs" in runtime.tasks[0].messages[0].content
 
 
+@pytest.mark.parametrize("database", ["semantic_scholar", "crossref"])
 def test_the_query_is_worded_for_the_pilot_database(
-    flow: ProjectFlow, tracker: CostTracker
+    flow: ProjectFlow, tracker: CostTracker, database: str
 ) -> None:
-    """#756: OpenAlex reads AND and OR; when it cannot run the pilot goes to Semantic Scholar,
-    which reads plain words, and the agent is told so and corrected if it writes AND anyway."""
+    """#756: OpenAlex reads AND and OR; when it cannot run, the pilot goes to a database that
+    reads plain words, and the agent is told so and corrected if it writes AND anyway."""
 
     def provider(name: str) -> Stub:
-        if name == "openalex":
+        if name != database:
             raise ConnectorUnavailableError("off")
         return Stub(name)
 
@@ -138,11 +139,29 @@ def test_the_query_is_worded_for_the_pilot_database(
     outcome = explore_scoping(flow, runtime, tracker, provider=provider)  # type: ignore[arg-type]
     assert outcome.ok
     (task,) = runtime.tasks
-    assert "query for semantic_scholar" in task.system
+    assert f"query for {database}" in task.system
+    assert ("hyphenated word with a space" in task.system) == (database == "semantic_scholar")
     assert "no AND, OR, NOT, brackets or *" in task.system
     assert "AND and OR are allowed" not in task.system
     (feedback,) = seen  # the AND queries were refused once, then the plain ones passed
     assert "/query: the query holds AND" in feedback and "reads as words to match" in feedback
+
+
+def test_a_star_in_an_openalex_query_is_refused(flow: ProjectFlow, tracker: CostTracker) -> None:
+    """#756 review: OpenAlex refuses a *, so a pilot query with one would lose its count."""
+    seen: list[str] = []
+
+    def script(messages: list[Message]) -> FakeTurn:
+        rejected = [m.tool_result for m in messages if m.tool_result and m.tool_result.error]
+        if not rejected:
+            return FakeTurn.final(_directions(query="predict* angle{i}"))
+        seen.append(str(rejected[0].error))
+        return FakeTurn.final(_directions(query="predict OR prediction angle{i}"))
+
+    outcome = explore_scoping(flow, FakeRuntime(script, tracker), tracker, provider=Stub)  # type: ignore[arg-type]
+    assert outcome.ok
+    (feedback,) = seen
+    assert "holds a *, which openalex does not take" in feedback
 
 
 def test_openalex_queries_may_use_and_or(flow: ProjectFlow, tracker: CostTracker) -> None:
@@ -150,7 +169,6 @@ def test_openalex_queries_may_use_and_or(flow: ProjectFlow, tracker: CostTracker
     outcome = explore_scoping(flow, runtime, tracker, provider=Stub)  # type: ignore[arg-type]
     assert outcome.ok
     (task,) = runtime.tasks
-    assert task.output_rules is None
     assert (
         "query for openalex" in task.system and "AND and OR are allowed, but no *." in task.system
     )
@@ -175,6 +193,9 @@ def test_no_database_can_run(flow: ProjectFlow, tracker: CostTracker) -> None:
     saved = directions_from_yaml(flow.store.read_latest("directions")[1])  # type: ignore[index]
     reason = saved.directions[0].pilot.reason  # type: ignore[union-attr]
     assert reason is not None and reason.startswith("no database can run for this review")
+    (task,) = runtime.tasks  # no database: the query is for any, with AND and OR, and no rules
+    assert "query for a bibliographic database" in task.system
+    assert "AND and OR are allowed." in task.system and task.output_rules is None
 
 
 @pytest.mark.parametrize(
