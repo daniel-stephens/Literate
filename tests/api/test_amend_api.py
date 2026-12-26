@@ -43,3 +43,25 @@ def test_refusals(backend: ApiBackend, tmp_path: Path) -> None:
     blank = client.post(URL, json={"by": HUMAN, "text": _text(review_question="Q?"), "reason": ""})
     assert blank.status_code == 422
     assert client.get(URL).json() == {"amendments": []}
+
+
+def test_an_amendment_of_a_replaced_version_is_refused(backend: ApiBackend, tmp_path: Path) -> None:
+    """#324: an amendment names the version it was written against; when another amendment
+    replaced it meanwhile, it is refused instead of undoing the newer one. Without a base
+    version (an older client) it is not checked."""
+    _to_review(ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping"))
+    client = backend.client()
+    first = _text(inclusion=[{"id": "I1", "text": "Evaluates a large language model"}])
+    body = {"by": HUMAN, "text": first, "reason": "Large models only.", "base_version": 1}
+    assert client.post(URL, json=body).status_code == 200  # v1 was in force: v2 now
+    stale = _text(review_question="Q?")
+    late = client.post(URL, json={**body, "text": stale, "reason": "Another", "base_version": 1})
+    assert late.status_code == 409
+    assert "written against protocol v1, but v2 is in force now" in late.json()["detail"]
+    assert len(client.get(URL).json()["amendments"]) == 1  # nothing written
+    fresh = client.post(URL, json={**body, "text": stale, "reason": "Another", "base_version": 2})
+    assert fresh.status_code == 200 and fresh.json()["version"] == 3
+    unchecked = _text(review_question="Q again?")
+    old = client.post(URL, json={"by": HUMAN, "text": unchecked, "reason": "From an old page"})
+    assert old.status_code == 200  # no base version: not checked, as before
+    assert client.post(URL, json={**body, "base_version": 0}).status_code == 422
