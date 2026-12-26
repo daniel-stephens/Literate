@@ -4,9 +4,9 @@
 // evidence without leaving the report; Open the paper shows the paper itself. The summary, Methods
 // and Overview stay open; each other section and the References fold (H5-16).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { METHODS_HEADING, OVERVIEW_HEADING, REFERENCES_HEADING } from "./reportHeadings";
 import { createPortal } from "react-dom";
 import { api, type Citation, type Paper } from "../../api";
+import { METHODS_HEADING, OVERVIEW_HEADING, REFERENCES_HEADING } from "./reportHeadings";
 import PaperViewer from "../../PaperViewer";
 import { readReport, type Block, type EvidenceLine, type Inline } from "./reportView";
 import { REPORT_CHECK_WORDS } from "../../reviewView";
@@ -55,7 +55,7 @@ export default function ReportDocument({ slug, version, text, citations }: Props
                   {/* still a heading, so the questions stay in the page's outline */}
                   <h2 className="report-section-title">
                     <Inlines pieces={section.head.inlines} {...linking} />
-                    {plain(section.head.inlines) === "References" && ` (${countItems(section.blocks)})`}
+                    {plain(section.head.inlines) === REFERENCES_HEADING && ` (${countItems(section.blocks)})`}
                   </h2>
                 </summary>
                 <Blocks blocks={section.blocks} {...linking} />

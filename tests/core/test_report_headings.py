@@ -22,13 +22,19 @@ def test_the_page_and_the_report_writer_name_the_same_headings() -> None:
         "METHODS_HEADING": synthesis.METHODS_HEADING,
         "OVERVIEW_HEADING": synthesis.OVERVIEW_HEADING,
         "REFERENCES_HEADING": synthesis.REFERENCES_HEADING,
+        "EVIDENCE_HEADING": synthesis.EVIDENCE_HEADING,
     }
 
 
 def test_the_report_writer_writes_those_headings() -> None:
     """The writer's own lines use the constants: no heading text is spelled a second time."""
     source = Path(synthesis.__file__).read_text(encoding="utf-8")
-    for name in ("Methods", "Overview", "References"):
-        assert f'"## {name}"' not in source, name
-    for constant in ("METHODS_HEADING", "OVERVIEW_HEADING", "REFERENCES_HEADING"):
+    for name in ("Methods", "Overview", "References", "Evidence"):
+        assert f"## {name}" not in source, name  # in any form: a line, a search, a split
+    for constant in (
+        "METHODS_HEADING",
+        "OVERVIEW_HEADING",
+        "REFERENCES_HEADING",
+        "EVIDENCE_HEADING",
+    ):
         assert f"## {{{constant}}}" in source, constant
