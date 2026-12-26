@@ -104,6 +104,27 @@ def test_full_text_and_combined_scores_match_a_hand_computed_case() -> None:
     assert (comb.recall, comb.specificity, comb.kappa) == (0.5, 1.0, 0.5)
 
 
+def test_combined_covers_every_paper_screened_first() -> None:
+    """#924 review: a paper dropped at title/abstract with no full-text row is still excluded,
+    a kept one without a full-text decision stays undecided, and a stray full-text row is
+    refused."""
+    ft = [r for r in _rows(FT) if r.key not in ("delta", "beta")]
+    rows = {r.key: r.agent for r in combined(_rows(TA), ft)}
+    assert rows == {"alpha": "include", "beta": None, "gamma": "exclude", "delta": "exclude"}
+    with pytest.raises(ValueError, match="not screened first"):
+        combined(_rows(TA)[:2], _rows(FT))
+
+
+def test_a_path_in_the_key_is_refused(tmp_path: Path, papers: Path) -> None:
+    key = tmp_path / "key"
+    shutil.copytree(KEY, key)
+    listed = yaml.safe_load((key / "papers.yaml").read_text())
+    listed["papers"][0]["file"] = "../escape.pdf"
+    (key / "papers.yaml").write_text(yaml.safe_dump(listed))
+    with pytest.raises(EvalError, match="not a bare file name"):
+        load_key(key, papers)
+
+
 def test_combined_excludes_what_title_abstract_dropped() -> None:
     rows = combined(_rows(TA), _rows(FT))
     assert {r.key: r.agent for r in rows} == {**FT, "delta": "exclude"}

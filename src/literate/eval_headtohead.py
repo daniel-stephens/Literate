@@ -25,17 +25,16 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from literate.core import miss_rate
+from literate.core.calibration import cohen_kappa
+from literate.core.models import DecisionValue
 from literate.evaluation import (
     EvalError,
     load_protocol,
 )
 
-DEFAULT_MAX_USD = 2.00
 KEPT = frozenset({"include", "unsure", None})
 """An agent decision that keeps a paper; ``None`` (undecided) goes on to a person too."""
-TA_REASON = "reached the published review's full-text stage"
-ATTEMPTS = 3
-"""How many times a failed scoping, filter or full-text run is tried."""
 
 
 class KeyPaper(BaseModel):
@@ -101,6 +100,8 @@ def load_key(key_dir: Path, papers_dir: Path) -> AnswerKey:
         raise EvalError(f"{path}: the paper keys {', '.join(repeated)} are repeated")
     files = []
     for paper in listed.papers:
+        if Path(paper.file).name != paper.file:  # a name in the folder, never a path out of it
+            raise EvalError(f"paper {paper.key}: {paper.file!r} is not a bare file name")
         pdf = papers_dir / paper.file
         if not pdf.is_file():
             raise EvalError(f"paper {paper.key}: {pdf} is missing")
@@ -125,7 +126,7 @@ class Judged(BaseModel):
     key: str
     gold: Literal["include", "exclude"]
     gold_reason: str | None = None
-    agent: str | None = None
+    agent: DecisionValue | None = None
 
 
 class ScreenScores(BaseModel):
@@ -155,16 +156,13 @@ class ScreenScores(BaseModel):
     false_includes_by_gold_reason: dict[str, int]
 
 
-def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
-    """The Wilson score interval of ``k`` successes in ``n`` (95% by default); ``None`` for
-    ``n == 0``."""
+def wilson(k: int, n: int) -> tuple[float, float] | None:
+    """The 95% Wilson interval of ``k`` successes in ``n`` (:func:`miss_rate.wilson`), rounded;
+    ``None`` for ``n == 0``."""
     if n == 0:
         return None
-    p = k / n
-    d = 1 + z * z / n
-    c = p + z * z / (2 * n)
-    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
-    return round((c - h) / d, 3), round((c + h) / d, 3)
+    low, high = miss_rate.wilson(k, n)
+    return round(low, 3), round(high, 3)
 
 
 def _ratio(a: int, b: int) -> float | None:
@@ -184,7 +182,7 @@ def screen_scores(rows: Sequence[Judged]) -> ScreenScores | None:
     tn = sum(not k and not g for k, g in zip(kept, gold_in, strict=True))
     n = len(rows)
     po = (tp + tn) / n
-    pe = ((tp + fn) * (tp + fp) + (fp + tn) * (fn + tn)) / (n * n)
+    kappa = cohen_kappa([(str(k), str(g)) for k, g in zip(kept, gold_in, strict=True)])
     mden = math.sqrt((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn))
     by_reason: dict[str, int] = {}
     for r, k in zip(rows, kept, strict=True):
@@ -203,7 +201,7 @@ def screen_scores(rows: Sequence[Judged]) -> ScreenScores | None:
         specificity=_ratio(tn, tn + fp),
         specificity_ci95=wilson(tn, tn + fp),
         precision=_ratio(tp, tp + fp),
-        kappa=round((po - pe) / (1 - pe), 3) if pe != 1 else None,
+        kappa=None if kappa is None else round(kappa, 3),
         pabak=round(2 * po - 1, 3),
         mcc=round((tp * tn - fp * fn) / mden, 3) if mden else None,
         missed=tuple(
@@ -217,7 +215,17 @@ def screen_scores(rows: Sequence[Judged]) -> ScreenScores | None:
 
 
 def combined(title_abstract: Sequence[Judged], full_text: Sequence[Judged]) -> list[Judged]:
-    """The two stages as one: a paper dropped at title/abstract is excluded, otherwise its
-    full-text decision stands."""
-    dropped = {r.key for r in title_abstract if r.agent not in KEPT}
-    return [r.model_copy(update={"agent": "exclude"}) if r.key in dropped else r for r in full_text]
+    """The two stages as one, over every paper of ``title_abstract``: a paper dropped there is
+    excluded; a kept one takes its full-text decision, or stays undecided (kept, as a person sees
+    it next) when it has none. A full-text row for a paper title/abstract never judged is an
+    error: the two lists come from one run."""
+    later = {r.key: r for r in full_text}
+    unknown = sorted(set(later) - {r.key for r in title_abstract})
+    if unknown:
+        raise ValueError(f"full-text decisions for papers not screened first: {unknown}")
+    return [
+        r.model_copy(update={"agent": "exclude"})
+        if r.agent not in KEPT
+        else later.get(r.key, r.model_copy(update={"agent": None}))
+        for r in title_abstract
+    ]
