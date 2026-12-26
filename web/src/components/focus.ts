@@ -172,19 +172,23 @@ export function useFocusBackAcross(chain: string, lastShown?: string): void {
   );
 }
 
+/** What a grid cell's label adds when the cell needs the person's check (Review, Appraisal). */
+export const NEEDS_CHECK = ", needs your check";
+
 /** The sections the chains' openers were in, for when an opener has left the page (#878). */
 const chainPlaces = new Map<string, HTMLElement | null>();
 
 /** The opener left the page (its row left a filtered table, #878): focus the cell of what the panel
- * showed last (a button labelled `lastShown`, perhaps with more after a comma) if it is drawn, else the chosen
+ * showed last (a button labelled `lastShown`, or that plus {@link NEEDS_CHECK}) if it is drawn, else the chosen
  * chip of the opener's section, else that section itself, so focus is never left on `body`. */
 function focusNearOpener(place: HTMLElement | null, lastShown: string | undefined): void {
   if (place === null || !place.isConnected) return;
-  // the label, or the label then ", needs your check": not another paper whose title starts alike
-  const named = (label: string | null) =>
-    lastShown !== undefined && label !== null && (label === lastShown || label.startsWith(`${lastShown},`));
-  const cell = [...place.querySelectorAll<HTMLElement>("button[aria-label]")].find((b) => named(b.getAttribute("aria-label")));
-  const chip = place.querySelector<HTMLElement>('[aria-pressed="true"]:not(:disabled)');
+  // exactly the label, or the label of a cell that needs a check: not a paper whose title starts alike
+  const labels = lastShown === undefined ? [] : [lastShown, `${lastShown}${NEEDS_CHECK}`];
+  const buttons = [...place.querySelectorAll<HTMLElement>("button[aria-label]")];
+  const cell = buttons.find((b) => labels.includes(b.getAttribute("aria-label") ?? ""));
+  // the chosen chip of the section's filter (Chips' group), not a pressed view toggle beside it
+  const chip = place.querySelector<HTMLElement>('.chips [aria-pressed="true"]:not(:disabled)');
   const target = cell ?? chip;
   if (target) {
     target.focus();

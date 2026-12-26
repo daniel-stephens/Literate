@@ -7,6 +7,7 @@
 import { useCanAct, cannot } from "../../access";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useVisibleRows } from "../../components/visibleRows";
+import { NEEDS_CHECK } from "../../components/focus";
 import { api, type ProjectStatus } from "../../api";
 import EvidencePanel, { type AnswerInput } from "./EvidencePanel";
 import { Working } from "../../PaperUpload";
@@ -612,7 +613,7 @@ function Grid({ rows, onOpen, open }: { rows: ReviewRow[]; onOpen: (cell: CellRe
                       <button
                         type="button"
                         className="cell"
-                        aria-label={`${cell.question.id} for ${row.paper.title}${cell.needsYou ? ", needs your check" : ""}`}
+                        aria-label={`${cell.question.id} for ${row.paper.title}${cell.needsYou ? NEEDS_CHECK : ""}`}
                         onClick={() => onOpen({ paper: row.paper.id, question: cell.question.id })}
                       >
                         {a === null ? (

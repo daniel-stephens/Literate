@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useEffect, useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
 import Dialog from "./Dialog";
-import { keepTabInside, onTop, tabStops, useFocusBack, useFocusBackAcross, useTabInside } from "./focus";
+import { NEEDS_CHECK, keepTabInside, onTop, tabStops, useFocusBack, useFocusBackAcross, useTabInside } from "./focus";
 
 /** A side panel with markup of its own, as the paper viewer has. */
 function Panel({ name, onClose }: { name: string; onClose: () => void }) {
@@ -170,18 +170,23 @@ describe("keeping focus inside what is open (#762)", () => {
 
 /** A filtered table: its rows, a chip row, and a panel of the chain naming the cell it shows. */
 function Table({ chip }: { chip: boolean }) {
-  const [rows, setRows] = useState(["A", "Bee", "B"]);
+  const [rows, setRows] = useState(["A", "B, revisited", "B"]);
   const [open, setOpen] = useState<string | null>(null);
   return (
     <>
       <section aria-label="Answers">
+        <button type="button" aria-pressed="true">
+          Summary table
+        </button>
         {chip && (
-          <button type="button" aria-pressed="true">
-            Needs you
-          </button>
+          <div className="chips">
+            <button type="button" aria-pressed="true">
+              Needs you
+            </button>
+          </div>
         )}
         {rows.map((row) => (
-          <button key={row} type="button" aria-label={`Q1 for ${row}, needs your check`} onClick={() => setOpen(row)}>
+          <button key={row} type="button" aria-label={`Q1 for ${row}${NEEDS_CHECK}`} onClick={() => setOpen(row)}>
             {row}
           </button>
         ))}
@@ -212,13 +217,13 @@ function ChainPanel({ shows, onClose, onLeave, onShow }: { shows: string; onClos
 }
 
 describe("focus when the opener has left the table (#878)", () => {
-  it("goes to the cell of what the panel showed last, not one whose title starts alike", async () => {
+  it("goes to the cell of what the panel showed last, not one whose title continues with a comma", async () => {
     render(<Table chip />);
     await userEvent.click(screen.getByRole("button", { name: /^Q1 for A,/ }));
     await userEvent.click(screen.getByRole("button", { name: "Show B" })); // the panel now shows B
     await userEvent.click(screen.getByRole("button", { name: "A leaves" })); // the opener's row left
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.getByRole("button", { name: /^Q1 for B,/ })).toHaveFocus();
+    expect(screen.getByRole("button", { name: `Q1 for B${NEEDS_CHECK}` })).toHaveFocus();
   });
 
   it("goes to the chosen chip when that cell has left too, else to the table's section", async () => {
@@ -228,7 +233,8 @@ describe("focus when the opener has left the table (#878)", () => {
       await userEvent.click(screen.getByRole("button", { name: "This leaves" }));
       await userEvent.click(screen.getByRole("button", { name: "Close" }));
       if (chip) expect(screen.getByRole("button", { name: "Needs you" })).toHaveFocus();
-      else expect(screen.getByRole("region", { name: "Answers" })).toHaveFocus();
+      else expect(screen.getByRole("button", { name: "Summary table" })).not.toHaveFocus(); // a view toggle is no chip
+      if (!chip) expect(screen.getByRole("region", { name: "Answers" })).toHaveFocus();
       expect(document.body).not.toHaveFocus();
       unmount();
     }
