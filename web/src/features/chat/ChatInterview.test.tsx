@@ -3,9 +3,9 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CanWrite } from "./access";
+import { CanWrite } from "../../access";
 import ChatPanel from "./ChatPanel";
-import type { ChatMessage } from "./api";
+import type { ChatMessage } from "../../api";
 
 function message(role: ChatMessage["role"], text: string, more: Partial<ChatMessage> = {}): ChatMessage {
   return { role, text, stage: "scoping", time: "2026-12-25T00:00:00Z", ...more };

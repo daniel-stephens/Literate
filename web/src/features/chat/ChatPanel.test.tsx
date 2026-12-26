@@ -1,10 +1,10 @@
 import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CanWrite } from "./access";
+import { CanWrite } from "../../access";
 import ChatPanel from "./ChatPanel";
-import type { ChatMessage } from "./api";
-import { FakeEventSource } from "./setupTests";
+import type { ChatMessage } from "../../api";
+import { FakeEventSource } from "../../setupTests";
 
 function message(role: ChatMessage["role"], text: string): ChatMessage {
   return { role, text, stage: "scoping", time: "2026-10-19T00:00:00Z" };
