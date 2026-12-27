@@ -36,6 +36,9 @@ head-to-head eval (`src/literate/eval_headtohead.py`, SPEC §6):
   same canonical form: categories and yes/no ignoring case only, numbers as numbers (`1,200` is
   `1200`). A `text` question is left to the independent judge (#927). A question with no answer
   ("not reported") counts against the coded accuracy.
+  Only complete rows are supported: every listed paper gives the review's answer to every scored
+  question, so a question the review left blank or "not reported" for some paper is left out of
+  `questions` (#944 review).
 
 The run checks every PDF in `--papers` against its `sha256` and refuses, naming the paper, when one
 is missing or differs.
