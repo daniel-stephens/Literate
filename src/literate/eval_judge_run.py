@@ -15,6 +15,9 @@ measure needs, the measure is reported as not measured, with the reason; nothing
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import random
 import shutil
 import subprocess
@@ -31,6 +34,7 @@ from literate.core.protocol import protocol_from_yaml
 from literate.eval_headtohead import KEPT, HeadToHeadResult, load_key
 from literate.eval_headtohead_extract import ExtractResult
 from literate.eval_judge import (
+    BATCH,
     ExtractionItem,
     JudgeError,
     Nugget,
@@ -54,29 +58,103 @@ SAMPLE = {"fp": 12, "tp": 4, "tn": 4}
 """Adjudication sample per group; every missed include (fn) is added."""
 SEED = 7
 
-Judge = Callable[[str, str], str]
-"""Ask the judge: ``(system prompt, prompt)`` to its raw answer."""
+KEY_VARS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
+"""Left out of the judge's environment, so it runs on the CLI's own sign-in and never bills an API
+key that a ``.env`` happens to hold."""
+
+
+class JudgeAnswer(BaseModel):
+    """One answer of the judge, with what it says about the call."""
+
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    model: str | None = None
+    """The model that answered, as the CLI resolved it (``opus`` is an alias that moves)."""
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cost_usd: float | None = None
+
+
+Judge = Callable[[str, str], "str | JudgeAnswer"]
+"""Ask the judge: ``(system prompt, prompt)`` to its answer (a fake may give the text alone)."""
+
+
+class JudgeCall(BaseModel):
+    """One call of the judge, kept so a judged number can be audited without asking again."""
+
+    model_config = ConfigDict(frozen=True)
+
+    prompt_sha256: str
+    answer: str
+    """The judge's whole raw answer: its per-item ratings and reasons."""
+    model: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cost_usd: float | None = None
+
+
+def _cli_answer(stdout: str) -> JudgeAnswer:
+    """Read ``claude -p --output-format json``: the answer's text, the model and the usage."""
+    try:
+        data = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise JudgeError(f"the judge's CLI printed no JSON: {stdout.strip()[:200]}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("result"), str):
+        raise JudgeError("the judge's CLI printed no 'result'")
+    if data.get("is_error"):
+        raise JudgeError(f"the judge's CLI reported an error: {data['result'][:200]}")
+    found = data.get("usage")
+    usage: dict[str, Any] = found if isinstance(found, dict) else {}
+    models = data.get("modelUsage")
+    tokens_in = sum(
+        v
+        for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        if isinstance(v := usage.get(k), int)
+    )
+    cost = data.get("total_cost_usd")
+    return JudgeAnswer(
+        text=data["result"],
+        model=", ".join(sorted(models)) if isinstance(models, dict) and models else None,
+        input_tokens=tokens_in if usage else None,
+        output_tokens=usage.get("output_tokens")
+        if isinstance(usage.get("output_tokens"), int)
+        else None,
+        cost_usd=float(cost) if isinstance(cost, int | float) else None,
+    )
 
 
 def claude_judge(model: str = JUDGE_MODEL) -> Judge | None:
-    """The ``claude`` CLI as the judge, or ``None`` when it is not installed."""
+    """The ``claude`` CLI as the judge, or ``None`` when it is not installed. The prompt goes on
+    standard input (no argument length limit, and nothing else is read from it); the CLI runs from
+    an empty folder without the API keys of :data:`KEY_VARS`."""
     cli = shutil.which(JUDGE_CLI)
     if cli is None:
         return None
 
-    def ask(system: str, prompt: str) -> str:
-        args = [cli, "-p", prompt, "--model", model, "--tools", "", "--strict-mcp-config"]
-        args += ["--setting-sources", "", "--no-session-persistence", "--system-prompt", system]
+    def ask(system: str, prompt: str) -> JudgeAnswer:
+        args = [cli, "-p", "--output-format", "json", "--model", model, "--tools", ""]
+        args += ["--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
+        args += ["--system-prompt", system]
+        env = {k: v for k, v in os.environ.items() if k not in KEY_VARS}
         with tempfile.TemporaryDirectory() as empty:  # nothing of the project in its reach
             try:
                 done = subprocess.run(
-                    args, cwd=empty, capture_output=True, text=True, timeout=TIMEOUT_S, check=False
+                    args,
+                    input=prompt,
+                    cwd=empty,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=TIMEOUT_S,
+                    check=False,
                 )
             except (OSError, subprocess.TimeoutExpired) as exc:
                 raise JudgeError(f"the judge did not answer: {exc}") from exc
         if done.returncode != 0:
-            raise JudgeError(f"the judge exited {done.returncode}: {done.stderr.strip()[:200]}")
-        return done.stdout
+            said = (done.stderr.strip() or done.stdout.strip())[:200]
+            raise JudgeError(f"the judge exited {done.returncode}: {said}")
+        return _cli_answer(done.stdout)
 
     return ask
 
@@ -88,10 +166,12 @@ class Measure(BaseModel):
 
     value: Any = None
     not_measured: str | None = None
+    calls: list[JudgeCall] = []
+    """Every call made for the measure, a failed one's answer included."""
 
 
 class JudgeReport(BaseModel):
-    """The judged measures of one head-to-head result."""
+    """The judged measures of one head-to-head result, each with its calls."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -102,16 +182,49 @@ class JudgeReport(BaseModel):
 
 
 def _ask(judge: Judge, prompt: str) -> Any:
-    return parse_answer(judge(system_prompt(), prompt))
+    answer = judge(system_prompt(), prompt)
+    return parse_answer(answer.text if isinstance(answer, JudgeAnswer) else answer)
 
 
 def _measure(judge: Judge | None, run: Callable[[Judge], Any]) -> Measure:
+    """Run one measure, recording each call; a :class:`JudgeError` makes it not measured."""
     if judge is None:
         return Measure(not_measured=NO_CLI)
+    calls: list[JudgeCall] = []
+
+    def recorded(system: str, prompt: str) -> JudgeAnswer:
+        raw = judge(system, prompt)
+        answer = raw if isinstance(raw, JudgeAnswer) else JudgeAnswer(text=raw)
+        sha = hashlib.sha256(f"{system}\n\n{prompt}".encode()).hexdigest()
+        calls.append(
+            JudgeCall(prompt_sha256=sha, **answer.model_dump(exclude={"text"}), answer=answer.text)
+        )
+        return answer
+
     try:
-        return Measure(value=run(judge))
+        return Measure(value=run(recorded), calls=calls)
     except JudgeError as exc:  # recorded with the reason, never a made-up value
-        return Measure(not_measured=f"not measured: {exc}")
+        return Measure(not_measured=f"not measured: {exc}", calls=calls)
+
+
+def batch_decisions(answer: Any, start: int, size: int) -> dict[int, str]:
+    """The decisions of one adjudication batch, by 0-based sample index: only papers the batch
+    showed (``start + 1`` to ``start + size``), only ``include`` or ``exclude``.
+
+    Raises:
+        JudgeError: the answer has no list ``decisions``.
+    """
+    items = answer.get("decisions") if isinstance(answer, dict) else None
+    if not isinstance(items, list):
+        raise JudgeError("the judge's answer has no list 'decisions'")
+    decided: dict[int, str] = {}
+    for d in items:
+        if not isinstance(d, dict):
+            continue
+        n, said = d.get("paper"), d.get("decision")
+        if isinstance(n, int) and start < n <= start + size and said in ("include", "exclude"):
+            decided[n - 1] = said
+    return decided
 
 
 def _key_file(key_dir: Path, name: str) -> Path | None:
@@ -221,20 +334,8 @@ def judge_screen(
     def adjudicate(j: Judge) -> dict[str, Any]:
         decided: dict[int, str] = {}
         for start, prompt in adjudication_prompts(protocol.review_question, criteria, texts):
-            answer = _ask(j, prompt)
-            items = answer.get("decisions") if isinstance(answer, dict) else None
-            if not isinstance(items, list):
-                raise JudgeError("the judge's answer has no list 'decisions'")
-            for d in items:
-                if not isinstance(d, dict):
-                    continue
-                n, said = d.get("paper"), d.get("decision")
-                if (
-                    isinstance(n, int)
-                    and start < n <= start + len(texts)
-                    and said in ("include", "exclude")
-                ):
-                    decided[n - 1] = said
+            size = min(BATCH, len(texts) - start)
+            decided.update(batch_decisions(_ask(j, prompt), start, size))
         rows = []
         for i, r in enumerate(sample):
             app = "include" if r.agent in KEPT else "exclude"

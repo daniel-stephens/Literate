@@ -1301,6 +1301,8 @@ def _eval_headtohead_judge(args: argparse.Namespace, out: Output) -> int:
         raw = json.loads(source.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise CliError(f"cannot read {source}: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise CliError(f"{source} is not a screen or extract result")
     judge = claude_judge()
     try:
         if raw.get("mode") == "extract":

@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import yaml
@@ -16,7 +18,9 @@ from literate.eval_headtohead_extract import ExtractResult, run_extract
 from literate.eval_judge import JudgeError
 from literate.eval_judge_run import (
     NO_CLI,
+    JudgeAnswer,
     adjudication_sample,
+    batch_decisions,
     claude_judge,
     judge_extract,
     judge_screen,
@@ -181,3 +185,157 @@ def test_the_judge_command_writes_not_measured_without_the_cli(
     assert report.judge == "none" and all(
         m.not_measured == NO_CLI for m in report.measures.values()
     )
+
+
+CLI_OUT = {
+    "type": "result",
+    "is_error": False,
+    "result": '{"ratings": []}',
+    "total_cost_usd": 0.0125,
+    "usage": {"input_tokens": 10, "cache_read_input_tokens": 90, "output_tokens": 7},
+    "modelUsage": {"claude-opus-test": {}},
+}
+
+
+def _cli(monkeypatch: pytest.MonkeyPatch, run: Any) -> Any:
+    import subprocess
+
+    monkeypatch.setattr("literate.eval_judge_run.shutil.which", lambda name: "/bin/claude")
+    monkeypatch.setattr("literate.eval_judge_run.subprocess.run", run)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-not-real")
+    judge = claude_judge()
+    assert judge is not None
+    return judge, subprocess
+
+
+def test_the_cli_judge_sends_the_prompt_on_stdin_from_an_empty_folder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#927 review: flags, standard input, an empty folder, no API key, and the usage read back."""
+    seen: dict[str, Any] = {}
+
+    def run(args: list[str], **kw: Any) -> Any:
+        seen.update(kw, args=args, folder=list(Path(kw["cwd"]).iterdir()))
+        return SimpleNamespace(returncode=0, stdout=json.dumps(CLI_OUT), stderr="")
+
+    judge, _ = _cli(monkeypatch, run)
+    answer = judge("SYSTEM", "PROMPT")
+    args = seen["args"]
+    assert "PROMPT" not in args and seen["input"] == "PROMPT"
+    for flag in ("-p", "--strict-mcp-config", "--no-session-persistence"):
+        assert flag in args
+    assert (
+        args[args.index("--tools") + 1] == "" and args[args.index("--output-format") + 1] == "json"
+    )
+    assert args[args.index("--system-prompt") + 1] == "SYSTEM"
+    assert seen["folder"] == [] and "ANTHROPIC_API_KEY" not in seen["env"]
+    assert (answer.text, answer.model, answer.cost_usd) == (
+        '{"ratings": []}',
+        "claude-opus-test",
+        0.0125,
+    )
+    assert (answer.input_tokens, answer.output_tokens) == (100, 7)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "reason"),
+    [
+        ("timeout", "the judge did not answer"),
+        ("oserror", "the judge did not answer"),
+        ("stderr", "the judge exited 2: bad flag"),
+        ("stdout", "the judge exited 1: not signed in"),
+        ("nojson", "the judge's CLI printed no JSON"),
+        ("is_error", "the judge's CLI reported an error: overloaded"),
+    ],
+)
+def test_each_cli_failure_is_a_judge_error(
+    monkeypatch: pytest.MonkeyPatch, outcome: str, reason: str
+) -> None:
+    import subprocess
+
+    def run(args: list[str], **kw: Any) -> Any:
+        if outcome == "timeout":
+            raise subprocess.TimeoutExpired(args, 1)
+        if outcome == "oserror":
+            raise OSError("no such file")
+        out = {
+            "stderr": SimpleNamespace(returncode=2, stdout="", stderr="bad flag"),
+            "stdout": SimpleNamespace(returncode=1, stdout="not signed in", stderr=""),
+            "nojson": SimpleNamespace(returncode=0, stdout="hello", stderr=""),
+            "is_error": SimpleNamespace(
+                returncode=0,
+                stdout=json.dumps({"result": "overloaded", "is_error": True}),
+                stderr="",
+            ),
+        }
+        return out[outcome]
+
+    judge, _ = _cli(monkeypatch, run)
+    with pytest.raises(JudgeError, match=re.escape(reason)):
+        judge("s", "p")
+
+
+def test_each_call_is_recorded(tmp_path: Path, papers: Path) -> None:  # noqa: F811
+    """#927 review: a measure keeps its calls: prompt hash, raw answer, model, tokens and cost."""
+    folder, result = _extracted(tmp_path, papers)
+    fake = FakeJudge()
+
+    def with_usage(system: str, prompt: str) -> JudgeAnswer:
+        return JudgeAnswer(
+            text=fake(system, prompt), model="m-1", input_tokens=3, output_tokens=2, cost_usd=0.5
+        )
+
+    m = judge_extract(result, folder, with_usage)
+    assert [len(m[k].calls) for k in ("extraction", "coverage", "pairwise")] == [1, 1, 2]
+    call = m["extraction"].calls[0]
+    assert len(call.prompt_sha256) == 64 and '"rating": "correct"' in call.answer
+    assert (call.model, call.input_tokens, call.output_tokens, call.cost_usd) == ("m-1", 3, 2, 0.5)
+    failed = judge_extract(result, folder, lambda s, p: "no json here")["extraction"]
+    assert failed.not_measured and failed.calls[0].answer == "no json here"
+
+
+def test_a_batch_keeps_only_the_papers_it_showed() -> None:
+    """#927 review: batch 1 shows papers 1-7; a decision on paper 8 is not its to give."""
+    answer = {"decisions": [
+        {"paper": 7, "decision": "include"},
+        {"paper": 8, "decision": "exclude"},
+        {"paper": 3, "decision": "maybe"},
+        "junk",
+    ]}  # fmt: skip
+    assert batch_decisions(answer, 0, 7) == {6: "include"}
+    assert batch_decisions(answer, 7, 2) == {7: "exclude"}
+    with pytest.raises(JudgeError):
+        batch_decisions({"ratings": []}, 0, 7)
+
+
+def test_a_screen_result_without_the_cli_is_not_measured(
+    tmp_path: Path,
+    papers: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from literate.cli import main
+    from literate.eval_judge_run import JudgeReport
+
+    monkeypatch.setattr("literate.eval_judge_run.shutil.which", lambda name: None)
+    root = tmp_path / "projects"
+    result = run_screen(root, KEY, papers, _runtime, slug="scr", model="fake-1")
+    assert judge_screen(result, KEY, papers, root, None)["adjudication"].not_measured == NO_CLI
+    source = tmp_path / "s.json"
+    source.write_text(result.model_dump_json())
+    base = [
+        "--projects-dir",
+        str(root),
+        "eval-headtohead",
+        "judge",
+        "--key",
+        str(KEY),
+        "--result",
+        str(source),
+    ]
+    assert main(base) != 0  # a screen result needs --papers
+    assert not (tmp_path / "s.judged.json").exists()
+    assert main([*base, "--papers", str(papers)]) == 0
+    report = JudgeReport.model_validate_json((tmp_path / "s.judged.json").read_text())
+    assert report.measures["adjudication"].not_measured == NO_CLI
+    (tmp_path / "list.json").write_text("[]")
+    assert main([*base[:-1], str(tmp_path / "list.json")]) != 0
