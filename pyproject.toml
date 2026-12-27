@@ -52,6 +52,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "literate.skills" = ["*.md", "appraisal/*.yaml"]
+"literate.judge_rubrics" = ["*.md"]
 
 [tool.ruff]
 line-length = 100

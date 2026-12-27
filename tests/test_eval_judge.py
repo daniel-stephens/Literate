@@ -62,6 +62,16 @@ def test_no_prompt_names_the_app_or_says_whose_text_is_whose() -> None:
     assert blind(APP).count(REDACTED) == 2
 
 
+def test_only_the_apps_own_spelling_is_blinded() -> None:
+    """#948 review: the ordinary adjective is evidence, not the app's name, and stays."""
+    text = "Computer-literate participants were literate in English. Literate wrote it."
+    assert (
+        blind(text)
+        == f"Computer-literate participants were literate in English. {REDACTED} wrote it."
+    )
+    assert "[" not in REDACTED  # a phrase any review might use, not a marker of one side
+
+
 def test_each_pair_is_asked_in_both_orders() -> None:
     first, second = pairwise_prompts("Q?", APP, PUBLISHED)
     assert (first.order, first.a, second.order, second.a) == (
@@ -109,8 +119,10 @@ def test_coverage_matches_a_hand_computed_case() -> None:
         {"id": "N3", "rating": "contradicted"},
     ]}  # fmt: skip
     assert coverage_scores(answer, NUGGETS) == {
-        "coverage_all": 0.375, "coverage_vital": 0.75, "contradicted": 1,
+        "coverage_all": 0.375, "coverage_vital": 0.75, "contradicted": 1, "unrated": 1,
     }  # fmt: skip
+    empty = coverage_scores({"ratings": []}, NUGGETS)  # an incomplete answer, not a 0.0 report
+    assert empty["unrated"] == 4 and empty["coverage_all"] == 0.0
 
 
 @pytest.mark.parametrize(
@@ -130,8 +142,41 @@ def test_the_answer_is_read_from_the_judges_text(raw: str, ok: bool) -> None:
             parse_answer(raw)
 
 
-def test_an_answer_of_the_wrong_shape_is_refused() -> None:
-    with pytest.raises(JudgeError, match="'ratings'"):
-        extraction_counts({"rating": []}, ["a"])
-    with pytest.raises(JudgeError, match="'ratings'"):
-        coverage_scores([1], NUGGETS)
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"rating": []},
+        [1],
+        {"ratings": [{"id": ["a"], "rating": "correct"}]},  # #948 review: no TypeError
+        {"ratings": [{"id": "a", "rating": {"x": 1}}]},
+        {"ratings": [{"id": "a"}]},
+    ],
+)
+def test_an_answer_of_the_wrong_shape_is_refused(answer: object) -> None:
+    with pytest.raises(JudgeError):
+        extraction_counts(answer, ["a"])
+    with pytest.raises(JudgeError):
+        coverage_scores(answer, NUGGETS)
+
+
+def test_a_winner_that_is_not_a_string_is_refused() -> None:
+    first, _ = pairwise_prompts("Q?", APP, PUBLISHED)
+    answer: dict[str, object] = {d: {"winner": "A"} for d in DIMENSIONS}
+    answer["overall"] = {"winner": ["A"]}
+    with pytest.raises(JudgeError, match="'overall'"):
+        pairwise_winners(first, answer)
+
+
+def test_the_same_text_on_both_sides_still_labels_each_order() -> None:
+    """#948 review: the side is set per order, not found by object identity."""
+    first, second = pairwise_prompts("Q?", PUBLISHED, PUBLISHED)
+    assert (first.a, second.a) == ("app", "published")
+
+
+def test_the_rubrics_ship_with_the_package() -> None:
+    """#948 review: read through the package, so they are there in the installed image too."""
+    from importlib import resources
+
+    names = {p.name for p in resources.files("literate.judge_rubrics").iterdir()}
+    assert {"system.md", "extraction.md", "nuggets.md", "coverage.md", "pairwise.md"} <= names
+    assert "adjudicate.md" in names

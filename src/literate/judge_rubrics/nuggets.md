@@ -11,4 +11,4 @@ Review text:
 $text
 >>>
 
-Answer as JSON: {"nuggets": [{"id": "N1", "text": "...", "importance": "vital|okay"}]}
+Answer as JSON: {"nuggets": [{"id": "N1", "text": "...", "importance": "vital|okay", "rq": "..."}]}

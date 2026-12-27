@@ -3,12 +3,13 @@
 
 The judge is a separate process on another model family (the runner comes in the next part). This
 module only builds what it is asked and reads what it answers: pure functions, no model call, no
-file written. The rubrics are the Markdown files in ``prompts/judge/`` with ``$name`` slots.
+file written. The rubrics are the Markdown files in :mod:`literate.judge_rubrics` (shipped with the
+package) with ``$name`` slots.
 
-Blindness: no prompt says which text is the app's. Any mention of the app's name in a text put
-before the judge is replaced (:func:`blind`), the published review and the app's synthesis are
-called "A" and "B", and every pair is asked in both orders (:func:`pairwise_prompts`) so a
-preference for the first or the second position cancels out.
+Blindness: no prompt says which text is the app's. The app's own spelling of its name, in any
+text put before the judge, becomes a phrase any review might use (:func:`blind`); the published
+review and the app's synthesis are called "A" and "B"; and every pair is asked in both orders
+(:func:`pairwise_prompts`) so a preference for the first or the second position cancels out.
 """
 
 from __future__ import annotations
@@ -17,17 +18,19 @@ import json
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from pathlib import Path
+from importlib import resources
 from string import Template
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-RUBRICS = Path(__file__).resolve().parents[2] / "prompts" / "judge"
-"""The rubric files, in the source checkout the eval runs from."""
+RUBRICS = "literate.judge_rubrics"
+"""The package holding the rubric files."""
 
-APP_NAME = re.compile(r"\bliterate\b", re.IGNORECASE)
-REDACTED = "[name removed]"
+APP_NAME = re.compile(r"\b(?:Literate|LITERATE)\b")
+"""The app's name as it writes it; the ordinary adjective ("computer-literate") is lower case."""
+REDACTED = "this review"
+"""What the app's name becomes: a phrase that reads naturally and marks no side (#948 review)."""
 PAPER_CHARS = 11_000
 """The most characters of one paper's text put before the judge when it adjudicates."""
 BATCH = 7
@@ -45,11 +48,11 @@ def rubric(name: str) -> Template:
     Raises:
         JudgeError: the file cannot be read.
     """
-    path = RUBRICS / f"{name}.md"
+    path = resources.files(RUBRICS).joinpath(f"{name}.md")
     try:
         return Template(path.read_text(encoding="utf-8"))
     except OSError as exc:
-        raise JudgeError(f"cannot read the judge's rubric {path}: {exc}") from exc
+        raise JudgeError(f"cannot read the judge's rubric {name}.md: {exc}") from exc
 
 
 def system_prompt() -> str:
@@ -126,11 +129,14 @@ class PairwisePrompt(BaseModel):
 
 def pairwise_prompts(question: str, app: str, published: str) -> tuple[PairwisePrompt, ...]:
     """The comparison of the app's synthesis with the published one, asked in both orders."""
-    out = []
-    for order, a, b in (("app_first", app, published), ("published_first", published, app)):
-        prompt = _fill("pairwise", question=question, a=a, b=b)
-        out.append(PairwisePrompt(order=order, a="app" if a is app else "published", prompt=prompt))  # type: ignore[arg-type]
-    return tuple(out)
+    orders: tuple[tuple[Literal["app_first", "published_first"], Side, str, str], ...] = (
+        ("app_first", "app", app, published),
+        ("published_first", "published", published, app),
+    )
+    return tuple(
+        PairwisePrompt(order=order, a=side, prompt=_fill("pairwise", question=question, a=a, b=b))
+        for order, side, a, b in orders
+    )
 
 
 def adjudication_prompts(
@@ -170,11 +176,22 @@ def parse_answer(raw: str) -> Any:
         raise JudgeError(f"the judge's JSON cannot be read: {exc}") from exc
 
 
-def _list(answer: Any, field: str) -> list[dict[str, Any]]:
+def _ratings(answer: Any, field: str = "ratings") -> dict[str, str]:
+    """Each rated id's rating, from the answer's list ``field`` of ``{"id", "rating"}`` objects.
+
+    Raises:
+        JudgeError: no such list, or an id or rating that is not a string.
+    """
     items = answer.get(field) if isinstance(answer, dict) else None
     if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
         raise JudgeError(f"the judge's answer has no list {field!r}")
-    return items
+    out = {}
+    for item in items:
+        rid, rating = item.get("id"), item.get("rating")
+        if not isinstance(rid, str) or not isinstance(rating, str):
+            raise JudgeError(f"the judge's rating {item!r} has no string id and rating")
+        out[rid] = rating
+    return out
 
 
 def extraction_counts(answer: Any, asked: Sequence[str]) -> dict[str, int]:
@@ -184,7 +201,7 @@ def extraction_counts(answer: Any, asked: Sequence[str]) -> dict[str, int]:
     Raises:
         JudgeError: the answer is not the shape the rubric asks for.
     """
-    rated = {r.get("id"): r.get("rating") for r in _list(answer, "ratings")}
+    rated = _ratings(answer)
     counts = Counter(rated.get(i) for i in asked)
     return {
         "correct": counts["correct"],
@@ -196,13 +213,14 @@ def extraction_counts(answer: Any, asked: Sequence[str]) -> dict[str, int]:
 
 def coverage_scores(answer: Any, nuggets: Sequence[Nugget]) -> dict[str, float | int | None]:
     """The share of the review's findings the report states (supported 1, partly 0.5), over all
-    findings and over the vital ones, and how many it contradicts. An unrated finding counts
-    as absent.
+    findings and over the vital ones, how many it contradicts, and how many the judge left
+    unrated (counted as absent in the shares, so a caller can tell an incomplete answer from a
+    report that states nothing).
 
     Raises:
         JudgeError: the answer is not the shape the rubric asks for.
     """
-    rated = {r.get("id"): r.get("rating") for r in _list(answer, "ratings")}
+    rated = _ratings(answer)
     weight = {"supported": 1.0, "partly": 0.5}
 
     def share(ids: list[str]) -> float | None:
@@ -216,6 +234,7 @@ def coverage_scores(answer: Any, nuggets: Sequence[Nugget]) -> dict[str, float |
         "coverage_all": share([n.id for n in nuggets]),
         "coverage_vital": share([n.id for n in nuggets if n.importance == "vital"]),
         "contradicted": sum(rated.get(n.id) == "contradicted" for n in nuggets),
+        "unrated": sum(n.id not in rated for n in nuggets),
     }
 
 
@@ -231,7 +250,7 @@ def pairwise_winners(prompt: PairwisePrompt, answer: Any) -> dict[str, str]:
     for d in DIMENSIONS:
         given = answer.get(d) if isinstance(answer, dict) else None
         winner = given.get("winner") if isinstance(given, dict) else None
-        if winner not in side:
+        if not isinstance(winner, str) or winner not in side:
             raise JudgeError(f"the judge's answer gives no winner A, B or tie for {d!r}")
         out[d] = side[winner]
     return out
