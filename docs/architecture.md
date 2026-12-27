@@ -2312,7 +2312,8 @@ title/abstract, and full text for every paper) and refused with nothing written 
 the result is `eval/results/<date>-<slug>.json`. `make eval-headtohead H2H_KEY=... H2H_PAPERS=...`
 is live and never part of `make check`. With `--repeats N` (`H2H_REPEATS`, #925) the screen runs N
 times, in the projects `<slug>-r1` … `<slug>-rN`, and the result is a `RepeatedResult`: every run's
-result, the cap, and per stage each measure's n, mean, minimum and maximum (`spread`). `--max-usd`
+result, the cap, and per stage each measure's n, mean, minimum and maximum (`spread`), leaving
+out a stage a stopped run left part-screened. `--max-usd`
 covers all N runs: the first refuses when N times its estimate is above it, and a later run that
 what is left of the cap no longer covers is not started; the runs made are kept, and `stopped`
 says why. `LITERATE_BUDGET_USD` caps each run on its own.

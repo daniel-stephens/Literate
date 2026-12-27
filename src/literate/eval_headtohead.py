@@ -574,10 +574,17 @@ class RepeatedResult(BaseModel):
 def spread(results: Sequence[HeadToHeadResult]) -> dict[str, dict[str, Spread]]:
     """Each stage's :data:`MEASURES` over ``results``: a run that did not score a stage, or
     left a measure undefined (``None``), is not counted for it; a measure no run gave is left
-    out."""
+    out. A stage a stopped run left part-screened (undecided papers) is not counted."""
     out: dict[str, dict[str, Spread]] = {}
     for stage in ("title_abstract", "full_text", "combined"):
-        scored = [s for r in results if (s := getattr(r.screening, stage)) is not None]
+        scored = [
+            s
+            for r in results
+            if (s := getattr(r.screening, stage)) is not None
+            # a stage a stopped run left part-screened counts its undecided papers as kept,
+            # which would skew the spread: it is left out (#925 review)
+            and not (r.stopped is not None and s.undecided > 0)
+        ]
         for measure in MEASURES:
             values = [v for s in scored if (v := getattr(s, measure)) is not None]
             if values:

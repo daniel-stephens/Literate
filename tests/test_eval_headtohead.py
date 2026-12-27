@@ -369,6 +369,14 @@ def test_the_spread_matches_a_hand_computed_case() -> None:
         "n": 3, "mean": 1.0, "min": 1.0, "max": 1.0,
     }  # fmt: skip
     assert "combined" not in got
+    part = _result({"title_abstract": 0.9, "full_text": None, "combined": None})
+    part = part.model_copy(update={"stopped": "title_abstract: budget"})
+    stage = part.screening.title_abstract
+    assert stage is not None
+    part = part.model_copy(update={"screening": Screening(
+        title_abstract=stage.model_copy(update={"undecided": 1}), full_text=None, combined=None
+    )})  # fmt: skip
+    assert spread([*results, part])["title_abstract"]["kappa"].n == 3  # left out
 
 
 def test_repeated_runs_on_the_fake_runtime(tmp_path: Path, papers: Path) -> None:
