@@ -499,6 +499,36 @@ describe("StageView", () => {
       expect(dock).not.toHaveTextContent("still writing");
     });
 
+    it("gives the buttons back when the job has ended but the status cannot be read", async () => {
+      const current = { status: status({ job: DRAFTING }) };
+      const job = { ended: false };
+      const base = withJob(current, job);
+      mockApi((method, path, body) => (job.ended && path === "/projects/demo" ? [500, { detail: "no answer" }] : base(method, path, body)));
+      render(<StageView slug="demo" person="dana" />);
+      const approve = await screen.findByRole("button", { name: "Approve scoping" });
+      expect(approve).toBeDisabled();
+      job.ended = true;
+      await waitFor(() => expect(approve).toBeEnabled(), { timeout: 3000 });
+      expect(await screen.findByRole("alert")).toHaveTextContent("no answer"); // the failed read is said
+    });
+
+    it("reads the status again when a part of the page is refused", async () => {
+      const current = { status: status({ papers: 2 }) };
+      const base = withJob(current, { ended: false });
+      mockApi((method, path, body) => {
+        if (method === "POST") {
+          current.status = status({ papers: 2, job: DRAFTING });
+          return [409, { detail: BUSY }];
+        }
+        return base(method, path, body);
+      });
+      render(<StageView slug="demo" person="dana" />);
+      await userEvent.click(await screen.findByRole("button", { name: "Try the criteria on 2 papers" }));
+      expect(await screen.findByText(/still writing the draft/)).toBeInTheDocument();
+      expect(screen.getByText(BUSY)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Approve scoping" })).toBeDisabled();
+    });
+
     it("holds back writing the protocol yourself before a draft", async () => {
       const current = { status: status({ status: "not_started", job: { ...DRAFTING, name: "explore scoping" } }) };
       mockApi(withJob(current, { ended: false }));
@@ -527,7 +557,7 @@ describe("StageView", () => {
       job.ended = true;
       current.status = status();
       await waitFor(() => expect(approve).toBeEnabled(), { timeout: 3000 });
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument(); // over with the job
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument()); // over with the job
     });
   });
 

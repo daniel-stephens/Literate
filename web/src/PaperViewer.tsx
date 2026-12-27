@@ -2,8 +2,8 @@
 // the text extracted from each page; any paper shows its details, abstract and links. Papers from
 // a search or a citation lookup are records only: the database gave no PDF, so the viewer links to
 // the source and to an open-access copy when the database named one.
-import { useEffect, useRef, useState } from "react";
-import { useCanAct, cannot } from "./access";
+import { useContext, useEffect, useRef, useState } from "react";
+import { Held, Refused, useCanAct, cannot } from "./access";
 import { onTop, TabEdge, useFocusBack, useTabInside } from "./components/focus";
 import { api, PAPER_CHANGED, type Paper } from "./api";
 import { connectorLabel } from "./reviewConfig";
@@ -333,6 +333,8 @@ function AbstractSection({
   const abstract = paper.abstract?.trim() ?? "";
   const canEdit = person !== undefined;
   const named = useCanAct(person ?? ""); // a name, and a role that may write (H12-2b)
+  const held = useContext(Held); // a running job: the server refuses the save until it ends
+  const refused = useContext(Refused);
   // a library row says only that there is an abstract; its text comes with the whole record
   const unloaded = !abstract && paper.has_abstract === true;
 
@@ -344,6 +346,7 @@ function AbstractSection({
       setDraft(null);
     } catch (err) {
       setError((err as Error).message);
+      refused(err);
     } finally {
       setSaving(false);
     }
@@ -364,6 +367,7 @@ function AbstractSection({
         <p className="hint">Paste it from the paper or the publisher's page. It is saved with your name.</p>
         <textarea id="abstract-text" rows={9} value={draft} autoFocus onChange={(e) => setDraft(e.target.value)} />
         {!named && <p className="hint">{cannot("save")}</p>}
+        {named && held && <p className="hint">{held} You can save once it has finished.</p>}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -380,7 +384,7 @@ function AbstractSection({
           >
             Cancel
           </button>
-          <button type="submit" className="small" disabled={!named || saving || draft.trim() === ""}>
+          <button type="submit" className="small" disabled={!named || held !== null || saving || draft.trim() === ""}>
             Save the abstract
           </button>
         </div>

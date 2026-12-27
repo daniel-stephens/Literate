@@ -143,9 +143,25 @@ export default function ChatPanel({
 
   // a job this panel did not start (a direction's draft, another tab, before a reload): on Scoping
   // its buttons wait for it too, as the server would refuse them (#953)
-  const other = jobId === null && place?.checkpoint === "scoping" ? (place.job ?? null) : null;
-  useJob(slug, other?.job_id ?? null, () => setRevision((n) => n + 1), true);
-  const blocked = sending || jobId !== null || other !== null;
+  const [ended, setEnded] = useState<string | null>(null); // kept, in case the next read fails
+  const placeJob = place?.checkpoint === "scoping" ? (place.job ?? null) : null;
+  const other = jobId === null && placeJob?.job_id !== ended ? placeJob : null;
+  const otherId = other?.job_id ?? null;
+  // a 409 is on screen: it goes with the job that was the reason for it
+  const clashed = useRef(false);
+  useJob(
+    slug,
+    otherId,
+    () => {
+      setEnded(otherId);
+      if (clashed.current) setError(null);
+      clashed.current = false;
+      setRevision((n) => n + 1);
+    },
+    true,
+  );
+  const waiting = jobId !== null || other !== null; // for a job, whoever started it
+  const blocked = sending || waiting;
 
   useEffect(() => {
     // a newer read does not drop these, so a run's events cannot keep them old (#890)
@@ -306,7 +322,8 @@ export default function ChatPanel({
   /** Say why the server refused; when the review is not as shown here (409), read it again too. */
   function refused(err: unknown) {
     setError((err as Error).message);
-    if (err instanceof ApiError && err.status === 409) setRevision((n) => n + 1);
+    clashed.current = err instanceof ApiError && err.status === 409;
+    if (clashed.current) setRevision((n) => n + 1);
   }
 
   /** The person agrees with the agent's restatement: the held question is posted, no model call. */
@@ -350,16 +367,17 @@ export default function ChatPanel({
     if (files.length === 0) return;
     setAttaching(true);
     setError(null);
-    const refused: string[] = [];
+    const failed: string[] = [];
     for (const file of files) {
       try {
         const added = await api.attach(slug, person.trim(), file);
         setAttached((current) => [...current.filter((a) => a.name !== added.name), added].sort(byName));
       } catch (err) {
-        refused.push((err as Error).message);
+        failed.push((err as Error).message);
+        if (err instanceof ApiError && err.status === 409) setRevision((n) => n + 1);
       }
     }
-    if (refused.length > 0) setError(`Not attached: ${refused.join("; ")}`);
+    if (failed.length > 0) setError(`Not attached: ${failed.join("; ")}`);
     setAttaching(false);
   }
 
@@ -706,7 +724,7 @@ export default function ChatPanel({
           {error}
         </p>
       )}
-      {onScoping && <AttachedList attached={attached} named={named && canWrite} onDetach={(name) => void detach(name)} />}
+      {onScoping && <AttachedList attached={attached} named={named && canWrite} waiting={waiting} onDetach={(name) => void detach(name)} />}
       {!canWrite && <p className="hint chat-read-only">Your role in this review is read-only: you can read the chat but not write in it.</p>}
       <form hidden={!canWrite} onSubmit={(e) => void send(e)}>
         {reading && (
@@ -764,7 +782,7 @@ export default function ChatPanel({
                   type="button"
                   className="secondary attach"
                   aria-label="Attach documents"
-                  disabled={attaching || other !== null}
+                  disabled={attaching || waiting}
                   title="Attach your own documents (PDF, Word, .txt, .md): the agent reads them when it drafts, chats or explores"
                   onClick={() => picker.current?.click()}
                 >
@@ -853,10 +871,13 @@ const byName = (a: Attachment, b: Attachment) => a.name.localeCompare(b.name);
 function AttachedList({
   attached,
   named,
+  waiting,
   onDetach,
 }: {
   attached: Attachment[];
   named: boolean;
+  /** A job runs: the server refuses the removal until it ends. */
+  waiting: boolean;
   onDetach: (name: string) => void;
 }) {
   if (attached.length === 0) return null;
@@ -872,7 +893,7 @@ function AttachedList({
             type="button"
             className="icon"
             aria-label={`Remove ${a.name}`}
-            disabled={!named}
+            disabled={!named || waiting}
             title={named ? "The agent stops reading it; a copy is kept in the review's record" : READ_ONLY}
             onClick={() => onDetach(a.name)}
           >

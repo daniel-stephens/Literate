@@ -162,6 +162,54 @@ describe("ChatPanel", () => {
     expect(screen.getByText(/The draft is ready/)).toBeInTheDocument();
   });
 
+  it("holds the attachments back during the panel's own run and another's (#953)", async () => {
+    checkpoint = "scoping";
+    attachments = [{ name: "notes.md", chars: 42 }];
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/checkpoints/scoping/run")) {
+        running = { job_id: "job-0007", name: "run scoping", stage: "scoping" };
+        return new Response(JSON.stringify({ job_id: "job-0007" }), { status: 202 });
+      }
+      return base(url as string, init);
+    });
+    const { unmount } = render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    const both = () => [screen.getByRole("button", { name: "Attach documents" }), screen.getByRole("button", { name: "Remove notes.md" })];
+    await screen.findByRole("button", { name: "Remove notes.md" });
+    for (const button of both()) expect(button).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Draft the protocol" }));
+    await screen.findByTestId("running"); // its own
+    for (const button of both()) expect(button).toBeDisabled();
+    unmount();
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />); // reloaded: the status names it
+    await screen.findByText(/The agent is still writing the draft\./);
+    await screen.findByRole("button", { name: "Remove notes.md" });
+    for (const button of both()) expect(button).toBeDisabled();
+    running = null;
+    await waitFor(() => both().forEach((button) => expect(button).toBeEnabled()), { timeout: 3000 });
+  });
+
+  it("takes a refusal for a running job off the screen when that job ends (#953)", async () => {
+    checkpoint = "scoping";
+    attachments = [{ name: "notes.md", chars: 42 }];
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        running = { job_id: "job-0007", name: "run scoping", stage: "scoping" }; // began just before
+        return new Response(JSON.stringify({ detail: "The agent's run is still in progress." }), { status: 409 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" viewing="scoping" person="dana" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove notes.md" }));
+    expect(await screen.findByText(/The agent is still writing the draft\./)).toBeInTheDocument(); // read again
+    expect(screen.getByRole("alert")).toHaveTextContent("still in progress");
+    running = null;
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument(), { timeout: 3000 });
+  });
+
   it("reloads on agent runs and stops listening when closed", async () => {
     stub(() => [200, {}]);
     const { unmount } = render(<ChatPanel slug="demo" />);

@@ -3,7 +3,7 @@
 // person's id; the API (and behind it the stage machine) still decides.
 import "./StageView.css";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CanWrite, Held, type Role, READ_ONLY } from "./access";
+import { CanWrite, Held, Refused, type Role, READ_ONLY } from "./access";
 import AmendProtocol from "./features/scoping/AmendProtocol";
 import { api, ApiError, type Draft, type ProjectStatus } from "./api";
 import { runningNote } from "./runningJob";
@@ -181,8 +181,29 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
   // The server refuses writes until the running job has ended, which is after its draft shows and
   // just after its last event: follow the job itself, then read the status again (#953).
-  const job = status?.job ?? null;
-  useJob(slug, job?.job_id ?? null, () => setRevision((n) => n + 1), true);
+  // Its end is kept, so a status read that then fails does not leave the buttons off.
+  const [ended, setEnded] = useState<string | null>(null);
+  const job = status?.job && status.job.job_id !== ended ? status.job : null;
+  const jobId = job?.job_id ?? null;
+  useJob(
+    slug,
+    jobId,
+    () => {
+      setEnded(jobId);
+      setRevision((n) => n + 1);
+    },
+    true,
+  );
+  // after a 409 the review is not as this page has it (a job runs, it moved on): read it again,
+  // and leave the reason on screen through that read
+  const recheck = useCallback(
+    (err: unknown) => {
+      if (!(err instanceof ApiError) || err.status !== 409) return;
+      errorThrough.current = statusLoads.started() + 1;
+      setRevision((n) => n + 1);
+    },
+    [statusLoads],
+  );
 
   const role = status?.role;
   useEffect(() => onRole?.(role), [role, onRole]);
@@ -277,22 +298,16 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     } catch (err) {
       setError((err as Error).message); // the API's own message
       failed?.((err as Error).message);
-      if (err instanceof ApiError && err.status === 409) {
-        // the review is not as this page has it (a job runs, it moved on): read it again, and
-        // leave the reason on screen through that read
-        errorThrough.current = statusLoads.started() + 1;
-        setRevision((n) => n + 1);
-      }
+      recheck(err);
     } finally {
       setBusy(false);
     }
   }
 
   if (status === null) {
-    // under the same provider as the loaded page, so the rail is not remounted once it loads
+    // in the same shell as the loaded page, so the rail is not remounted once it loads
     return (
-      <CanWrite.Provider value={true}>
-        <Held.Provider value={null}>
+      <Shell canWrite held={null} refused={recheck}>
         <div className="stage">
           <div className="facts" aria-hidden="true" />
           <StageRail checkpoint="" viewing="" onSelect={() => {}} />
@@ -312,8 +327,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             </div>
           </div>
         </div>
-        </Held.Provider>
-      </CanWrite.Provider>
+      </Shell>
     );
   }
   const awaiting = status.status === "awaiting_review";
@@ -859,8 +873,20 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     </div>
   );
   return (
-    <CanWrite.Provider value={!readOnly}>
-      <Held.Provider value={checkpoint === "scoping" ? working : null}>{page}</Held.Provider>
+    <Shell canWrite={!readOnly} held={checkpoint === "scoping" ? working : null} refused={recheck}>
+      {page}
+    </Shell>
+  );
+}
+
+/** What every part of the page may ask for: whether the person may write, why a write waits, and
+ * whom to tell of a refused one. */
+function Shell({ canWrite, held, refused, children }: { canWrite: boolean; held: string | null; refused: (err: unknown) => void; children: ReactNode }) {
+  return (
+    <CanWrite.Provider value={canWrite}>
+      <Held.Provider value={held}>
+        <Refused.Provider value={refused}>{children}</Refused.Provider>
+      </Held.Provider>
     </CanWrite.Provider>
   );
 }

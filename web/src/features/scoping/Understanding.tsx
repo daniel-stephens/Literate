@@ -4,7 +4,7 @@
 // the agent then keeps it as they wrote it.
 import { useContext, useState } from "react";
 import "./Understanding.css";
-import { CanWrite, Held } from "../../access";
+import { CanWrite, Held, Refused } from "../../access";
 import { api, type Understood } from "../../api";
 import { useLoad } from "../../data/useLoad";
 
@@ -30,6 +30,7 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
   const [error, setError] = useState<string | null>(null);
   const canWrite = useContext(CanWrite);
   const held = useContext(Held); // a running job: the server refuses a save until it ends
+  const refused = useContext(Refused);
   const by = person.trim();
   const editable = canWrite && by !== "";
 
@@ -62,6 +63,7 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
       loaded.reload();
     } catch (err) {
       setError((err as Error).message); // what was typed stays in the form
+      refused(err);
     } finally {
       setBusy(false);
     }
