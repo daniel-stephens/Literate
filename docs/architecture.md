@@ -2333,7 +2333,14 @@ review's findings as nuggets, asking which nuggets a report states, comparing tw
 screening papers blind. No prompt says which text is the app's: `blind` replaces the app's own
 spelling of its name with "this review" in every text shown, the two syntheses are "A" and "B", and each pair is asked in both orders so a
 position preference cancels. The answers are read into extraction counts, coverage over all and
-vital findings, and each dimension's winner mapped back to its side.
+vital findings, and each dimension's winner mapped back to its side. `literate eval-headtohead judge --result R`
+(`literate.eval_judge_run`, #927) runs them: the judge is the `claude` CLI as a separate process
+(no tools, no settings, no session, from an empty folder) on another model family than the app's.
+An extract result is judged on its free-text answers, on its report's coverage of the key's
+`nuggets.yaml`, and against the key's `findings.md` in both orders; a screen result on a seeded,
+shuffled sample of full-text disagreements and agreements, which the judge screens blind from each
+paper's text. Without the CLI, a key file or a readable answer, the measure says not measured and
+why; the report is `<result>.judged.json`.
 
 ## Checkpoint views (`literate.core.views`, H5-1a)
 

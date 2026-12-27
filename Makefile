@@ -117,16 +117,20 @@ eval-replication:
 ## capped by LITERATE_BUDGET_USD; not part of `check`. H2H_REPEATS runs it that many times and reports
 ## each measure's mean and range; H2H_MAX_USD covers all of them. H2H_MODE=extract runs the review's
 ## included papers through review and synthesis instead, scored against the key's extraction.yaml.
+## H2H_MODE=judge H2H_RESULT=<result file> runs the independent judge (the claude CLI) on a result;
+## without the CLI each judged measure says not measured. Judging a screen result also needs
+## H2H_PAPERS; the judge runs without the API keys of .env, on the CLI's own sign-in.
 H2H_MODE ?= screen
 H2H_SLUG ?= eval-headtohead-$(shell date -u +%Y%m%d-%H%M)
 H2H_MAX_USD ?= 2.00
 H2H_REPEATS ?= 1
 eval-headtohead:
-	@test -n "$(H2H_KEY)" -a -n "$(H2H_PAPERS)" || { echo "set H2H_KEY=eval/headtohead/<review> and H2H_PAPERS=<folder of its PDFs>"; exit 2; }
+	@test -n "$(H2H_KEY)" || { echo "set H2H_KEY=eval/headtohead/<review>"; exit 2; }
+	@test -n "$(H2H_PAPERS)" -o "$(H2H_MODE)" = judge || { echo "set H2H_PAPERS=<folder of the key's PDFs>"; exit 2; }
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval-headtohead "$(H2H_MODE)" --key "$(H2H_KEY)" \
-		--papers "$(H2H_PAPERS)" --slug "$(H2H_SLUG)" --max-usd "$(H2H_MAX_USD)" \
-		--repeats "$(H2H_REPEATS)"
+		$(if $(H2H_PAPERS),--papers "$(H2H_PAPERS)") --slug "$(H2H_SLUG)" --max-usd "$(H2H_MAX_USD)" \
+		--repeats "$(H2H_REPEATS)" $(if $(H2H_RESULT),--result "$(H2H_RESULT)")
 
 ## eval-parity: the port-parity eval (SPEC §6, H10-8): the eval twice on the same papers, on the
 ## folder store and on the server's Postgres store (the database as for `test`, the files as for

@@ -556,6 +556,7 @@ ALLOWED_WRITERS = {
     "literate/core/store.py",
     "literate/eval_headtohead.py",
     "literate/eval_headtohead_extract.py",
+    "literate/eval_judge_run.py",  # the judge runs from an empty temporary folder
     "literate/eval_replication.py",
     "literate/evaluation.py",
     "literate/runtime/codex_adapter.py",
