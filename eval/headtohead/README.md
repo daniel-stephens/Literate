@@ -32,16 +32,18 @@ Rules:
 
 | Key | Review | Papers (include / exclude) | Licence of the gold table |
 |---|---|---|---|
-| `croak2025` | Croak et al. 2025, relative income and mental health in UK employees (PLOS ONE) | 77 (4 / 73) | CC BY 4.0 |
+| `croak2025` | Croak et al. 2025, relative income and mental health in UK employees (PLOS ONE) | 76 (4 / 72) | CC BY 4.0 |
 | `mohamed2026` | Mohamed, Assi, Guizani 2026, LLM assistants and developer productivity (arXiv:2507.03156) | 76 (17 / 59) | CC BY 4.0 (Zenodo 18489222) |
 | `mu2026` | Mu et al. 2026, cost-effectiveness of RSV vaccines (Infect Dis Poverty) | 5 (5 / 0) | CC BY 4.0 |
 
 Each key lists only the papers whose full text could be fetched openly (arXiv and open-access
 publishers); the rest of each review's full-text stage is left out, so a key is a sample of the
-review, not all of it. `mu2026` has no excluded papers (the review lists none), so its specificity
-and kappa are undefined and only recall is scored. `mohamed2026`'s paper is under arXiv's
+review, not all of it. `mu2026` has no excluded papers (the review lists none), so its specificity is
+undefined and its kappa carries no information (0 or undefined): read only recall. `mohamed2026`'s paper is under arXiv's
 non-exclusive licence: its criteria are paraphrased in `protocol.yaml`, and its decisions come from
-the review's CC BY replication package. Exclusion reasons are the reviews' own codes.
+the review's CC BY replication package. Exclusion reasons are the reviews' own codes; `mohamed2026`'s EC1–EC4 are written as
+E1–E4 with their names, to match its protocol's ids. `croak2025`'s S4 File lists one paper twice;
+it is kept once.
 
 To run one, put the PDFs, named as in `papers.yaml`, in a folder and pass it as `--papers`; the run
 refuses any whose checksum differs.

@@ -505,3 +505,5 @@ def test_a_committed_answer_key_is_valid(review: str) -> None:
     assert all(Path(p.file).name == p.file and p.file.endswith(".pdf") for p in listed.papers)
     assert all(p.reason for p in listed.papers if p.decision == "exclude")
     assert all(len(p.sha256) == 64 for p in listed.papers)
+    sums = [p.sha256 for p in listed.papers]
+    assert len(sums) == len(set(sums))  # one paper listed twice cannot be run (#941 review)

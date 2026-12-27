@@ -1,6 +1,7 @@
 source: 'Croak B, Grover LE, Wessely S, Kharicha K, Lamb D, Stevelink SAM (2025). Relative income and
   its relationship with mental health in UK employees: A systematic review. PLOS ONE 20(4):e0320402. Decisions
-  and exclusion reasons from its S4 File.'
+  and exclusion reasons from its S4 File, which lists one paper twice (T_2023_n202 and n204, doi:10.1002/ijop.12935,
+  both excluded for population); it is kept once, as T_2023_n202.'
 licence: CC BY 4.0
 papers:
 - key: Becchetti_2011_n76
@@ -520,14 +521,6 @@ papers:
   doi: 10.1002/ijop.12935
   sha256: 028d39e1058c776e79f6c2294ce554a7cda72dbaf96642ae4d8a70da0f9fcbe8
   file: T_2023_n202.pdf
-  decision: exclude
-  reason: 5 - Population
-- key: T_2023_n204
-  title: The relationships between income, life satisfaction and emotional well-being in european countries
-    differing in wealth
-  doi: 10.1002/ijop.12935
-  sha256: 028d39e1058c776e79f6c2294ce554a7cda72dbaf96642ae4d8a70da0f9fcbe8
-  file: T_2023_n204.pdf
   decision: exclude
   reason: 5 - Population
 - key: Tella_2008_n40
