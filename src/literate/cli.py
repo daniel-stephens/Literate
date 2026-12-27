@@ -1244,6 +1244,10 @@ def cmd_eval_replication(args: argparse.Namespace, out: Output) -> int:
 def cmd_eval_headtohead(args: argparse.Namespace, out: Output) -> int:
     """Run the head-to-head eval's ``screen`` or ``extract`` mode on a published review's answer
     key (SPEC §6) and write its result as JSON. Exit 1 when the run stopped."""
+    if args.mode == "judge":
+        return _eval_headtohead_judge(args, out)
+    if args.papers is None:
+        raise CliError(f"{args.mode} needs --papers, the folder of the key's PDFs")
     if args.mode == "extract":
         return _eval_headtohead_extract(args, out)
     if args.repeats != 1:
@@ -1274,6 +1278,54 @@ def cmd_eval_headtohead(args: argparse.Namespace, out: Output) -> int:
         return EXIT_OK
     out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
     return EXIT_FAILED
+
+
+def _eval_headtohead_judge(args: argparse.Namespace, out: Output) -> int:
+    """``eval-headtohead judge --result R``: the independent judge on a screen or extract result
+    (#927). Without the judge's CLI every measure says not measured, and the command still
+    writes the report (exit 0)."""
+    from literate.eval_headtohead import HeadToHeadResult
+    from literate.eval_headtohead_extract import ExtractResult
+    from literate.eval_judge_run import (
+        JUDGE_CLI,
+        JudgeReport,
+        claude_judge,
+        judge_extract,
+        judge_screen,
+    )
+
+    if args.result is None:
+        raise CliError("judge needs --result, a head-to-head result file")
+    source = Path(args.result)
+    try:
+        raw = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(f"cannot read {source}: {exc}") from exc
+    judge = claude_judge()
+    try:
+        if raw.get("mode") == "extract":
+            measures = judge_extract(ExtractResult.model_validate(raw), Path(args.key), judge)
+        elif raw.get("mode") == "screen" and args.papers is not None:
+            result = HeadToHeadResult.model_validate(raw)
+            measures = judge_screen(result, Path(args.key), Path(args.papers), _root(args), judge)
+        elif raw.get("mode") == "screen":
+            raise CliError("judging a screen result needs --papers, the folder of the key's PDFs")
+        else:
+            raise CliError(f"{source} is not a screen or extract result")
+    except (EvalError, ValueError) as exc:
+        raise CliError(str(exc)) from exc
+    report = JudgeReport(
+        result=str(source), judge=JUDGE_CLI if judge else "none", measures=measures
+    )
+    target = Path(args.out or source.with_suffix(".judged.json"))
+    try:
+        write_result(report, target)
+    except OSError as exc:
+        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
+    out.fact("result", str(target))
+    for name, m in measures.items():
+        out.fact(name, m.not_measured if m.not_measured else m.value)
+    return EXIT_OK
 
 
 def _eval_headtohead_extract(args: argparse.Namespace, out: Output) -> int:
@@ -1790,11 +1842,13 @@ def build_parser() -> argparse.ArgumentParser:
     h2h = sub.add_parser("eval-headtohead", help="head to head on a published review (live)")
     h2h.add_argument(
         "mode",
-        choices=["screen", "extract"],
-        help="screen: title/abstract and full text; extract: review and synthesis",
+        choices=["screen", "extract", "judge"],
+        help="screen: title/abstract and full text; extract: review and synthesis; "
+        "judge: the independent judge on a result (--result)",
     )
     h2h.add_argument("--key", required=True, help="the answer key, eval/headtohead/<review>")
-    h2h.add_argument("--papers", required=True, help="the folder of the key's PDFs")
+    h2h.add_argument("--papers", default=None, help="the folder of the key's PDFs")
+    h2h.add_argument("--result", default=None, help="judge: the result file to judge")
     h2h.add_argument("--slug", default="eval-headtohead", help="the new project's slug")
     h2h.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
     h2h.add_argument("--model", default=DEFAULT_MODEL, help=f"model (default {DEFAULT_MODEL})")
