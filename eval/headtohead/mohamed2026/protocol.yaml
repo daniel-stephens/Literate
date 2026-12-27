@@ -1,0 +1,66 @@
+# Answer key, part 1: the protocol of the published review, in our own words.
+# Source: Mohamed, Assi, Guizani. "The Impact of LLM-Assistants on Software Developer Productivity:
+# A Systematic Review and Mapping Study." arXiv:2507.03156 (ACM TOSEM). The paper is under arXiv's
+# non-exclusive licence, so its criteria (section 3.1.1) and category definitions (section 5) are
+# paraphrased here, not quoted. Questions Q1-Q4 mirror the columns of the review's extraction sheet
+# (SLR_all_included_studies.xlsx, zenodo.org/records/18489222, CC BY 4.0). Q5-Q6 serve the
+# synthesis (RQ2, RQ3) and have no gold.
+provisional: false
+review_question: What is the impact of LLM-assistants on software developer productivity, and how do
+  peer-reviewed studies investigate it?
+questions:
+- id: Q1
+  text: 'What is the research strategy of the study? Field Study: observes developers in real-world
+    settings without researcher intervention. Field Experiment: real-world setting, but the researchers
+    manipulate a variable such as a tool or process. Laboratory Experiment: a controlled environment
+    that isolates the effect on specific tasks. Experimental Simulation: a real-world scenario
+    replicated under controlled, simulated conditions. Judgment Study: structured collection of expert
+    opinions. Sample Study: typically a large-scale survey, or an analysis of a large sample, to capture
+    broad trends.'
+  answer_type: category
+  categories: [Field Study, Field Experiment, Laboratory Experiment, Experimental Simulation, Judgment Study, Sample Study, Other]
+- id: Q2
+  text: Which procedures and instruments does the study use to collect its data (for example survey,
+    interview, controlled experiment between or within subjects, case study, observational study, user
+    study, proof-of-concept implementation)? List all that apply.
+  answer_type: text
+- id: Q3
+  text: 'Is the objective of the study formative or summative? Formative: it explores, refines or
+    improves a process, tool or methodology. Summative: it draws conclusions about the effectiveness,
+    outcomes or impact of a completed process, tool or methodology.'
+  answer_type: category
+  categories: [Formative, Summative]
+- id: Q4
+  text: Is the study's analysis qualitative, quantitative, or both?
+  answer_type: category
+  categories: [Qualitative, Quantitative, Both]
+- id: Q5
+  text: What does the study find about the impact of the LLM-assistant on developer productivity,
+    including reported benefits and risks?
+  answer_type: text
+- id: Q6
+  text: Which aspects of developer productivity does the study measure or discuss (satisfaction and
+    well-being, performance, activity, communication and collaboration, efficiency and flow)?
+  answer_type: text
+inclusion:
+- id: I1
+  text: The study looks at how AI tools or large language models change the productivity of software
+    developers.
+- id: I2
+  text: Written in English.
+- id: I3
+  text: Its full text can be obtained, and it appeared in 2014 or later.
+exclusion:
+- id: E1
+  text: 'Out of scope: software engineering is not its subject, or it does not look at how AI tools or
+    LLMs change developer productivity.'
+- id: E2
+  text: 'Out of focus: developer productivity under AI tools or LLMs comes up, but the study does not
+    set out to examine it.'
+- id: E3
+  text: 'Publication type: not a peer-reviewed primary study, for example a review of other studies,
+    early or partial work (work in progress, extended abstract, poster, tool demonstration), an
+    editorial, grey literature, or a book chapter, thesis, workshop paper or other venue without formal
+    peer review.'
+- id: E4
+  text: 'Length: under four pages.'

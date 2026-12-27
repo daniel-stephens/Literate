@@ -14,6 +14,7 @@ from literate.core.machine import AUTO_APPROVE_ENV
 from literate.eval_headtohead import (
     HeadToHeadResult,
     Judged,
+    PapersFile,
     RepeatedResult,
     Screening,
     combined,
@@ -482,3 +483,25 @@ def test_the_command_reports_the_spread(
     result = RepeatedResult.model_validate_json(out.read_text())
     assert result.repeats == 2 and len(result.runs) == 2
     assert result.spread["title_abstract"]["kappa"].mean == 0.5
+
+
+COMMITTED = Path(__file__).resolve().parents[1] / "eval" / "headtohead"
+
+
+@pytest.mark.parametrize("review", ["croak2025", "mohamed2026", "mu2026"])
+def test_a_committed_answer_key_is_valid(review: str) -> None:
+    """Each committed answer key reads as the eval reads it (its PDFs are not in the repository):
+    a known licence, a protocol the app accepts, unique keys, bare file names, and a reason on
+    every exclusion."""
+    from literate.evaluation import load_protocol
+
+    listed = PapersFile.model_validate(
+        yaml.safe_load((COMMITTED / review / "papers.yaml").read_text())
+    )
+    assert listed.licence.startswith("CC BY") and listed.source
+    load_protocol(COMMITTED / review / "protocol.yaml")
+    keys = [p.key for p in listed.papers]
+    assert len(keys) == len(set(keys)) and keys
+    assert all(Path(p.file).name == p.file and p.file.endswith(".pdf") for p in listed.papers)
+    assert all(p.reason for p in listed.papers if p.decision == "exclude")
+    assert all(len(p.sha256) == 64 for p in listed.papers)

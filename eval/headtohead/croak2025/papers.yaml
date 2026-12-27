@@ -1,0 +1,567 @@
+source: 'Croak B, Grover LE, Wessely S, Kharicha K, Lamb D, Stevelink SAM (2025). Relative income and
+  its relationship with mental health in UK employees: A systematic review. PLOS ONE 20(4):e0320402. Decisions
+  and exclusion reasons from its S4 File.'
+licence: CC BY 4.0
+papers:
+- key: Becchetti_2011_n76
+  title: The Heterogeneous Effects of Income Changes on Happiness
+  doi: 10.1007/s11205-010-9750-0
+  sha256: 357f43d9f50b8520b059527779d7301f0aaa283ea26a0111348a90f5131a8900
+  file: Becchetti_2011_n76.pdf
+  decision: include
+  reason: null
+- key: Brown_2015_n126
+  title: 'The relative income hypothesis: A comparison of methods'
+  doi: 10.1016/j.econlet.2015.02.031
+  sha256: 5f6675264c36c9dedb5e97a4ba4214b05b478fc0ba5b4b2ba5729bc9477091c9
+  file: Brown_2015_n126.pdf
+  decision: include
+  reason: null
+- key: FitzRoy_2014_n113
+  title: 'Testing the tunnel effect: comparison, age and happiness in UK and German panels'
+  doi: 10.1186/2193-9012-3-24
+  sha256: 94e30d3f18855d0c45adb620797a739b4550cbbc612a68758130819acd251d1a
+  file: FitzRoy_2014_n113.pdf
+  decision: include
+  reason: null
+- key: FitzRoy_2022_n194
+  title: Income Status and Life Satisfaction
+  doi: 10.1007/s10902-021-00397-y
+  sha256: 7af847c74e937f281971fdc5b75662fee7eee08954ae59e06559e0c93a4c8689
+  file: FitzRoy_2022_n194.pdf
+  decision: include
+  reason: null
+- key: A_2023_n196
+  title: Why does happiness respond differently to an increase vs. Decrease in income?
+  doi: 10.1016/j.jebo.2023.03.005
+  sha256: df158d0daae3300f827994d3598bf5429937e1afa466593c214d347b367a35de
+  file: A_2023_n196.pdf
+  decision: exclude
+  reason: 3 - Study Design
+- key: A_2023_n197
+  title: 'Keeping up with "the joneses": Reference-dependent choice with social comparisons†'
+  doi: 10.1257/mic.20220088
+  sha256: 1fe28b54f0f880d013576da6d501ecfff8a1ac0dd2f3ed9db77bddcab327e6ed
+  file: A_2023_n197.pdf
+  decision: exclude
+  reason: 3 - Study Design
+- key: Allen_2018_n148
+  title: Aspirations, health and the cost of inequality
+  doi: 10.1016/j.jedc.2017.10.008
+  sha256: 73881d07b1f8ee2d64f0a5cc3091ffaa9f3b140b5668594624cb3f0b860af8dc
+  file: Allen_2018_n148.pdf
+  decision: exclude
+  reason: 3 - Study Design
+- key: B_2023_n206
+  title: 'Deprivation, social mobility considerations, and life satisfaction: A comparative study of 33
+    european countries'
+  doi: 10.1057/s41294-023-00216-8
+  sha256: 6cbeb7af9bcee5ddcb034289ba4ec8d99375fe007429fe0cb04c6d64c39d5e70
+  file: B_2023_n206.pdf
+  decision: exclude
+  reason: 7 - Context
+- key: Banks_2006_n34
+  title: The SES health gradient on both sides of the Atlantic
+  doi: 10.1920/wp.ifs.2007.0704
+  sha256: 1d92f1d6f4e2a9f6ec00fcedadfc6f3e5ef8822e132b8fb6119ac77a08d9addc
+  file: Banks_2006_n34.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Becchetti_2013_n92
+  title: 'Beyond the Joneses: Inter-country income comparisons and happiness'
+  doi: 10.1016/j.socec.2013.05.009
+  sha256: cd22eae9554c1fe87262f0ddc69d172f8a258dca9828202c290a77a7872ca557
+  file: Becchetti_2013_n92.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Bjrnskov_2013_n99
+  title: 'Inequality and happiness: When perceived social mobility and economic reality do not match'
+  doi: 10.1016/j.jebo.2013.03.017
+  sha256: d8b86a14d94df6ae3ad5d0a4de46266db8d873679c21e598a6d013a93493ae38
+  file: Bjrnskov_2013_n99.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Borrero_2013_n100
+  title: 'Poor and distressed, but happy: situational and cultural moderators of the relationship between
+    wealth and happiness'
+  doi: 10.1016/S0123-5923(13)70014-7
+  sha256: 8edcb3b740b8ffdecfc16c609d9a7e1682ca31ec38dee09c4c4a19c0e4b015a8
+  file: Borrero_2013_n100.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Brgolo_2022_n191
+  title: Dissecting inequality-averse preferences
+  doi: 10.1016/j.jebo.2022.06.022
+  sha256: 950cbdbb6ea274bd006996aa3d372e39bac2d34c2028a44d0098d1e64feb79a8
+  file: Brgolo_2022_n191.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Bridges_2010_n57
+  title: Debt and depression
+  doi: 10.1016/j.jhealeco.2010.02.003
+  sha256: 3a611a69d0044f49239a724e62ff0b25d977716477485c7aca5d53033d11f6f3
+  file: Bridges_2010_n57.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Brown_2008_n41
+  title: Does wage rank affect employees' well-being?
+  doi: 10.1111/j.1468-232X.2008.00525.x
+  sha256: 8911b4f1f58ce7e615c342ae8d8d1586b2a54e71d5f8211ab3884dee7e73cc89
+  file: Brown_2008_n41.pdf
+  decision: exclude
+  reason: 7 - Context
+- key: Brzezinski_2019_n157
+  title: Top incomes and subjective well-being
+  doi: 10.1016/j.joep.2019.05.003
+  sha256: 5c1d11739c9349588577169fc6a6aa7d2006f990881ab29d9678768d6e7e8208
+  file: Brzezinski_2019_n157.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Caporale_2009_n46
+  title: 'Income and happiness across Europe: Do reference values matter?'
+  doi: 10.1016/j.joep.2008.06.004
+  sha256: 83d08fb3dfa3cade568e197530448ef47494191ba7cff9b0e6ab01153bccffb3
+  file: Caporale_2009_n46.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Chen_n_d_n211
+  title: Relative deprivation and individual well-being
+  doi: 10.15185/izawol.140
+  sha256: 8b272584a9420cdc0716ee1e49635523af275754c8c71d46c3d3f26fdb82155c
+  file: Chen_n_d_n211.pdf
+  decision: exclude
+  reason: 3 - Study Design
+- key: Clark_1996_n3
+  title: Satisfaction and comparison income
+  doi: 10.1016/0047-2727(95)01564-7
+  sha256: ae15eb78eb2f94cdd664de7ba91095a08bf822c1c7c2270d96f5a262f8ba9b1f
+  file: Clark_1996_n3.pdf
+  decision: exclude
+  reason: 7 - Context
+- key: Clark_2009_n52
+  title: 'Job Satisfaction and Co-worker Wages: Status or Signal?'
+  doi: 10.1111/j.1468-0297.2008.02236.x
+  sha256: 92ce1ab1e2c8e206e424551d523845d63e4ba502724353ef971a2fc0d9f1544f
+  file: Clark_2009_n52.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Clark_2010_n60
+  title: Who Compares to Whom? The Anatomy of Income Comparisons in Europe
+  doi: 10.1111/j.1468-0297.2010.02359.x
+  sha256: 97083bc1a07cd9dd39363010778ea7944c49af512c672a2873f8a39adb3b46c2
+  file: Clark_2010_n60.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Clark_2010_n64
+  title: 'EFFORT AND COMPARISON INCOME: EXPERIMENTAL AND SURVEY EVIDENCE'
+  doi: 10.1177/001979391006300303
+  sha256: 1a9ddd2808284456e584976bf9554ac81a80f6296cb4e496e9666c7024a80eb7
+  file: Clark_2010_n64.pdf
+  decision: exclude
+  reason: 7 - Context
+- key: Clark_2013_n101
+  title: 'Relative income, happiness, and utility: An explanation for the Easterlin paradox and other
+    puzzles'
+  doi: 10.1257/jel.46.1.95
+  sha256: 4fe18c80e184c8a5837a7848638ae8a7a9488068043614486a47e0847c324be5
+  file: Clark_2013_n101.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Cullis_2011_n66
+  title: 'A Different Rationale for Redistribution: Pursuit of Happiness in the European Union'
+  doi: 10.1007/s10902-010-9190-1
+  sha256: cda7b5f13a3861803cb6adf0a1d42da01adf9269edcdc19d797d9c744895d4c4
+  file: Cullis_2011_n66.pdf
+  decision: exclude
+  reason: 3 - Study Design
+- key: Daly_2015_n118
+  title: A social rank explanation of how money influences health
+  doi: 10.1037/hea0000098
+  sha256: adf8d0e1771fd8e939860a28e8d7b0710ba06db930495ae3e4ed18502120e512
+  file: Daly_2015_n118.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Deeming_2015_n123
+  title: Investigating the Macro Determinants of Self-Rated Health and Well-Being Using the European Social
+    Survey Methodological Innovations across Countries and Time
+  doi: 10.1080/00207659.2015.1098175
+  sha256: 19baca309fd9730b9fa673c7fd075633b61762aec751b62b4c01bd5fc7c9e5d8
+  file: Deeming_2015_n123.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Dolan_2021_n176
+  title: 'Climbing up ladders and sliding down snakes: an empirical assessment of the effect of social
+    mobility on subjective wellbeing'
+  doi: 10.1007/s11150-020-09487-x
+  sha256: 1e9695196101362ec91a0107423e15441fab71d3a0064a30a62f5beb5a6e8d3b
+  file: Dolan_2021_n176.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Drakopoulos_2020_n164
+  title: Pay Level Comparisons in Job Satisfaction Research and Mainstream Economic Methodology
+  doi: 10.1007/s10902-019-00111-z
+  sha256: b7ccec7f850c8f70883984d33c0f586900b6e7857f7383f2958de272a0d6bade
+  file: Drakopoulos_2020_n164.pdf
+  decision: exclude
+  reason: 3 - Study Design
+- key: Font_2011_n70
+  title: Persistence despite action? Measuring the patterns of health inequality in England (1997–2007)
+  doi: 10.1016/j.healthpol.2011.07.002
+  sha256: 03415e891beba6b79e4ef5a6ca52926075692aae792c1252a9845d5aeaec5407
+  file: Font_2011_n70.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Fumagalli_2022_n186
+  title: 'Subjective well-being and the gender composition of the reference group: Evidence from a survey
+    experiment'
+  doi: 10.1016/j.jebo.2021.12.016
+  sha256: 39cce8c7da35aa27b3d554725c4d9939e5af95d055a6f8aef7b6ed39f6a77233
+  file: Fumagalli_2022_n186.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: G_2023_n205
+  title: 'The moderation effect of social capital in the relationship between own income, social comparisons
+    and subjective well-being: Evidence from four international datasets'
+  doi: 10.1371/journal.pone.0288455
+  sha256: 7c2afdb89bfc5fea5bec314cc8a6a011a00d2692aed3a658f021cb903766f9a6
+  file: G_2023_n205.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Garratt_2016_n134
+  title: 'The interactive role of income (material position) and income rank (psychosocial position) in
+    psychological distress: a 9-year longitudinal study of 30,000 UK parents'
+  doi: 10.1007/s00127-016-1255-y
+  sha256: cc89a2b89403d706670a75a632022e1a0503a21ce86897ea32846c2d62d3dbaf
+  file: Garratt_2016_n134.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Georgellis_2009_n53
+  title: 'Personal Values as Mitigating Factors in the Link Between Income and Life Satisfaction: Evidence
+    from the European Social Survey'
+  doi: 10.1007/s11205-008-9344-2
+  sha256: 5f6613f7e437adbbf297429d07fda2f48878a26e4505985f6f8b85376435c96f
+  file: Georgellis_2009_n53.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Georgellis_2019_n160
+  title: 'Pay Referents and Satisfaction with Pay: Does Occupational Proximity Matter?'
+  doi: 10.1111/1467-8551.12272
+  sha256: cf1997f0a4294b791e425d5813b2e4e77621b8ae9dc4ad9bfbed49ebfd263040
+  file: Georgellis_2019_n160.pdf
+  decision: exclude
+  reason: 7 - Context
+- key: Ghaly_2022_n187
+  title: An investigation of the longitudinal relationship between neighbourhood income inequality and
+    individual self-rated health in England
+  doi: 10.1016/j.healthplace.2022.102847
+  sha256: 34b395da01f816bb037687c7c1d28ab51dcbcaa00c36025677b129d15e239254
+  file: Ghaly_2022_n187.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Graham_2015_n116
+  title: Bentham or Aristotle in the Development Process? An Empirical Investigation of Capabilities and
+    Subjective Well-Being
+  doi: 10.1016/j.worlddev.2014.11.018
+  sha256: 0cabeeb94e7d8bad09a609694859433a234cb31dda67c7e0d1a5cdd2f364a2ac
+  file: Graham_2015_n116.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Gravelle_2002_n17
+  title: 'Income, income inequality and health: what can we learn from aggregate data?'
+  doi: 10.1016/s0277-9536(01)00053-3
+  sha256: 4436b1bb6e8c1e36a250bf12f0f7f0c7b287b3e3928b50f2893f3cd773b79fc6
+  file: Gravelle_2002_n17.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Gravelle_2009_n44
+  title: Income, relative income, and self-reported health in Britain 1979-2000
+  doi: 10.1002/hec.1354
+  sha256: a283fd1446ef8908ccd84e397273777bc0eacb4ac6895521cfa2c2abc1064ec8
+  file: Gravelle_2009_n44.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Guriev_2009_n47
+  title: (Un)Happiness in Transition
+  doi: 10.1257/089533009788430535
+  sha256: 890d844c5ac51bb38f8e0c38ae44c4c6737bab1e591f88ec6da031266301b65b
+  file: Guriev_2009_n47.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Haddad_2022_n182
+  title: Does Income Class Affect Life Satisfaction? New Evidence from Cross-Country Microdata
+  doi: 10.3390/socsci11060262
+  sha256: f20f37908fb19135b2bbe9ce86415b141d9351b3cf7f78cfcad8b9ca2d62d00f
+  file: Haddad_2022_n182.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Hagerty_2003_n23
+  title: 'Wealth and Happiness Revisited: Growing National Income Does Go with Greater Happiness'
+  doi: 10.1023/a:1024790530822
+  sha256: ca034899b0c38cfbac654c83c33d2e82428dc3b8e065af4e99179c05995af340
+  file: Hagerty_2003_n23.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Hopkins_2009_n54
+  title: 'Status, affluence, and inequality: Rank-based comparisons in games of status'
+  doi: 10.1016/j.geb.2009.02.004
+  sha256: 780c6b4cfa6767397603efb8eab77e3824c95ec9a0fbb15522f9022e52e34b77
+  file: Hopkins_2009_n54.pdf
+  decision: exclude
+  reason: 7 - Context
+- key: Hounkpatin_2016_n132
+  title: Does income relate to health due to psychosocial or material factors? Consistent support for
+    the psychosocial hypothesis requires operationalization with income rank not the Yitzhaki Index
+  doi: 10.1016/j.socscimed.2015.12.008
+  sha256: c5bfd179814c2c0777c5474c08b5fe37c13bd961ce1d4fdbe086c0fc3e5f5a9f
+  file: Hounkpatin_2016_n132.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: I_2023_n200
+  title: 'The impact of financial insecurity on self-reported health: Europe in cross-national perspective'
+  doi: 10.1016/j.eap.2023.09.038
+  sha256: 6cb6728f5295c495f2a04a8f0888671535a9f175a1a6633efd46b40379467e7b
+  file: I_2023_n200.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Jain_2019_n153
+  title: Can I Sustain My Happiness? A Review, Critique and Research Agenda for Economics of Happiness
+  doi: 10.3390/su11226375
+  sha256: 92a1fe2f94a9e4a7a9e11fb5c89474cf5ca70f5b1bc658098222d91b1d14e005
+  file: Jain_2019_n153.pdf
+  decision: exclude
+  reason: 3 - Study Design
+- key: Kung_2022_n183
+  title: 'Economic gradients in loneliness, social isolation and social support: Evidence from the UK
+    Biobank'
+  doi: 10.1016/j.socscimed.2022.115122
+  sha256: 5c581522e8ce389d4508403d714ef8543d9d18acf085aa1572a04f03368f284d
+  file: Kung_2022_n183.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Layard_2010_n61
+  title: Does relative income matter? Are the critics right?
+  doi: 10.1093/acprof:oso/9780199732739.003.0006
+  sha256: 25ade197145f4abf7ef3d6961f690d256b9275ec9db86d0d6afdc4fac14dbc66
+  file: Layard_2010_n61.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Lenhart_2017_n139
+  title: Do Higher Minimum Wages Benefit Health? Evidence From the UK
+  doi: 10.1002/pam.22006
+  sha256: 933be3b8a56de0faff69b6af248a7c87d070dc399eec894f08e84ebb6568fd8e
+  file: Lenhart_2017_n139.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Lindahl_2005_n33
+  title: Estimating the Effect of Income on Health and Mortality Using Lottery Prizes as an Exogenous
+    Source of Variation in Income
+  doi: 10.3368/jhr.xl.1.144
+  sha256: 88f1118089b465a513f0198ddf69a0ce93698625c2a71995db525c3fe2b375ec
+  file: Lindahl_2005_n33.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Long_2021_n172
+  title: Individual Subjective Well-Being during the COVID-19 Pandemic
+  doi: 10.3390/su13147816
+  sha256: 445d1e7781d6028bd095f4af701b38478066484f26ecd98840d7d42e2c3b1b64
+  file: Long_2021_n172.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Macchia_2020_n165
+  title: 'Buying Happiness in an Unequal World: Rank of Income More Strongly Predicts Well-Being in More
+    Unequal Countries'
+  doi: 10.1177/0146167219877413
+  sha256: a187f4b760bd132bd5322e765e604b06d3b1cb33e81dfbe77814bea9d3b9f582
+  file: Macchia_2020_n165.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Milln_2013_n91
+  title: 'Determinants of job satisfaction: a European comparison of self-employed and paid employees'
+  doi: 10.1007/s11187-011-9380-1
+  sha256: 0d5a97f190cedc0cac3079435a86f252e819642187a7af135b213606ecfa5204
+  file: Milln_2013_n91.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: MilovanskaFarrington_2022_n192
+  title: Happiness, domains of life satisfaction, perceptions, and valuation differences across genders
+  doi: 10.1016/j.actpsy.2022.103720
+  sha256: f61e91a5d7ec72dd01e4f34e18c58cea72da585112a4a923796d53d3852886e7
+  file: MilovanskaFarrington_2022_n192.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Muffels_2013_n94
+  title: 'Capabilities and Choices: Do They Make Sense for Understanding Objective and Subjective Well-Being?
+    An Empirical Test of Sen''s Capability Framework on German and British Panel Data'
+  doi: 10.1007/s11205-011-9978-3
+  sha256: 13a1536c55c763122e39ce63f2a5f109257455c22032c3a6551c4dcb812375bb
+  file: Muffels_2013_n94.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Ockenfels_2015_n122
+  title: Bonus Payments and Reference Point Violations
+  doi: 10.1287/mnsc.2014.1949
+  sha256: 53d69106a1b3136adf3758e6160a2804d385baa7524915988fc4ffb9d5cd9943
+  file: Ockenfels_2015_n122.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: P_2024_n209
+  title: 'The econometrics of happiness: Are we underestimating the returns to education and income?'
+  doi: 10.1016/j.jpubeco.2023.105052
+  sha256: 4775c13054da696d7eabc2ba1a73b119989c7715488f615416af1595797e6526
+  file: P_2024_n209.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Papazoglou_2020_n168
+  title: 'Revisiting the effect of income on health in Europe: evidence from the 8th round of the European
+    social survey'
+  doi: 10.1007/s11205-019-02193-x
+  sha256: fc518e43d6238a1cc85602b6876985c7c9536450eb48b5858909b93771a8bf4e
+  file: Papazoglou_2020_n168.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Pedersen_2011_n69
+  title: Happiness in Europe Cross-country differences in the determinants of satisfaction with main activity
+  doi: 10.1016/j.socec.2010.10.004
+  sha256: 6e2c9aba9c4c4d36f71ceba9420b36127346bfc8e45333cea9ba7e4276f0d231
+  file: Pedersen_2011_n69.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Poggi_2014_n112
+  title: Within-Establishment Wage Inequality and Satisfaction
+  doi: 10.5018/economics-ejournal.ja.2014-4
+  sha256: 24314a01f4553b55b2a29a7bad43c7520e325bb9628f6819dd62ac20fdcc3751
+  file: Poggi_2014_n112.pdf
+  decision: exclude
+  reason: 7 - Context
+- key: Richards_2016_n133
+  title: 'For Whom Money Matters Less: Social Connectedness as a Resilience Resource in the UK'
+  doi: 10.1007/s11205-014-0858-5
+  sha256: 8bfc40191741b10b84e0f9e071c31ad0bcad2bd059a2ddab8c5ad999b3daaf20
+  file: Richards_2016_n133.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Sacks_2012_n81
+  title: The new stylized facts about income and subjective well-being
+  doi: 10.1037/a0029873
+  sha256: 16aee38c2c58a5f68b9fe22af836045e44ba183042233b4ed912df5f54ea038e
+  file: Sacks_2012_n81.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Schurer_2014_n110
+  title: 'Socio-economic inequalities in bodily pain over the life cycle: longitudinal evidence from Australia,
+    Britain and Germany'
+  doi: 10.1111/rssa.12058
+  sha256: 43f82d89f49c0e96efb1008878dd08ed3e9dd1d762f3d1e21ed08aea8eab4854
+  file: Schurer_2014_n110.pdf
+  decision: exclude
+  reason: 7 - Context
+- key: Senik_2009_n50
+  title: Direct evidence on income comparisons and their welfare effects
+  doi: 10.1016/j.jebo.2009.04.019
+  sha256: b45137f1bba9d896eeb801d634c1dd235b605eabeb763e6a20cd777f1cb60219
+  file: Senik_2009_n50.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Serwinski_2016_n129
+  title: Associations between hair cortisol concentration, income, income dynamics and status incongruity
+    in healthy middle-aged women
+  doi: 10.1016/j.psyneuen.2016.02.008
+  sha256: 3ff4d7739f9152be6718be2522343ff3a46108920843be178067639325e73333
+  file: Serwinski_2016_n129.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Shiels_2011_n74
+  title: Accelerated Telomere Attrition Is Associated with Relative Household Income, Diet and Inflammation
+    in the pSoBid Cohort
+  doi: 10.1371/journal.pone.0022521
+  sha256: 712da691900e79081fdccfa6faeda9f2d71221ea30cfeddd89af18ba647311cf
+  file: Shiels_2011_n74.pdf
+  decision: exclude
+  reason: 7 - Context
+- key: Skott_2005_n32
+  title: Fairness as a source of hysteresis in employment and relative wages
+  doi: 10.1016/j.jebo.2003.11.011
+  sha256: bb181e6635a467880a6a852e2194b678bb5e75505c186b4e3ff47fa6cf6740b1
+  file: Skott_2005_n32.pdf
+  decision: exclude
+  reason: 3 - Study Design
+- key: Stark_2015_n114
+  title: 'A bitter choice turned sweet: How acknowledging individuals'' concern at having a low relative
+    income serves to align utilitarianism and egalitarianism'
+  doi: 10.1007/s00191-015-0396-6
+  sha256: c06c8288973a4a049b43bc4723e933b2fc6e56d98cad1668b47b1e6806aa4a6e
+  file: Stark_2015_n114.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Stark_2020_n163
+  title: A methodological rejoinder to Does income relate to health due to psychosocial or material factors?"
+  doi: 10.1016/j.socscimed.2020.112829
+  sha256: fad446dae86f03b9113d11e29992f36824913393fd92d3143ceffaccfdd1b7bd
+  file: Stark_2020_n163.pdf
+  decision: exclude
+  reason: 3 - Study Design
+- key: Stevenson_2013_n89
+  title: 'Subjective Well-Being and Income: Is There Any Evidence of Satiation?'
+  doi: 10.1257/aer.103.3.598
+  sha256: 3ceca83fbd94e1984ff60e497b42d88fc4b5a0452430de4bf44179b164cbd63e
+  file: Stevenson_2013_n89.pdf
+  decision: exclude
+  reason: 4 - Outcomes
+- key: Stutzer_2004_n30
+  title: The role of income aspirations in individual happiness
+  doi: 10.1016/j.jebo.2003.04.003
+  sha256: 754bb6dd14f9082c115f53fd151e3983719cafdcadcd08bfa3f13a318df1bd56
+  file: Stutzer_2004_n30.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: T_2023_n202
+  title: The relationships between income, life satisfaction and emotional well-being in european countries
+    differing in wealth
+  doi: 10.1002/ijop.12935
+  sha256: 028d39e1058c776e79f6c2294ce554a7cda72dbaf96642ae4d8a70da0f9fcbe8
+  file: T_2023_n202.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: T_2023_n204
+  title: The relationships between income, life satisfaction and emotional well-being in european countries
+    differing in wealth
+  doi: 10.1002/ijop.12935
+  sha256: 028d39e1058c776e79f6c2294ce554a7cda72dbaf96642ae4d8a70da0f9fcbe8
+  file: T_2023_n204.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Tella_2008_n40
+  title: Gross national happiness as an answer to the Easterlin Paradox?
+  doi: 10.1016/j.jdeveco.2007.06.008
+  sha256: deed804967f6da0ed1e067f5b8bd0ff74188b015deec49335ce2b2f4441b4d53
+  file: Tella_2008_n40.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Toshkov_2022_n193
+  title: The Relationship Between Age and Happiness Varies by Income
+  doi: 10.1007/s10902-021-00445-7
+  sha256: 0d5d37b78ce786d55b73c40d6a6047e8a480feca625b73351ba0fa129de74024
+  file: Toshkov_2022_n193.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Whelan_2007_n37
+  title: Income, deprivation and economic stress in the enlarged European Union
+  doi: 10.1007/s11205-006-9051-9
+  sha256: 322b4c513dbfb6cb03230ad925e230b13f3a2c7b9340a977a8d9ae9e5de93993
+  file: Whelan_2007_n37.pdf
+  decision: exclude
+  reason: 5 - Population
+- key: Yasar_2018_n151
+  title: 'Subjective well-being and income: a compromise between Easterlin paradox and its critiques'
+  doi: 10.5018/economics-ejournal.ja.2018-43
+  sha256: 06df4a97c257c022ed0888fac58258eba25e031a28371146462041f46634af9f
+  file: Yasar_2018_n151.pdf
+  decision: exclude
+  reason: 6 - Location
+- key: Zhang_2023_n201
+  title: Research on the heterogeneous effects of residents’ income on mental health
+  doi: 10.3934/mbe.2023234
+  sha256: 42cbf6733719cf4baac691357541ce22a3545dfbd3f8f24232037f39be871757
+  file: Zhang_2023_n201.pdf
+  decision: exclude
+  reason: 5 - Population

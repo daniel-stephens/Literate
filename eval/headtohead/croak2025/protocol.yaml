@@ -1,0 +1,54 @@
+# Answer key, part 1: the protocol of the published review, taken from its text and supplement.
+# Source: Croak B, Grover LE, Wessely S, Kharicha K, Lamb D, Stevelink SAM (2025). Relative income
+# and its relationship with mental health in UK employees: A systematic review. PLOS ONE
+# 20(4):e0320402 (CC BY). Criteria: "Study selection criteria" and the coded exclusion reasons of
+# S4 File. Questions mirror columns of Table 1 / S5 File.
+provisional: false
+review_question: How is relative income defined and measured, and how does it relate to mental
+  health, in employed adults in the United Kingdom?
+questions:
+- id: Q1
+  text: What is the study design (for example cross-sectional, longitudinal panel, qualitative)?
+  answer_type: text
+- id: Q2
+  text: What data source does the study use (name of the survey, cohort or sample)?
+  answer_type: text
+- id: Q3
+  text: Which years or survey waves are analysed?
+  answer_type: text
+- id: Q4
+  text: What is the total sample size or number of observations?
+  answer_type: text
+- id: Q5
+  text: How is relative income defined and measured (the exposure of interest)?
+  answer_type: text
+- id: Q6
+  text: What reference group is a person's income compared with?
+  answer_type: text
+- id: Q7
+  text: Which mental health or wellbeing outcome is measured, and with what instrument?
+  answer_type: text
+- id: Q8
+  text: What is the main finding on the relationship between relative income and the mental health or
+    wellbeing outcome?
+  answer_type: text
+inclusion:
+- id: I1
+  text: The study is original, peer-reviewed research or high-quality grey literature (for example
+    from a government source), published in English.
+- id: I2
+  text: The study reports at least one of (a) a conceptualisation or clear definition of relative
+    income, or (b) the relationship between relative income and mental health, wellbeing or quality
+    of life outcomes.
+- id: I3
+  text: The study population is adults aged 18 or over in paid employment.
+- id: I4
+  text: The study is of people in the United Kingdom.
+exclusion:
+- id: E1
+  text: 'Study design: a systematic review or meta-analysis, protocol, pilot study, conference paper or
+    abstract, PhD dissertation, editorial, case study or book chapter, or a research article that is
+    not peer-reviewed.'
+- id: E2
+  text: 'Context: the study discusses relative income in the absence of mental health, wellbeing or
+    quality of life (for example relative income and consumer behaviour).'
