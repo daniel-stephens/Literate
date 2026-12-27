@@ -189,9 +189,12 @@ def runtime_chooser(
     return runtime_for
 
 
-def busy(slug: str) -> TransitionError:
-    """The refusal of a write while a job of the project is queued or running (409)."""
-    return TransitionError(f"a scoping run is in progress for {slug!r}; wait for it")
+def busy() -> TransitionError:
+    """The refusal of a write while a job of the project is queued or running (409), in the words
+    the page shows the person."""
+    return TransitionError(
+        "The agent's run is still in progress. Wait for it to finish, then try again."
+    )
 
 
 class JobManager(Protocol):
@@ -220,6 +223,11 @@ class JobManager(Protocol):
     def status(self, slug: str, job_id: str) -> dict[str, Any]:
         """The job's state (``running``, ``done`` or ``failed``) and, once ended, its result and
         error (:class:`JobNotFoundError` for an unknown job)."""
+        ...
+
+    def running(self, slug: str) -> dict[str, Any] | None:
+        """The project's queued or running job (``job_id``, ``name``, ``stage``), for which writes
+        are refused; ``None`` when there is none."""
         ...
 
     def refuse_if_busy(self, slug: str) -> None:

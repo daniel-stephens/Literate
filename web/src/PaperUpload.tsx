@@ -1,11 +1,11 @@
 // The person's own PDFs in the paper library (SPEC §3.8). Uploading works from the start of a
 // review, not only at Gather's Upload step: the Project and Scoping pages show this card, and the
 // Gather page shows it beside the steps. Each file is uploaded and ingested on its own request.
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useVisibleRows } from "./components/visibleRows";
 import { api, PAPER_CHANGED, type Paper, type UploadResult } from "./api";
 import PaperViewer, { origin } from "./PaperViewer";
-import { useCanAct, cannot } from "./access";
+import { Held, useCanAct, cannot } from "./access";
 
 type Item = UploadResult["items"][number];
 
@@ -73,16 +73,20 @@ export function UploadControl(props: UploadHookProps) {
 function UploadButton({ person, progress, upload }: { person: string; progress: string | null; upload: (files: File[]) => Promise<void> }) {
   const input = useRef<HTMLInputElement>(null);
   const named = useCanAct(person);
+  const held = useContext(Held);
   return (
     <>
-      <label className={`add-pdfs${named && progress === null ? "" : " disabled"}`} title={named ? undefined : cannot("upload")}>
+      <label
+        className={`add-pdfs${named && held === null && progress === null ? "" : " disabled"}`}
+        title={named ? (held ?? undefined) : cannot("upload")}
+      >
         <input
           ref={input}
           type="file"
           accept="application/pdf,.pdf"
           multiple
           aria-label="PDF files"
-          disabled={!named || progress !== null}
+          disabled={!named || held !== null || progress !== null}
           onChange={(e) => {
             const files = [...(e.target.files ?? [])];
             if (files.length > 0)

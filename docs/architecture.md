@@ -1002,7 +1002,7 @@ in the server's words.
 The routes' logic is in `literate.api` (no web framework); the Django server declares them under
 `/api` (`literate_server.routes`, `docs/port/routes.md`). Until H10-6b a FastAPI app
 (`literate.api.app`, served by `literate serve`) declared them too. Routes: `POST /projects` (like `new`), `GET /projects`,
-`GET /projects/{slug}` (like `status --json`), `GET /projects/{slug}/checkpoints/{checkpoint}` (like
+`GET /projects/{slug}` (like `status --json`, plus `job`: the queued or running job, during which writes are refused, or null), `GET /projects/{slug}/checkpoints/{checkpoint}` (like
 `show --json`), `POST .../approve` and `POST .../send-back` (body `by`, and `note`),
 `PUT /projects/{slug}/checkpoints/scoping/protocol` (body `by`, `text`; like `edit`),
 `GET /projects/{slug}/chat?limit=` and `GET /projects/{slug}/events`. `status_view` and `draft_view`

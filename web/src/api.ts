@@ -11,6 +11,14 @@ export type Status =
   | "sent_back"
   | "failed";
 
+/** A job the server has queued or is running for a project. */
+export interface RunningJob {
+  job_id: string;
+  /** What it does, as the server names it: "run scoping", "try the criteria". */
+  name: string;
+  stage: string;
+}
+
 export interface ProjectStatus {
   slug: string;
   name: string;
@@ -29,6 +37,9 @@ export interface ProjectStatus {
   send_back_notes: string[];
   /** Why the current checkpoint failed, while it is failed (absent from older servers). */
   failure_reason?: string | null;
+  /** The job running for the project, null when there is none: until it ends the server refuses
+   * every write (409), also once the draft awaits review (#953). Absent from older servers. */
+  job?: RunningJob | null;
   /** Whether the server searches databases (`LITERATE_SEARCH=on`); absent from older servers, which search. */
   search?: boolean;
   /** The caller's role in the project (H12-2b); absent from older servers, where anyone may write. */

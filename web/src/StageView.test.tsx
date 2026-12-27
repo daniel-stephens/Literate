@@ -462,6 +462,75 @@ describe("StageView", () => {
     });
   });
 
+  describe("while a job runs (#953)", () => {
+    const DRAFTING = { job_id: "job-0001", name: "run scoping", stage: "scoping" };
+    const BUSY = "The agent's run is still in progress. Wait for it to finish, then try again.";
+    /** The API with a job that ends when `job.ended` is set, as the server has it. */
+    function withJob(current: { status: ProjectStatus }, job: { ended: boolean }): Handler {
+      const base = scopingAwaitingReview(current);
+      return (method, path, body) => {
+        if (path === "/projects/demo/jobs/job-0001")
+          return [200, job.ended ? { job_id: "job-0001", state: "done", result: { ok: true } } : { job_id: "job-0001", state: "running" }];
+        return base(method, path, body);
+      };
+    }
+
+    it("holds back every write on Scoping, says why, and gives them back when the job ends", async () => {
+      const current = { status: status({ papers: 2, job: DRAFTING }) };
+      const job = { ended: false };
+      mockApi(withJob(current, job));
+      render(<StageView slug="demo" person="dana" />);
+      const approve = await screen.findByRole("button", { name: "Approve scoping" });
+      const dock = screen.getByRole("group", { name: "Your decision" });
+      expect(dock).toHaveTextContent("The agent is still writing the draft. You can decide once it has finished.");
+      await userEvent.type(screen.getByLabelText("Note for the agent"), "add cost");
+      const others = [
+        screen.getByRole("button", { name: "Send back" }),
+        screen.getByRole("button", { name: "Edit protocol" }),
+        screen.getByRole("button", { name: "Try the criteria on 2 papers" }),
+        screen.getByLabelText("PDF files"),
+      ];
+      for (const control of [approve, ...others]) expect(control).toBeDisabled();
+      // the job ends with no event to say so: the page has followed the job itself
+      job.ended = true;
+      current.status = status({ papers: 2, job: null });
+      await waitFor(() => expect(approve).toBeEnabled(), { timeout: 3000 });
+      for (const control of others) expect(control).toBeEnabled();
+      expect(dock).not.toHaveTextContent("still writing");
+    });
+
+    it("holds back writing the protocol yourself before a draft", async () => {
+      const current = { status: status({ status: "not_started", job: { ...DRAFTING, name: "explore scoping" } }) };
+      mockApi(withJob(current, { ended: false }));
+      render(<StageView slug="demo" person="dana" />);
+      expect(await screen.findByRole("button", { name: "Write the protocol yourself" })).toBeDisabled();
+      expect(screen.getByText("The agent is still exploring directions. You can go on once it has finished.")).toBeInTheDocument();
+    });
+
+    it("says a refusal plainly, reads the status again and then waits for the job", async () => {
+      const current = { status: status() };
+      const job = { ended: false };
+      const base = withJob(current, job);
+      mockApi((method, path, body) => {
+        if (method === "POST" && path.endsWith("/approve")) {
+          current.status = status({ job: DRAFTING }); // it began after the page was read
+          return [409, { detail: BUSY }];
+        }
+        return base(method, path, body);
+      });
+      render(<StageView slug="demo" person="dana" />);
+      const approve = await screen.findByRole("button", { name: "Approve scoping" });
+      await userEvent.click(approve);
+      expect(await screen.findByText(/still writing the draft/)).toBeInTheDocument(); // the new status is in
+      expect(screen.getByRole("alert")).toHaveTextContent(BUSY); // and did not wipe the reason
+      expect(approve).toBeDisabled();
+      job.ended = true;
+      current.status = status();
+      await waitFor(() => expect(approve).toBeEnabled(), { timeout: 3000 });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument(); // over with the job
+    });
+  });
+
   it("edits the protocol and keeps the text when it is invalid", async () => {
     const current = { status: status() };
     const base = scopingAwaitingReview(current);

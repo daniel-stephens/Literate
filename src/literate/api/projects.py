@@ -148,10 +148,13 @@ def list_projects(ctx: ApiContext) -> dict[str, Any]:
 
 
 def status(ctx: ApiContext, slug: str) -> dict[str, Any]:
-    """``GET /projects/{slug}``: where the project is and what it has done and spent."""
+    """``GET /projects/{slug}``: where the project is, what it has done and spent, and the ``job``
+    running for it (``None`` when there is none), while which the server refuses writes."""
     validate_slug(slug)  # no lock is taken for a name that cannot be a project
     with ctx.locked(slug):  # building the machine may repair the project's meta: serialise it
-        return status_view(ctx.store(slug))
+        view = status_view(ctx.store(slug))
+        # read after the stage: a draft ready for the person never comes with a job missed
+        return {**view, "job": ctx.projects.running(slug)}
 
 
 def show(ctx: ApiContext, slug: str, checkpoint: str) -> dict[str, Any]:

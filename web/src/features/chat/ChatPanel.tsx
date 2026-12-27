@@ -11,7 +11,9 @@ import { RUNTIME_LABEL, useReviewConfig } from "../../reviewConfig";
 import type { PaperOnScreen } from "../../reviewView";
 import { stageIndex, stageOf } from "../../stages";
 import { useLoadOrder } from "../../data/useLoadOrder";
-import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "../../api";
+import { api, ApiError, type Attachment, type ChatMessage, type ProposedAction, type RunningJob, type Status } from "../../api";
+import { runningNote } from "../../runningJob";
+import { useJob } from "../../useJob";
 import { useProjectBursts } from "../../events";
 
 const POLL_MS = 1000;
@@ -53,7 +55,7 @@ function keepHidden(cramped: boolean, hidden: boolean): void {
 
 /** `viewing` is the stage shown beside the chat; null means the project's current stage. `person`
  * is who attaches documents (the chat itself needs no name). */
-type Place = { checkpoint: string; status: Status } | null;
+type Place = { checkpoint: string; status: Status; job?: RunningJob | null } | null;
 /** The scoping interview is open: a message talks to it (before the draft awaits review). */
 const interviewing = (at: Place) => at?.checkpoint === "scoping" && at.status !== "awaiting_review" && at.status !== "approved";
 /** A scoping draft awaits review: a message asks the agent to revise it. */
@@ -77,7 +79,7 @@ export default function ChatPanel({
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [place, setPlace] = useState<{ checkpoint: string; status: Status } | null>(null);
+  const [place, setPlace] = useState<Place>(null);
   const placeLoads = useLoadOrder();
   const historyLoads = useLoadOrder();
   const [jobId, setJobId] = useState<string | null>(null);
@@ -139,6 +141,12 @@ export default function ChatPanel({
   // on Scoping with a draft to check: the state the Ink mock-up's agent panel was signed off in
   const checking = revisable && onScoping;
 
+  // a job this panel did not start (a direction's draft, another tab, before a reload): on Scoping
+  // its buttons wait for it too, as the server would refuse them (#953)
+  const other = jobId === null && place?.checkpoint === "scoping" ? (place.job ?? null) : null;
+  useJob(slug, other?.job_id ?? null, () => setRevision((n) => n + 1), true);
+  const blocked = sending || jobId !== null || other !== null;
+
   useEffect(() => {
     // a newer read does not drop these, so a run's events cannot keep them old (#890)
     const placeLoad = placeLoads.start(slug);
@@ -146,7 +154,7 @@ export default function ChatPanel({
     api
       .status(slug)
       .then((loaded) => {
-        if (placeLoad.take()) setPlace({ checkpoint: loaded.checkpoint, status: loaded.status });
+        if (placeLoad.take()) setPlace({ checkpoint: loaded.checkpoint, status: loaded.status, job: loaded.job });
       })
       .catch((err: Error) => {
         // a failure shows only if no later read has started: that one may still answer (#890 R1-3)
@@ -171,7 +179,7 @@ export default function ChatPanel({
   // "open" covers anything recorded before the stream started
   // once per burst of events (H14-3c): a run records several at once
   useProjectBursts(slug, (kinds) => {
-    if (kinds.some((kind) => kind === "agent.run" || kind === "open" || kind.startsWith("stage."))) setRevision((n) => n + 1);
+    if (kinds.some((kind) => kind === "agent.run" || kind === "open" || kind === "job.queued" || kind.startsWith("stage."))) setRevision((n) => n + 1);
   });
 
   useEffect(() => {
@@ -295,6 +303,12 @@ export default function ChatPanel({
       });
   }, [fresh, canWrite, slug]);
 
+  /** Say why the server refused; when the review is not as shown here (409), read it again too. */
+  function refused(err: unknown) {
+    setError((err as Error).message);
+    if (err instanceof ApiError && err.status === 409) setRevision((n) => n + 1);
+  }
+
   /** The person agrees with the agent's restatement: the held question is posted, no model call. */
   async function confirm() {
     if (confirming || sending) return;
@@ -305,7 +319,7 @@ export default function ChatPanel({
       setPending(false);
       setRevision((n) => n + 1);
     } catch (err) {
-      setError((err as Error).message);
+      refused(err);
     } finally {
       setConfirming(false);
     }
@@ -315,7 +329,7 @@ export default function ChatPanel({
    * the conversation, which is not rewound. */
   async function saveAnswer(time: string) {
     const wording = rewording.trim();
-    if (sending || jobId !== null || wording === "") return;
+    if (blocked || wording === "") return;
     setSending(true);
     setError(null);
     try {
@@ -326,7 +340,7 @@ export default function ChatPanel({
       setEditingAt(null);
       setRevision((n) => n + 1);
     } catch (err) {
-      setError((err as Error).message); // the wording stays in the form
+      refused(err); // the wording stays in the form
     } finally {
       setSending(false);
     }
@@ -355,7 +369,7 @@ export default function ChatPanel({
       await api.detach(slug, person.trim(), name);
       setAttached((current) => current.filter((a) => a.name !== name));
     } catch (err) {
-      setError((err as Error).message);
+      refused(err);
     }
   }
 
@@ -373,7 +387,7 @@ export default function ChatPanel({
 
   async function send(event?: React.FormEvent) {
     event?.preventDefault();
-    if (sending || jobId !== null || text.trim() === "") return;
+    if (blocked || text.trim() === "") return;
     const message = text;
     setSending(true);
     setProposed(null);
@@ -417,7 +431,7 @@ export default function ChatPanel({
       setRevising(false);
       setText(message);
       setRevision((n) => n + 1);
-      setError((err as Error).message);
+      refused(err);
     } finally {
       setSending(false);
     }
@@ -425,7 +439,7 @@ export default function ChatPanel({
 
   /** Start the draft from the conversation so far; a message in the box goes with it. */
   async function draft() {
-    if (sending || jobId !== null) return;
+    if (blocked) return;
     const message = text.trim();
     setSending(true);
     setProposed(null);
@@ -435,7 +449,7 @@ export default function ChatPanel({
       setText("");
       setJobId((await api.runScoping(slug, message)).job_id);
     } catch (err) {
-      setError((err as Error).message);
+      refused(err);
     } finally {
       setSending(false);
     }
@@ -443,7 +457,7 @@ export default function ChatPanel({
 
   /** Ask for directions instead of a draft: the message, if any, says what interests the person. */
   async function explore() {
-    if (sending || jobId !== null) return;
+    if (blocked) return;
     const message = text.trim();
     setSending(true);
     setProposed(null);
@@ -455,7 +469,7 @@ export default function ChatPanel({
       setJobId((await api.explore(slug, message)).job_id);
     } catch (err) {
       setExploring(false);
-      setError((err as Error).message);
+      refused(err);
     } finally {
       setSending(false);
     }
@@ -518,7 +532,7 @@ export default function ChatPanel({
         >
           <textarea aria-label="Your answer" value={rewording} autoFocus onChange={(e) => setRewording(e.target.value)} />
           <span className="message-edit-buttons">
-            <button type="submit" className="small" disabled={sending || jobId !== null || rewording.trim() === "" || rewording.trim() === m.text}>
+            <button type="submit" className="small" disabled={blocked || rewording.trim() === "" || rewording.trim() === m.text}>
               Save
             </button>
             <button
@@ -642,7 +656,7 @@ export default function ChatPanel({
             <span className="confirm-buttons">
               <button
                 type="button"
-                disabled={confirming}
+                disabled={confirming || other !== null}
                 onClick={() => void confirm()}
               >
                 Yes, that&apos;s right
@@ -750,7 +764,7 @@ export default function ChatPanel({
                   type="button"
                   className="secondary attach"
                   aria-label="Attach documents"
-                  disabled={attaching}
+                  disabled={attaching || other !== null}
                   title="Attach your own documents (PDF, Word, .txt, .md): the agent reads them when it drafts, chats or explores"
                   onClick={() => picker.current?.click()}
                 >
@@ -762,7 +776,7 @@ export default function ChatPanel({
               <button
                 type="button"
                 className="secondary"
-                disabled={sending || jobId !== null}
+                disabled={blocked}
                 title="Not sure yet? Get a few directions to choose from, each with a quick search"
                 onClick={() => void explore()}
               >
@@ -773,7 +787,7 @@ export default function ChatPanel({
               <button
                 type="button"
                 className={ready ? undefined : "secondary"}
-                disabled={sending || jobId !== null}
+                disabled={blocked}
                 title={
                   ready
                     ? "The agent has what it needs: draft the protocol from this conversation"
@@ -787,7 +801,7 @@ export default function ChatPanel({
             <button
               type="submit"
               className={scoping && ready ? "secondary" : undefined}
-              disabled={sending || jobId !== null || text.trim() === ""}
+              disabled={blocked || text.trim() === ""}
             >
               {sending
                 ? "Waiting for the reply…"
@@ -801,7 +815,12 @@ export default function ChatPanel({
         </div>
       </form>
       {/* what to do with the draft is said here, at the foot, not in the head's hint */}
-      {checking && jobId === null && (
+      {other !== null && (
+        <p className="chat-ready waiting" role="status">
+          {runningNote(other)} You can go on once it has finished.
+        </p>
+      )}
+      {checking && jobId === null && other === null && (
         <p className="chat-ready">
           {canWrite ? "The draft is ready. Approve it or send it back on the left." : "The draft is ready and waits for a decision."}
         </p>

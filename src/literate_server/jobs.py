@@ -155,10 +155,15 @@ class CeleryJobs:
             return {"job_id": job_id, "state": "running"}
         return {"job_id": job_id, "state": row.state, "result": row.result, "error": row.error}
 
+    def running(self, slug: str) -> dict[str, Any] | None:
+        """The project's oldest queued or running job, in any process; ``None`` when it is free."""
+        row = m.JobRow.objects.filter(project__slug=slug, state__in=ACTIVE).order_by("pk").first()
+        return None if row is None else {"job_id": row.job_id, "name": row.name, "stage": row.stage}
+
     def refuse_if_busy(self, slug: str) -> None:
         """Raise (409) while a job of the project is queued or running, in any process."""
-        if m.JobRow.objects.filter(project__slug=slug, state__in=ACTIVE).exists():
-            raise busy(slug)
+        if self.running(slug) is not None:
+            raise busy()
 
     def close(self, timeout: float = 60.0) -> None:
         """Wait until the jobs on this server's file volume have ended (tests, before they empty

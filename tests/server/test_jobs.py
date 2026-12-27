@@ -82,8 +82,12 @@ def test_two_api_instances_agree_on_a_run_and_its_status(
             "/projects/demo/checkpoints/scoping/protocol", json={"by": HUMAN, "text": "x"}
         )
         assert refused.status_code == 409 and "in progress" in refused.json()["detail"]
+        # the status names the job, so the page can hold its buttons back (#953)
+        running = {"job_id": job_id, "name": "wait", "stage": "scoping"}
+        assert server.get("/projects/demo").json()["job"] == running
     _GATE.set()
     assert _wait(other, job_id) == _wait(client, job_id)
+    assert client.get("/projects/demo").json()["job"] is None
     assert _wait(other, job_id)["result"] == "waited"
     assert other.get("/projects/demo/jobs/job-0099").status_code == 404
 
