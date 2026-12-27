@@ -272,7 +272,7 @@ def test_a_run_stopped_by_the_budget_scores_what_was_decided(
 ) -> None:
     """#924 review: the budget runs out part-way through full-text screening (each call is
     refused when its estimate, about $0.007 for a full-text paper on gpt-4.1-mini, would cross
-    it): the run stops there, says so, and scores what was decided, the undecided paper counted
+    it): the run stops there, says so, and scores what was decided, the undecided papers counted
     and shown."""
     monkeypatch.setenv("LITERATE_BUDGET_USD", "0.008")
     result = run_screen(tmp_path / "p", KEY, papers, _runtime, slug="poor", model="gpt-4.1-mini")
@@ -280,8 +280,11 @@ def test_a_run_stopped_by_the_budget_scores_what_was_decided(
     assert "budget" in result.stopped
     ta = result.screening.title_abstract
     assert ta is not None and ta.undecided == 0 and (ta.tp, ta.fn, ta.fp, ta.tn) == (2, 0, 1, 1)
+    # part-way: how many full-text papers fit depends on the size of each call's estimate, the
+    # prompt included, so a longer prompt (#933's) leaves one paper fewer
     ft = result.screening.full_text
-    assert ft is not None and ft.undecided == 1 and ft.papers - ft.undecided == 3
+    assert ft is not None and 0 < ft.undecided < ft.papers
+    assert all(r.agent == FT[r.key] for r in result.full_text if r.agent)  # as the agent decided
     assert [e.run for e in result.cost_estimate] == ["scoping", "filter", "filter.fulltext"]
 
 
