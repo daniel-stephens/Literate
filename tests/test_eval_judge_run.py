@@ -198,14 +198,12 @@ CLI_OUT = {
 
 
 def _cli(monkeypatch: pytest.MonkeyPatch, run: Any) -> Any:
-    import subprocess
-
     monkeypatch.setattr("literate.eval_judge_run.shutil.which", lambda name: "/bin/claude")
     monkeypatch.setattr("literate.eval_judge_run.subprocess.run", run)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-not-real")
     judge = claude_judge()
     assert judge is not None
-    return judge, subprocess
+    return judge
 
 
 def test_the_cli_judge_sends_the_prompt_on_stdin_from_an_empty_folder(
@@ -218,7 +216,7 @@ def test_the_cli_judge_sends_the_prompt_on_stdin_from_an_empty_folder(
         seen.update(kw, args=args, folder=list(Path(kw["cwd"]).iterdir()))
         return SimpleNamespace(returncode=0, stdout=json.dumps(CLI_OUT), stderr="")
 
-    judge, _ = _cli(monkeypatch, run)
+    judge = _cli(monkeypatch, run)
     answer = judge("SYSTEM", "PROMPT")
     args = seen["args"]
     assert "PROMPT" not in args and seen["input"] == "PROMPT"
@@ -270,7 +268,7 @@ def test_each_cli_failure_is_a_judge_error(
         }
         return out[outcome]
 
-    judge, _ = _cli(monkeypatch, run)
+    judge = _cli(monkeypatch, run)
     with pytest.raises(JudgeError, match=re.escape(reason)):
         judge("s", "p")
 
@@ -292,6 +290,12 @@ def test_each_call_is_recorded(tmp_path: Path, papers: Path) -> None:  # noqa: F
     assert (call.model, call.input_tokens, call.output_tokens, call.cost_usd) == ("m-1", 3, 2, 0.5)
     failed = judge_extract(result, folder, lambda s, p: "no json here")["extraction"]
     assert failed.not_measured and failed.calls[0].answer == "no json here"
+
+    def broken(system: str, prompt: str) -> str:
+        raise JudgeError("the judge exited 1: boom")
+
+    failed = judge_extract(result, folder, broken)["extraction"]
+    assert [c.answer for c in failed.calls] == ["failed: the judge exited 1: boom"]
 
 
 def test_a_batch_keeps_only_the_papers_it_showed() -> None:

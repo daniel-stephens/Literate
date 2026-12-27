@@ -100,10 +100,10 @@ def _cli_answer(stdout: str) -> JudgeAnswer:
         data = json.loads(stdout)
     except json.JSONDecodeError as exc:
         raise JudgeError(f"the judge's CLI printed no JSON: {stdout.strip()[:200]}") from exc
+    if isinstance(data, dict) and data.get("is_error"):
+        raise JudgeError(f"the judge's CLI reported an error: {str(data.get('result'))[:200]}")
     if not isinstance(data, dict) or not isinstance(data.get("result"), str):
         raise JudgeError("the judge's CLI printed no 'result'")
-    if data.get("is_error"):
-        raise JudgeError(f"the judge's CLI reported an error: {data['result'][:200]}")
     found = data.get("usage")
     usage: dict[str, Any] = found if isinstance(found, dict) else {}
     models = data.get("modelUsage")
@@ -167,7 +167,7 @@ class Measure(BaseModel):
     value: Any = None
     not_measured: str | None = None
     calls: list[JudgeCall] = []
-    """Every call made for the measure, a failed one's answer included."""
+    """Every call made for the measure; a call that failed keeps its error as its answer."""
 
 
 class JudgeReport(BaseModel):
@@ -193,9 +193,13 @@ def _measure(judge: Judge | None, run: Callable[[Judge], Any]) -> Measure:
     calls: list[JudgeCall] = []
 
     def recorded(system: str, prompt: str) -> JudgeAnswer:
-        raw = judge(system, prompt)
-        answer = raw if isinstance(raw, JudgeAnswer) else JudgeAnswer(text=raw)
         sha = hashlib.sha256(f"{system}\n\n{prompt}".encode()).hexdigest()
+        try:
+            raw = judge(system, prompt)
+        except JudgeError as exc:
+            calls.append(JudgeCall(prompt_sha256=sha, answer=f"failed: {exc}"))
+            raise
+        answer = raw if isinstance(raw, JudgeAnswer) else JudgeAnswer(text=raw)
         calls.append(
             JudgeCall(prompt_sha256=sha, **answer.model_dump(exclude={"text"}), answer=answer.text)
         )
@@ -327,6 +331,11 @@ def judge_screen(
         store = ProjectFlow.open(root, result.slug).store
     except Exception as exc:  # the project of the result must be there to read the papers
         raise EvalError(f"cannot open the run's project {result.slug}: {exc}") from exc
+    lacking = sorted({r.key for r in sample} - ids.keys())
+    if lacking:
+        raise EvalError(
+            f"the key {key.name} has no paper {', '.join(lacking)}: judge with the run's key"
+        )
     texts = ["\n".join(p.text for p in store.read_pages(ids[r.key])) for r in sample]
     protocol = protocol_from_yaml(key.protocol)
     criteria = "\n".join(f"- {c.id}: {c.text}" for c in (*protocol.inclusion, *protocol.exclusion))
