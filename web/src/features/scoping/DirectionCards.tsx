@@ -24,12 +24,15 @@ interface Props {
   onStarted: (message: string) => void;
   /** A draft was started from a direction: the page shows where the draft will be (H14-1d). */
   onDrafting?: () => void;
+  /** A run could not be started. */
   onError: (message: string) => void;
+  /** A run failed: said only here, so it stays until the person does something else. */
+  onFailed: (message: string) => void;
 }
 
 const SCOPE_LABEL = { narrow: "Narrow", medium: "Medium", broad: "Broad" } as const;
 
-export default function DirectionCards({ slug, person, revision, canDraft, folded, none, onStarted, onDrafting, onError }: Props) {
+export default function DirectionCards({ slug, person, revision, canDraft, folded, none, onStarted, onDrafting, onError, onFailed }: Props) {
   const [found, setFound] = useState<Directions | null>(null);
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<Paper | null>(null);
@@ -40,7 +43,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
 
   // a failed explore leaves the stage as it was, so only the job says why: report it
   useJob(slug, job?.id ?? null, (message) => {
-    if (message) onError(`${job?.what ?? "The run"} failed: ${message.replace(/^The run stopped: /, "")}`);
+    if (message) onFailed(`${job?.what ?? "The run"} failed: ${message.replace(/^The run stopped: /, "")}`);
     setJob(null);
   });
 

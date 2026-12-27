@@ -512,6 +512,42 @@ describe("StageView", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent("no answer"); // the failed read is said
     });
 
+    it("keeps why exploring failed on screen after the status is read again, until the next action", async () => {
+      const exploring = { ...DRAFTING, name: "explore scoping" };
+      const current = { status: status({ status: "not_started" }) };
+      const base = scopingAwaitingReview(current);
+      let ended = false;
+      let runs = 0;
+      mockApi((method, path, body) => {
+        if (method === "GET" && path.endsWith("/checkpoints/scoping")) return [200, { slug: "demo", checkpoint: "scoping", version: null }];
+        if (path.endsWith("/checkpoints/scoping/directions")) return [200, { version: null, request: null, notes: null, directions: [] }];
+        if (method === "POST" && path.endsWith("/scoping/explore")) {
+          runs += 1;
+          const job_id = `job-000${runs}`;
+          current.status = status({ status: "not_started", job: { ...exploring, job_id } });
+          return [202, { job_id }];
+        }
+        if (path === "/projects/demo/jobs/job-0001" && ended) {
+          current.status = status({ status: "not_started", job: null });
+          return [200, { job_id: "job-0001", state: "done", result: { ok: false, stop_reason: "invalid_output", reason: "fewer than two directions" } }];
+        }
+        if (path.startsWith("/projects/demo/jobs/")) return [200, { job_id: path.slice(-8), state: "running" }];
+        return base(method, path, body);
+      });
+      render(<StageView slug="demo" person="dana" />);
+      await userEvent.click(await screen.findByRole("tab", { name: "Directions" }));
+      const explore = await screen.findByRole("button", { name: "Explore directions" });
+      await userEvent.click(explore);
+      await screen.findByText(/still exploring directions/); // the page follows the job too
+      ended = true;
+      await waitFor(() => expect(explore).toBeEnabled(), { timeout: 4000 }); // both have seen it end
+      await waitFor(() => expect(screen.queryByText(/still exploring directions/)).not.toBeInTheDocument());
+      await new Promise((resolve) => setTimeout(resolve, 300)); // and the read after it is in
+      expect(screen.getByRole("alert")).toHaveTextContent("Exploring directions failed: fewer than two directions");
+      await userEvent.click(explore);
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    });
+
     it("reads the status again when a part of the page is refused", async () => {
       const current = { status: status({ papers: 2 }) };
       const base = withJob(current, { ended: false });

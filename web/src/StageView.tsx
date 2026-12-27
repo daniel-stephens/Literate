@@ -104,6 +104,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // why a run failed that left the stage where it was (exploring directions): nothing else says it,
+  // so no load clears it, only the person's next action (#953)
+  const [runFailure, setRunFailure] = useState<string | null>(null);
   // a refused approval of a screening step, which its Disagreements panel explains (H8-4)
   const [refusal, setRefusal] = useState<{ checkpoint: string; message: string } | null>(null);
   // What an action just did ("Approved. Scoping is next."). Each notice has an identity (`seq`), so
@@ -289,6 +292,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
   async function act<T>(action: () => Promise<T>, after?: (result: T) => void, failed?: (message: string) => void) {
     setBusy(true);
+    setRunFailure(null);
     try {
       const result = await action();
       after?.(result);
@@ -432,6 +436,12 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           {error && !(editing !== null && showingCurrent && (!tabbed || scopingTab === "protocol")) && (
             <p className="error" role="alert">
               {error}
+            </p>
+          )}
+
+          {runFailure && (
+            <p className="error" role="alert">
+              {runFailure}
             </p>
           )}
 
@@ -743,11 +753,13 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                   folded={draft?.version != null || status.status === "drafting"}
                   none="No directions were explored for this review. They are offered before the first draft."
                   onStarted={(message) => {
+                    setRunFailure(null);
                     setNotice(message);
                     setRevision((n) => n + 1); // the person's own action: read again now, not after the burst
                   }}
                   onDrafting={() => setScopingTab("protocol")} // the draft arrives under Protocol
                   onError={(message) => setError(message)}
+                  onFailed={(message) => setRunFailure(message)}
                 />
               )}
             </TabPanel>

@@ -319,6 +319,12 @@ export default function ChatPanel({
       });
   }, [fresh, canWrite, slug]);
 
+  /** A new action: what the last one was refused for is over, and so is waiting to clear it. */
+  function clearError() {
+    clashed.current = false;
+    setError(null);
+  }
+
   /** Say why the server refused; when the review is not as shown here (409), read it again too. */
   function refused(err: unknown) {
     setError((err as Error).message);
@@ -330,7 +336,7 @@ export default function ChatPanel({
   async function confirm() {
     if (confirming || sending) return;
     setConfirming(true);
-    setError(null);
+    clearError();
     try {
       await api.confirmScoping(slug, person.trim());
       setPending(false);
@@ -348,7 +354,7 @@ export default function ChatPanel({
     const wording = rewording.trim();
     if (blocked || wording === "") return;
     setSending(true);
-    setError(null);
+    clearError();
     try {
       const reply = await api.talk(slug, wording, { time, by: person.trim() });
       setReady(reply.ok && reply.ready);
@@ -366,7 +372,7 @@ export default function ChatPanel({
   async function attach(files: File[]) {
     if (files.length === 0) return;
     setAttaching(true);
-    setError(null);
+    clearError();
     const failed: string[] = [];
     for (const file of files) {
       try {
@@ -382,7 +388,7 @@ export default function ChatPanel({
   }
 
   async function detach(name: string) {
-    setError(null);
+    clearError();
     try {
       await api.detach(slug, person.trim(), name);
       setAttached((current) => current.filter((a) => a.name !== name));
@@ -409,7 +415,7 @@ export default function ChatPanel({
     const message = text;
     setSending(true);
     setProposed(null);
-    setError(null);
+    clearError();
     try {
       // Right after Start scoping the panel may still hold the project's place until the stage's
       // events reach it: read where the review is before sending, so the message reaches the
@@ -461,7 +467,7 @@ export default function ChatPanel({
     const message = text.trim();
     setSending(true);
     setProposed(null);
-    setError(null);
+    clearError();
     try {
       if (message) setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
       setText("");
@@ -479,7 +485,7 @@ export default function ChatPanel({
     const message = text.trim();
     setSending(true);
     setProposed(null);
-    setError(null);
+    clearError();
     try {
       if (message) setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
       setText("");
@@ -559,7 +565,7 @@ export default function ChatPanel({
               disabled={sending}
               onClick={() => {
                 setEditingAt(null);
-                setError(null);
+                clearError();
               }}
             >
               Cancel
