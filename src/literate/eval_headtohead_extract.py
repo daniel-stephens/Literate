@@ -7,23 +7,55 @@ the same canonical form, by code where the type allows (``category``, ``yes_no``
 A free-text answer is not scored here: it becomes a :class:`JudgeItem` for the independent judge
 (part 3). Quote checks are counted over every found answer.
 
-Pure functions: nothing here calls a model or writes a file.
+The scores are pure functions. :func:`run_extract` runs the app on the review's included papers
+(a scoping project: scoping, upload, title/abstract, review, synthesis) and scores what it answered.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+import tempfile
+import time
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from literate.core.answers import AnswerError, typed_answer
-from literate.core.models import QuoteCheck
+from literate.core.answers import (
+    AnswerError,
+    answer_checks_due,
+    latest_agent_answers,
+    review_calibration_sample,
+    typed_answer,
+)
+from literate.core.cost_estimate import HIGH_FACTOR, LOW_FACTOR, RUNS, estimate_run
+from literate.core.flow import ProjectFlow
+from literate.core.machine import auto_approve_enabled
+from literate.core.models import PaperRecord, QuoteCheck
+from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.protocol import AnswerType, Question, protocol_from_yaml
-from literate.eval_headtohead import AnswerKey, wilson
-from literate.evaluation import EvalError
+from literate.eval_features import DEFAULT_MODEL, EstimateCheck, inside
+from literate.eval_headtohead import (
+    ATTEMPTS,
+    DEFAULT_MAX_USD,
+    AnswerKey,
+    _check,
+    _Driver,
+    load_key,
+    wilson,
+)
+from literate.evaluation import (
+    AUTO,
+    STAND_IN,
+    EvalError,
+    RuntimeFactory,
+    _verify_papers,
+    paper_id_for,
+)
+from literate.runtime.cost import CostTracker, budget_from_env
+from literate.stages.review import run_review
+from literate.stages.synthesis import SynthesisOutcome, run_synthesis
 
 CODED: frozenset[str] = frozenset({"category", "yes_no", "number"})
 """Answer types compared with the review's answer by code; ``text`` goes to the judge."""
@@ -286,4 +318,214 @@ def quote_scores(answers: Sequence[AgentAnswer]) -> QuoteScores:
         unchecked=unchecked,
         verified_rate=round((n["exact"] + n["fuzzy"]) / len(found), 3) if found else None,
         not_found_rate=round(n["not_found"] / len(found), 3) if found else None,
+    )
+
+
+# --- the extract mode: running the app on the review's included papers (#926) ---------------
+
+
+class ExtractResult(BaseModel):
+    """``literate eval-headtohead extract``: what the run did and how its answers score."""
+
+    model_config = ConfigDict(frozen=True)
+
+    mode: str = "extract"
+    slug: str
+    review: str
+    source: str
+    model: str
+    runtime: str
+    papers: int
+    """The key's included papers, the ones the scoping project reviews."""
+    max_usd: float
+    estimate_low_usd: float
+    estimate_high_usd: float
+    cost_estimate: tuple[EstimateCheck, ...]
+    reached: str
+    stopped: str | None = None
+    extraction: ExtractionScores | None = None
+    """``None`` when the key has no ``extraction.yaml`` or the review step gave no answers."""
+    quotes: QuoteScores | None = None
+    answers: tuple[AgentAnswer, ...] = ()
+    synthesis: SynthesisOutcome | None = None
+    report: str | None = None
+    """The synthesis report's text (Markdown), kept for the judge (#927)."""
+    total_cost_usd: float = 0.0
+    wall_seconds: float = 0.0
+
+
+def _extract_estimates(
+    key: AnswerKey, ids: Sequence[str], runtime_for: RuntimeFactory, model: str
+) -> tuple[tuple[EstimateCheck, ...], str]:
+    """The estimates of scoping, title/abstract, review (every paper, at the run kind's default
+    size) and synthesis, on a throwaway project; and the runtime's name."""
+    with tempfile.TemporaryDirectory() as scratch:
+        flow = ProjectFlow.create(Path(scratch), "estimate", "Estimate", "scoping")
+        for pid, paper in zip(ids, key.papers, strict=True):
+            flow.store.write_paper(PaperRecord(id=pid, title=paper.title, source="upload"))
+        tracker = CostTracker(flow.store)
+        runtime = getattr(runtime_for(tracker), "name", "unknown")
+        out = []
+        for run in ("scoping", "filter", "synthesis"):
+            e = estimate_run(flow.store, run, tracker, runtime=runtime, model=model)
+            row = e.estimates[0]
+            out.append(_check(run, e.items, e.source, row.low_usd, row.high_usd))
+        kind = RUNS["review"]
+        cost = len(ids) * tracker.cost_of(model, kind.tokens_in, kind.tokens_out)
+        low, high = round(cost * LOW_FACTOR, 6), round(cost * HIGH_FACTOR, 6)
+        out.insert(2, _check("review", len(ids), "defaults", low, high))
+    return tuple(out), runtime
+
+
+class _ExtractDriver(_Driver):
+    """The screen driver's scoping, upload and title/abstract steps, then review and synthesis
+    (ported from the working h2h script's ``extract`` mode)."""
+
+    synthesis_outcome: SynthesisOutcome | None = None
+
+    def review(self) -> None:
+        """The review agent answers; the stand-in verifies what the app asks a person to (the
+        calibration sample, then failed quotes); the stage is approved."""
+        flow, o = self.flow, None
+        for _ in range(ATTEMPTS):
+            o = run_review(flow, self.runtime, self.tracker, model=self.model)
+            if o.stop_reason == "needs_verification":
+                _verify_papers(flow, set(o.missing))
+                continue
+            if o.ok or o.stop_reason == "budget":
+                break
+        if o is None or not o.ok:
+            why = "no run" if o is None else f"{o.stop_reason}: {o.reason or ''}"
+            raise EvalError(f"the review did not complete: {why}")
+        _verify_papers(flow, set(review_calibration_sample(flow.store)))
+        for paper, question in answer_checks_due(flow.store):
+            flow.verify(paper, question, by=STAND_IN)
+        flow.approve("review", by=STAND_IN)  # a person checked the failed quotes
+
+    def synthesis(self) -> None:
+        """The synthesis agent writes the report; the stage is approved."""
+        o = run_synthesis(self.flow, self.runtime, self.tracker, model=self.model)
+        self.synthesis_outcome = o
+        if not o.ok:
+            raise EvalError(f"the synthesis did not complete: {o.stop_reason}: {o.reason or ''}")
+        self.flow.approve("synthesis", by=AUTO)
+
+    def answers(self) -> list[AgentAnswer]:
+        """The review agent's latest answers, by the key's paper keys."""
+        latest = latest_agent_answers(self.flow.store)
+        return [
+            AgentAnswer(
+                key=self.by_id[pid].key,
+                question=q,
+                found=a.found,
+                answer=a.answer,
+                quote=a.quote,
+                quote_check=a.quote_check,
+            )
+            for pid, qs in latest.items()
+            if pid in self.by_id
+            for q, a in sorted(qs.items())
+        ]
+
+
+def run_extract(
+    root: Path,
+    key_dir: Path,
+    papers_dir: Path,
+    runtime_for: RuntimeFactory,
+    *,
+    slug: str = "eval-headtohead-extract",
+    model: str = DEFAULT_MODEL,
+    max_usd: float = DEFAULT_MAX_USD,
+    preflight: Callable[[], None] | None = None,
+) -> ExtractResult:
+    """Run the ``extract`` mode in the new scoping project ``slug``: scoping on the review's
+    question with its protocol adopted, the included papers uploaded and kept at title/abstract
+    by the stand-in, the review agent's answers, and the synthesis report. The answers are
+    scored against ``extraction.yaml`` when the key has one.
+
+    A failed step stops the run; the result scores the answers given up to there and says where
+    it stopped.
+
+    Raises:
+        EvalError: auto-approval is off, the slug is bad or taken, the key, its extraction table
+            or a PDF is wrong, the key includes no paper, or the estimate's high end is above
+            ``max_usd``; nothing is written.
+    """
+    if not auto_approve_enabled():
+        raise EvalError("the eval approves as 'auto': set LITERATE_AUTO_APPROVE=1")
+    try:
+        validate_slug(slug)
+    except InvalidNameError as exc:
+        raise EvalError(f"bad project slug: {exc}") from exc
+    if (root / slug).exists():
+        raise EvalError(f"project {slug} exists; the eval never overwrites")
+    full = load_key(key_dir, papers_dir)
+    gold = load_gold_answers(key_dir, full)
+    chosen = [i for i, p in enumerate(full.papers) if p.decision == "include"]
+    if not chosen:
+        raise EvalError(f"the key {full.name} includes no paper")
+    key = full.model_copy(
+        update={
+            "papers": tuple(full.papers[i] for i in chosen),
+            "files": tuple(full.files[i] for i in chosen),
+        }
+    )
+    ids = [paper_id_for(f) for f in key.files]
+    if len(set(ids)) != len(ids):
+        raise EvalError("two papers of the key are the same PDF")
+    if preflight is not None:
+        preflight()
+    estimates, runtime_name = _extract_estimates(key, ids, runtime_for, model)
+    low = round(sum(e.low_usd for e in estimates), 6)
+    high = round(sum(e.high_usd for e in estimates), 6)
+    if high > max_usd + 1e-9:
+        raise EvalError(f"the estimate is ${low:.2f}-${high:.2f}, above --max-usd ${max_usd:.2f}")
+    started = time.perf_counter()
+    flow = ProjectFlow.create(root, slug, f"Head to head: {key.name}", "scoping")
+    tracker = CostTracker(flow.store, budget_usd=budget_from_env())
+    driver = _ExtractDriver(flow, tracker, runtime_for(tracker), key, ids, model)
+    stopped = None
+    spent: dict[str, float] = {}
+    rows = {"scoping": "scoping", "title_abstract": "filter", "review": "review"}
+    rows["synthesis"] = "synthesis"
+    steps = (driver.scoping, driver.gather, driver.title_abstract, driver.review, driver.synthesis)
+    for step in steps:
+        before = tracker.spent_usd
+        try:
+            step()
+        except Exception as exc:  # recorded as the reason the run stopped
+            stopped = f"{step.__name__}: {type(exc).__name__}: {exc}"
+        finally:
+            if (row := rows.get(step.__name__)) is not None:
+                spent[row] = round(tracker.spent_usd - before, 6)
+        if stopped is not None:
+            break
+    estimates = tuple(
+        e.model_copy(update={"spent_usd": s, "inside": inside(s, e.low_usd, e.high_usd)})
+        for e in estimates
+        if (s := spent.get(e.run)) is not None
+    )
+    answers = driver.answers()
+    latest = flow.store.read_latest("report")
+    return ExtractResult(
+        slug=slug,
+        review=key.name,
+        source=key.source,
+        model=model,
+        runtime=runtime_name,
+        papers=len(key.papers),
+        max_usd=max_usd,
+        estimate_low_usd=low,
+        estimate_high_usd=high,
+        cost_estimate=estimates,
+        reached=flow.machine.current_checkpoint,
+        stopped=stopped,
+        extraction=extraction_scores(gold, answers) if gold is not None and answers else None,
+        quotes=quote_scores(answers) if answers else None,
+        answers=tuple(answers),
+        synthesis=driver.synthesis_outcome,
+        report=latest[1] if latest is not None else None,
+        total_cost_usd=round(tracker.spent_usd, 6),
+        wall_seconds=round(time.perf_counter() - started, 3),
     )

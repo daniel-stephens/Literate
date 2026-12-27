@@ -115,14 +115,16 @@ eval-replication:
 ## published review's included and excluded papers, scored against its decisions. Needs an answer key
 ## (H2H_KEY) and its PDFs (H2H_PAPERS). Live, estimated first and refused above H2H_MAX_USD; each run
 ## capped by LITERATE_BUDGET_USD; not part of `check`. H2H_REPEATS runs it that many times and reports
-## each measure's mean and range; H2H_MAX_USD covers all of them.
+## each measure's mean and range; H2H_MAX_USD covers all of them. H2H_MODE=extract runs the review's
+## included papers through review and synthesis instead, scored against the key's extraction.yaml.
+H2H_MODE ?= screen
 H2H_SLUG ?= eval-headtohead-$(shell date -u +%Y%m%d-%H%M)
 H2H_MAX_USD ?= 2.00
 H2H_REPEATS ?= 1
 eval-headtohead:
 	@test -n "$(H2H_KEY)" -a -n "$(H2H_PAPERS)" || { echo "set H2H_KEY=eval/headtohead/<review> and H2H_PAPERS=<folder of its PDFs>"; exit 2; }
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
-		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval-headtohead screen --key "$(H2H_KEY)" \
+		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval-headtohead "$(H2H_MODE)" --key "$(H2H_KEY)" \
 		--papers "$(H2H_PAPERS)" --slug "$(H2H_SLUG)" --max-usd "$(H2H_MAX_USD)" \
 		--repeats "$(H2H_REPEATS)"
 

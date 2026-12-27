@@ -2319,7 +2319,13 @@ result, the cap, and per stage each measure's n, mean, minimum and maximum (`spr
 out a stage a stopped run left part-screened. `--max-usd`
 covers all N runs: the first refuses when N times its estimate is above it, and a later run that
 what is left of the cap no longer covers is not started; the runs made are kept, and `stopped`
-says why. `LITERATE_BUDGET_USD` caps each run on its own.
+says why. `LITERATE_BUDGET_USD` caps each run on its own. `literate eval-headtohead extract` (`H2H_MODE=extract`, #926;
+`literate.eval_headtohead_extract`) runs a scoping project on the key's included papers: scoping
+with the key's protocol adopted, upload, title/abstract kept by the stand-in, review (the
+stand-in verifies the calibration sample and failed quotes), and synthesis. The agent's answers
+are scored against the key's optional `extraction.yaml` (#944): category, yes/no and number
+answers by code in the canonical form both sides share, free-text answers listed for the judge
+(#927); quote checks are counted, and the synthesis report's text is kept in the result.
 
 ## Checkpoint views (`literate.core.views`, H5-1a)
 

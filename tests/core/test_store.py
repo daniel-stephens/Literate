@@ -555,6 +555,7 @@ VENDOR_SDKS = re.compile(r"^\s*(import|from)\s+(openai|anthropic|claude_agent_sd
 ALLOWED_WRITERS = {
     "literate/core/store.py",
     "literate/eval_headtohead.py",
+    "literate/eval_headtohead_extract.py",
     "literate/eval_replication.py",
     "literate/evaluation.py",
     "literate/runtime/codex_adapter.py",
