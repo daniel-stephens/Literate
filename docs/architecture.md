@@ -2321,6 +2321,14 @@ covers all N runs: the first refuses when N times its estimate is above it, and 
 what is left of the cap no longer covers is not started; the runs made are kept, and `stopped`
 says why. `LITERATE_BUDGET_USD` caps each run on its own.
 
+The judge's prompts (`literate.eval_judge`, #948, part 3 of #716) are built from the rubrics in
+`prompts/judge/` (`$name` slots): rating free-text answers against the review's, listing a published
+review's findings as nuggets, asking which nuggets a report states, comparing two syntheses, and
+screening papers blind. No prompt says which text is the app's: `blind` removes the app's name from
+every text shown, the two syntheses are "A" and "B", and each pair is asked in both orders so a
+position preference cancels. The answers are read into extraction counts, coverage over all and
+vital findings, and each dimension's winner mapped back to its side.
+
 ## Checkpoint views (`literate.core.views`, H5-1a)
 
 `checkpoint_view(store, checkpoint)` returns a `View`: the ordered facts (`facts`, the JSON values)
