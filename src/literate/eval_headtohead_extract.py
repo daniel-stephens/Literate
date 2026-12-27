@@ -333,10 +333,17 @@ class ExtractResult(BaseModel):
     slug: str
     review: str
     source: str
+    licence: str
+    extraction_source: str | None = None
+    extraction_licence: str | None = None
+    """The extraction table's attribution: the result copies its answers (``wrong``, ``judge``)."""
     model: str
     runtime: str
     papers: int
     """The key's included papers, the ones the scoping project reviews."""
+    papers_answered: int = 0
+    """Papers the review agent answered; when the review did not complete, the extraction scores
+    are over these papers only, so a run stopped part-way is not scored as missing the rest."""
     max_usd: float
     estimate_low_usd: float
     estimate_high_usd: float
@@ -403,9 +410,15 @@ class _ExtractDriver(_Driver):
         flow.approve("review", by=STAND_IN)  # a person checked the failed quotes
 
     def synthesis(self) -> None:
-        """The synthesis agent writes the report; the stage is approved."""
-        o = run_synthesis(self.flow, self.runtime, self.tracker, model=self.model)
-        self.synthesis_outcome = o
+        """The synthesis agent writes the report (one call, as estimated: never per question);
+        retried unless the budget stopped it; the stage is approved."""
+        for _ in range(ATTEMPTS):
+            o = run_synthesis(
+                self.flow, self.runtime, self.tracker, model=self.model, per_question=False
+            )
+            self.synthesis_outcome = o
+            if o.ok or o.stop_reason == "budget":
+                break
         if not o.ok:
             raise EvalError(f"the synthesis did not complete: {o.stop_reason}: {o.reason or ''}")
         self.flow.approve("synthesis", by=AUTO)
@@ -507,21 +520,30 @@ def run_extract(
         if (s := spent.get(e.run)) is not None
     )
     answers = driver.answers()
+    answered = {a.key for a in answers}
+    if gold is not None and flow.machine.current_checkpoint == "review":  # stopped in review
+        gold = gold.model_copy(
+            update={"papers": {k: v for k, v in gold.papers.items() if k in answered}}
+        )
     latest = flow.store.read_latest("report")
     return ExtractResult(
         slug=slug,
         review=key.name,
         source=key.source,
+        licence=key.licence,
+        extraction_source=gold.source if gold is not None else None,
+        extraction_licence=gold.licence if gold is not None else None,
         model=model,
         runtime=runtime_name,
         papers=len(key.papers),
+        papers_answered=len(answered),
         max_usd=max_usd,
         estimate_low_usd=low,
         estimate_high_usd=high,
         cost_estimate=estimates,
         reached=flow.machine.current_checkpoint,
         stopped=stopped,
-        extraction=extraction_scores(gold, answers) if gold is not None and answers else None,
+        extraction=extraction_scores(gold, answers) if gold is not None and gold.papers else None,
         quotes=quote_scores(answers) if answers else None,
         answers=tuple(answers),
         synthesis=driver.synthesis_outcome,

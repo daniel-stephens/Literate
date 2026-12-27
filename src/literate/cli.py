@@ -1299,6 +1299,7 @@ def _eval_headtohead_extract(args: argparse.Namespace, out: Output) -> int:
     out.fact("result", str(target))
     out.fact("reached", result.reached)
     out.fact("stopped", result.stopped)
+    out.fact("papers_answered", f"{result.papers_answered} of {result.papers}")
     s = result.extraction
     out.fact("coded_accuracy", None if s is None else s.coded_accuracy)
     out.fact("coded_elements", None if s is None else s.coded_elements)

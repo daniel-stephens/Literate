@@ -1,7 +1,9 @@
-"""Tests of the head-to-head eval's extraction scores (#944): pure functions, no model."""
+"""Tests of the head-to-head eval's extraction scores (#944) and its extract mode on the fake
+runtime (#926). No model is called."""
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -358,3 +360,105 @@ def test_a_committed_extraction_table_fits_its_key(review: str) -> None:
     gold = load_gold_answers(folder, key)
     assert gold is not None and gold.licence.startswith("CC BY")
     assert set(gold.papers) == {p.key for p in listed.papers if p.decision == "include"}
+
+
+def test_the_stand_in_verifies_the_sample_then_failed_quotes(
+    tmp_path: Path,
+    papers: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#926 review: a review sample of one paper (alpha) makes the review pause for a person;
+    beta, outside it, quotes a sentence its PDF does not have. The stand-in verifies the sample,
+    the run goes on, the failed quotes are verified so the review can be approved, the run
+    reaches done, and what is scored is the agent's answers (beta's quotes count as not found)."""
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
+    from literate.core import answers as core_answers
+    from literate.evaluation import paper_id_for
+    from literate.stages import review as review_stage
+
+    alpha = paper_id_for(papers / "alpha.pdf")
+    monkeypatch.setattr(core_answers, "review_calibration_sample", lambda store: [alpha])
+    monkeypatch.setattr(review_stage, "review_calibration_sample", lambda store: [alpha])
+    monkeypatch.setattr(
+        "literate.eval_headtohead_extract.review_calibration_sample", lambda store: [alpha]
+    )
+    paused = {"n": 0}
+    real_verify = __import__("literate.evaluation", fromlist=["_verify_papers"])._verify_papers
+
+    def counting(flow: Any, ids: set[str]) -> None:
+        paused["n"] += 1
+        real_verify(flow, ids)
+
+    monkeypatch.setattr("literate.eval_headtohead_extract._verify_papers", counting)
+
+    def made_up(messages: list[Any]) -> FakeTurn:
+        turn = _extract_script(messages)
+        first = messages[0].content
+        if "Questions:\n" in first and "Study text of beta." in first:
+            text = json.dumps(turn.output).replace(
+                "Study text of beta.", "A sentence beta never wrote."
+            )
+            return FakeTurn.final(json.loads(text))
+        return turn
+
+    folder, _ = _key(tmp_path, papers)
+    result = run_extract(
+        tmp_path / "projects", folder, papers, lambda t: FakeRuntime(made_up, t), model="fake-1"
+    )
+    assert result.stopped is None and result.reached == "done", result.stopped
+    assert paused["n"] >= 2  # the pause for the sample, then the whole sample after the review
+    q = result.quotes
+    assert q is not None and (q.exact, q.not_found) == (4, 2)  # beta's Q2 and Q4
+    s = result.extraction
+    assert s is not None and s.coded_accuracy == 0.667  # the agent's answers, unchanged
+    assert (
+        result.papers_answered == 2 and result.licence and result.extraction_licence == "CC BY 4.0"
+    )
+
+
+def test_a_review_stopped_part_way_is_scored_over_the_papers_answered(
+    tmp_path: Path,
+    papers: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#926 review: the review agent fails on beta every time, so the run stops in review with
+    alpha answered; alpha's three coded answers are scored (all correct), not beta's as missing."""
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
+
+    def beta_fails(messages: list[Any]) -> FakeTurn:
+        first = messages[0].content
+        if "Questions:\n" in first and "Study text of beta." in first:
+            return FakeTurn.failure("the model is down")
+        return _extract_script(messages)
+
+    folder, _ = _key(tmp_path, papers)
+    result = run_extract(
+        tmp_path / "projects", folder, papers, lambda t: FakeRuntime(beta_fails, t), model="fake-1"
+    )
+    assert result.stopped is not None and result.stopped.startswith("review:")
+    assert result.papers_answered == 1
+    s = result.extraction
+    assert s is not None and s.papers == 1 and (s.coded_elements, s.coded_accuracy) == (3, 1.0)
+
+
+def test_a_failed_synthesis_is_tried_again(
+    tmp_path: Path,
+    papers: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#926 review: one invalid synthesis output does not lose the report of a paid review."""
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
+    tries = {"n": 0}
+
+    def once_bad(messages: list[Any]) -> FakeTurn:
+        if "<papers>" in messages[0].content:
+            tries["n"] += 1
+            if tries["n"] == 1:
+                return FakeTurn.final({"overview": "no questions"})
+        return _extract_script(messages)
+
+    folder, _ = _key(tmp_path, papers)
+    result = run_extract(
+        tmp_path / "projects", folder, papers, lambda t: FakeRuntime(once_bad, t), model="fake-1"
+    )
+    assert result.stopped is None and result.report is not None and tries["n"] >= 2
