@@ -5,8 +5,9 @@ import { api } from "./api";
 const POLL_MS = 1000;
 const POLL_FAILURES = 5;
 
-/** Poll a job until it ends; ``done`` gets the failure message, or null when it went well. */
-export function useJob(slug: string, jobId: string | null, done: (message: string | null) => void) {
+/** Poll a job until it ends; ``done`` gets the failure message, or null when it went well. It gives
+ * up after a few failed polls, unless ``keepTrying``: for a page that waits on the job to go on. */
+export function useJob(slug: string, jobId: string | null, done: (message: string | null) => void, keepTrying = false) {
   const finish = useRef(done);
   useEffect(() => {
     finish.current = done;
@@ -34,7 +35,7 @@ export function useJob(slug: string, jobId: string | null, done: (message: strin
         .catch((err: Error) => {
           if (stopped) return;
           failures += 1; // a network blip must not lose a run that is still going
-          if (failures < POLL_FAILURES) timer = setTimeout(poll, POLL_MS);
+          if (keepTrying || failures < POLL_FAILURES) timer = setTimeout(poll, POLL_MS);
           else finish.current(`Lost track of the run: ${err.message}`);
         });
     };
@@ -43,5 +44,5 @@ export function useJob(slug: string, jobId: string | null, done: (message: strin
       stopped = true;
       clearTimeout(timer);
     };
-  }, [slug, jobId]);
+  }, [slug, jobId, keepTrying]);
 }

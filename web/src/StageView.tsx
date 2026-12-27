@@ -3,9 +3,11 @@
 // person's id; the API (and behind it the stage machine) still decides.
 import "./StageView.css";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CanWrite, type Role, READ_ONLY } from "./access";
+import { CanWrite, Held, Refused, type Role, READ_ONLY } from "./access";
 import AmendProtocol from "./features/scoping/AmendProtocol";
-import { api, type Draft, type ProjectStatus } from "./api";
+import { api, ApiError, type Draft, type ProjectStatus } from "./api";
+import { runningNote } from "./runningJob";
+import { useJob } from "./useJob";
 import { useProjectBursts } from "./events";
 import { useLoadOrder } from "./data/useLoadOrder";
 import DatabaseConnection from "./features/project/DatabaseConnection";
@@ -102,6 +104,9 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // why a run failed that left the stage where it was (exploring directions): nothing else says it,
+  // so no load clears it, only the person's next action or a later run, also from the chat (#953)
+  const [runFailure, setRunFailure] = useState<{ text: string; jobId: string } | null>(null);
   // a refused approval of a screening step, which its Disagreements panel explains (H8-4)
   const [refusal, setRefusal] = useState<{ checkpoint: string; message: string } | null>(null);
   // What an action just did ("Approved. Scoping is next."). Each notice has an identity (`seq`), so
@@ -114,6 +119,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const adoptedLoads = useLoadOrder();
   const pastLoads = useLoadOrder();
   const [shownLoad, setShownLoad] = useState(0);
+  const errorThrough = useRef(0); // the last load that leaves an action's refusal on screen (#953)
   const counts = useRef({ seq: 0 });
   // Where the notice's action took the review ("checkpoint status"): given by the action's own
   // answer where it has one (approve, send back, approve the queries), else read from the first
@@ -160,7 +166,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
         setStatus(loaded);
         setShownLoad(seq);
         setDraft(shown);
-        setError(null); // a load that works clears a load that failed; a run's failure stays
+        // a load that works clears a load that failed, but not the refusal it was made to check
+        if (seq > errorThrough.current) setError(null);
         // nothing left to edit or write: the draft left review, an agent took over, scoping is over
         setEditing((open) => {
           if (open === null || loaded.checkpoint !== "scoping") return null;
@@ -174,6 +181,33 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
         if (take()) setError(err.message);
       });
   }, [slug, revision, statusLoads]);
+
+  // The server refuses writes until the running job has ended, which is after its draft shows and
+  // just after its last event: follow the job itself, then read the status again (#953).
+  // Its end is kept, so a status read that then fails does not leave the buttons off.
+  const [ended, setEnded] = useState<string | null>(null);
+  const job = status?.job && status.job.job_id !== ended ? status.job : null;
+  const jobId = job?.job_id ?? null;
+  if (runFailure !== null && jobId !== null && jobId !== runFailure.jobId) setRunFailure(null);
+  useJob(
+    slug,
+    jobId,
+    () => {
+      setEnded(jobId);
+      setRevision((n) => n + 1);
+    },
+    true,
+  );
+  // after a 409 the review is not as this page has it (a job runs, it moved on): read it again,
+  // and leave the reason on screen through that read
+  const recheck = useCallback(
+    (err: unknown) => {
+      if (!(err instanceof ApiError) || err.status !== 409) return;
+      errorThrough.current = statusLoads.started() + 1;
+      setRevision((n) => n + 1);
+    },
+    [statusLoads],
+  );
 
   const role = status?.role;
   useEffect(() => onRole?.(role), [role, onRole]);
@@ -259,6 +293,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
   async function act<T>(action: () => Promise<T>, after?: (result: T) => void, failed?: (message: string) => void) {
     setBusy(true);
+    setRunFailure(null);
     try {
       const result = await action();
       after?.(result);
@@ -268,15 +303,16 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     } catch (err) {
       setError((err as Error).message); // the API's own message
       failed?.((err as Error).message);
+      recheck(err);
     } finally {
       setBusy(false);
     }
   }
 
   if (status === null) {
-    // under the same provider as the loaded page, so the rail is not remounted once it loads
+    // in the same shell as the loaded page, so the rail is not remounted once it loads
     return (
-      <CanWrite.Provider value={true}>
+      <Shell canWrite held={null} refused={recheck}>
         <div className="stage">
           <div className="facts" aria-hidden="true" />
           <StageRail checkpoint="" viewing="" onSelect={() => {}} />
@@ -296,14 +332,15 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             </div>
           </div>
         </div>
-      </CanWrite.Provider>
+      </Shell>
     );
   }
   const awaiting = status.status === "awaiting_review";
   // a read-only member reads everything but is offered no write (H12-2b); the server refuses them too
   const readOnly = status.role === "read-only";
   const named = person.trim() !== "" && !readOnly;
-  const canDecide = awaiting && named && !busy;
+  const working = job === null ? null : runningNote(job); // why every write waits
+  const canDecide = awaiting && named && !busy && working === null;
   const checkpoint = status.checkpoint;
   // an approval would close the Review page's open answer unsaved, for good (#316)
   const reviewHeld = checkpoint === "review" && reviewUnsaved;
@@ -400,6 +437,12 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           {error && !(editing !== null && showingCurrent && (!tabbed || scopingTab === "protocol")) && (
             <p className="error" role="alert">
               {error}
+            </p>
+          )}
+
+          {runFailure && (
+            <p className="error" role="alert">
+              {runFailure.text}
             </p>
           )}
 
@@ -535,6 +578,13 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
           {viewing === "synthesis" && <ReportsPanel slug={slug} revision={revision} />}
 
+          {/* with a draft to decide on, the dock says it; while drafting, the next step does */}
+          {tabbed && working && !awaiting && status.status !== "drafting" && (
+            <p className="hint" role="status">
+              {working} You can go on once it has finished.
+            </p>
+          )}
+
           {/* Scoping's parts are tabs while it is the stage in hand (H14-1d). The panels stay
               mounted, so a form left open in one is there on return. */}
           {tabbed && (
@@ -601,7 +651,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                     ) : undefined
                   }
                   onAddSuggestion={
-                    checkpoint === "scoping" && awaiting && named && !busy && editing === null // the open form's save would drop it
+                    checkpoint === "scoping" && canDecide && editing === null // the open form's save would drop it
                       ? (id) =>
                           void act(
                             () => api.acceptSuggestion(slug, id, person.trim()),
@@ -638,8 +688,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                 <button
                   type="button"
                   className="secondary"
-                  disabled={!named || busy}
-                  title={named ? undefined : READ_ONLY}
+                  disabled={!named || busy || working !== null}
+                  title={named ? (working ?? undefined) : READ_ONLY}
                   onClick={() => openEditing(openForm(draft, true))}
                 >
                   Write the protocol yourself
@@ -657,7 +707,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                 startAsText={editing.asText}
                 title={editing.writing ? "Write the protocol" : "Edit the protocol"}
                 saveLabel={editing.writing ? "Save for review" : "Save as new version"}
-                disabled={!named || busy || editStale || !(editing.writing ? canWrite : awaiting)}
+                disabled={!named || busy || working !== null || editStale || !(editing.writing ? canWrite : awaiting)}
                 needsChange={!editing.writing}
                 onSave={(text) =>
                   void act(
@@ -704,11 +754,13 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                   folded={draft?.version != null || status.status === "drafting"}
                   none="No directions were explored for this review. They are offered before the first draft."
                   onStarted={(message) => {
+                    setRunFailure(null);
                     setNotice(message);
                     setRevision((n) => n + 1); // the person's own action: read again now, not after the burst
                   }}
                   onDrafting={() => setScopingTab("protocol")} // the draft arrives under Protocol
                   onError={(message) => setError(message)}
+                  onFailed={(text, failed) => setRunFailure({ text, jobId: failed })}
                 />
               )}
             </TabPanel>
@@ -728,6 +780,11 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               agent writes it, so there is nothing to send back: no second bar */}
           {showingCurrent && awaiting && checkpoint !== "gather.upload" && (
             <div className={checking ? "dock slim" : "dock"} role="group" aria-label="Your decision">
+              {working && (
+                <p className="hint dock-wide" role="status">
+                  {working} You can decide once it has finished.
+                </p>
+              )}
               {queriesPending && unsavedQueries && (
                 <p className="hint dock-wide" role="status">
                   {unsavedQueries === "checking"
@@ -828,7 +885,23 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
       </div>
     </div>
   );
-  return <CanWrite.Provider value={!readOnly}>{page}</CanWrite.Provider>;
+  return (
+    <Shell canWrite={!readOnly} held={checkpoint === "scoping" ? working : null} refused={recheck}>
+      {page}
+    </Shell>
+  );
+}
+
+/** What every part of the page may ask for: whether the person may write, why a write waits, and
+ * whom to tell of a refused one. */
+function Shell({ canWrite, held, refused, children }: { canWrite: boolean; held: string | null; refused: (err: unknown) => void; children: ReactNode }) {
+  return (
+    <CanWrite.Provider value={canWrite}>
+      <Held.Provider value={held}>
+        <Refused.Provider value={refused}>{children}</Refused.Provider>
+      </Held.Provider>
+    </CanWrite.Provider>
+  );
 }
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */

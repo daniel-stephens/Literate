@@ -65,7 +65,7 @@ def test_create_list_status_show_match_the_cli(
     status = client.get("/projects/demo").json()
     assert status.pop("role") == "owner"  # the caller's role, which the CLI has not (H12-2b)
     assert status.pop("attempt_of") is None  # the server's attempts (H13-4a); the CLI has none
-    assert status == _cli_json(backend, capsys, "status", "demo")
+    assert status == {**_cli_json(backend, capsys, "status", "demo"), "job": None}
     for checkpoint in ("project", "scoping"):
         api = client.get(f"/projects/demo/checkpoints/{checkpoint}").json()
         assert api == _cli_json(backend, capsys, "show", "demo", checkpoint), checkpoint

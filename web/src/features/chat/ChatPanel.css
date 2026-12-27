@@ -13,6 +13,9 @@
 /* the foot says where the decision is */
 .chat-ready { flex: none; margin: 0; padding: 0.6rem 1.25rem; background: var(--ok-soft); border-top: 1px solid var(--line); color: var(--ok); font-size: 0.875rem; }
 
+/* a job started elsewhere holds the buttons back (#953): not the green of a draft that is ready */
+.chat-ready.waiting { background: none; color: var(--ink-soft); }
+
 /* the finished scoping interview, folded under one line once scoping is approved (#907) */
 .message.interview-fold { align-self: stretch; align-items: stretch; max-width: none; }
 .message.interview-fold summary { cursor: pointer; color: var(--ink-soft); font-size: 0.875rem; font-weight: 600; }

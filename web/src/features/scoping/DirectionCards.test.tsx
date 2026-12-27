@@ -53,7 +53,7 @@ function stub(found: Directions | { version: null; directions: [] }, job: unknow
 
 afterEach(() => vi.unstubAllGlobals());
 
-const props = { slug: "demo", person: "dana", revision: 0, canDraft: true, folded: false, onStarted: vi.fn(), onError: vi.fn() };
+const props = { slug: "demo", person: "dana", revision: 0, canDraft: true, folded: false, onStarted: vi.fn(), onError: vi.fn(), onFailed: vi.fn() };
 
 describe("DirectionCards", () => {
   it("says so when it is folded with no directions and has a line to say, and nothing without one (H14-1d)", async () => {
@@ -114,10 +114,10 @@ describe("DirectionCards", () => {
 
   it("says why exploring failed: the stage does not move, so only the job tells", async () => {
     stub({ version: null, directions: [] }, { job_id: "job-1", state: "done", result: { ok: false, stop_reason: "invalid_output", reason: "invalid_output: fewer than two directions" } });
-    const onError = vi.fn();
-    render(<DirectionCards {...props} onError={onError} />);
+    const onFailed = vi.fn();
+    render(<DirectionCards {...props} onFailed={onFailed} />);
     await userEvent.click(await screen.findByRole("button", { name: "Explore directions" }));
-    await waitFor(() => expect(onError).toHaveBeenCalledWith("Exploring directions failed: invalid_output: fewer than two directions"), { timeout: 3000 });
+    await waitFor(() => expect(onFailed).toHaveBeenCalledWith("Exploring directions failed: invalid_output: fewer than two directions", "job-1"), { timeout: 3000 });
   });
 });
 

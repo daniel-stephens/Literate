@@ -2,7 +2,8 @@
 // The filter agent screens up to 10 library papers against the draft as a trial: no decision is
 // recorded and the review does not move. The papers the criteria would exclude or leave unsure come
 // first, so a criterion that works against the review shows up before it is adopted.
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { Held, Refused } from "../../access";
 import { api, type TrialRow, type TrialView } from "../../api";
 import { Working } from "../../PaperUpload";
 import type { ItemData } from "./protocolEdits";
@@ -29,6 +30,8 @@ export default function CriteriaTrial({ slug, papers, version, criteria, revisio
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null); // the last trial could not be read
   const [loaded, setLoaded] = useState(0);
+  const held = useContext(Held);
+  const refused = useContext(Refused);
 
   useEffect(() => {
     let live = true;
@@ -59,6 +62,7 @@ export default function CriteriaTrial({ slug, papers, version, criteria, revisio
       setJobId((await api.tryCriteria(slug)).job_id);
     } catch (err) {
       setError((err as Error).message);
+      refused(err);
     }
   }
 
@@ -90,7 +94,7 @@ export default function CriteriaTrial({ slug, papers, version, criteria, revisio
         <Working text={`The filter agent is screening ${tried === 1 ? "your paper" : `${tried} papers`}…`} />
       ) : (
         <p>
-          <button type="button" onClick={() => void start()}>
+          <button type="button" disabled={held !== null} title={held ?? undefined} onClick={() => void start()}>
             {trial ? "Try again" : `Try the criteria on ${tried === 1 ? "1 paper" : `${tried} papers`}`}
           </button>
         </p>

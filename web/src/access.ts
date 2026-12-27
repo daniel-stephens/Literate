@@ -21,3 +21,11 @@ export const READ_ONLY = "Your role in this review is read-only.";
 export function cannot(what: string): string {
   return `Your role in this review is read-only, so you cannot ${what}.`;
 }
+
+/** Why the Scoping page's writes wait: what the agent's running job is doing (#953). Null when they
+ * need not; the server refuses them until the job ends. */
+export const Held = createContext<string | null>(null);
+
+/** Told a write that failed: after a 409 the review is not as the page has it, so its status is
+ * read again (#953). For the parts of a page that show their own errors. */
+export const Refused = createContext<(err: unknown) => void>(() => {});

@@ -4,7 +4,7 @@
 // the agent then keeps it as they wrote it.
 import { useContext, useState } from "react";
 import "./Understanding.css";
-import { CanWrite } from "../../access";
+import { CanWrite, Held, Refused } from "../../access";
 import { api, type Understood } from "../../api";
 import { useLoad } from "../../data/useLoad";
 
@@ -29,6 +29,8 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canWrite = useContext(CanWrite);
+  const held = useContext(Held); // a running job: the server refuses a save until it ends
+  const refused = useContext(Refused);
   const by = person.trim();
   const editable = canWrite && by !== "";
 
@@ -61,6 +63,7 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
       loaded.reload();
     } catch (err) {
       setError((err as Error).message); // what was typed stays in the form
+      refused(err);
     } finally {
       setBusy(false);
     }
@@ -86,7 +89,7 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
                   }}
                 >
                   <input aria-label={item.label} value={value} maxLength={400} autoFocus onChange={(e) => setValue(e.target.value)} />
-                  <button type="submit" className="small" disabled={busy || value.trim() === ""}>
+                  <button type="submit" className="small" disabled={busy || held !== null || value.trim() === ""}>
                     Save
                   </button>
                   <button type="button" className="secondary small" disabled={busy} onClick={cancel}>
@@ -107,7 +110,8 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
                         type="button"
                         className="link"
                         aria-label={`Remove ${item.label}`}
-                        disabled={busy}
+                        disabled={busy || held !== null}
+                        title={held ?? undefined}
                         onClick={() => void save(item.label, "")}
                       >
                         Remove
@@ -131,7 +135,7 @@ export default function Understanding({ slug, revision, person = "" }: Props) {
         >
           <input aria-label="What it is about" placeholder="Years" value={label} maxLength={60} autoFocus onChange={(e) => setLabel(e.target.value)} />
           <input aria-label="What you want" placeholder="2020 to date" value={value} maxLength={400} onChange={(e) => setValue(e.target.value)} />
-          <button type="submit" className="small" disabled={busy || label.trim() === "" || value.trim() === "" || taken}>
+          <button type="submit" className="small" disabled={busy || held !== null || label.trim() === "" || value.trim() === "" || taken}>
             Add
           </button>
           <button type="button" className="secondary small" disabled={busy} onClick={cancel}>

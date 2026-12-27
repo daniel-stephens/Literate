@@ -1,4 +1,4 @@
-import { CanWrite } from "./access";
+import { CanWrite, Held } from "./access";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -231,6 +231,19 @@ describe("PaperViewer", () => {
 
 describe("PaperViewer: typing in a missing abstract", () => {
   const BARE: Paper = { id: "p-2", title: "A paper with no abstract", has_pdf: false, has_abstract: false };
+
+  it("holds the save back while a job runs, and says why (#953)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(BARE))));
+    render(
+      <Held.Provider value="The agent is still writing the draft.">
+        <PaperViewer slug="demo" paper={BARE} inLibrary onClose={() => {}} person="dana" />
+      </Held.Provider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Add the abstract" }));
+    await userEvent.type(screen.getByLabelText("Abstract"), "We study agents.");
+    expect(screen.getByRole("button", { name: "Save the abstract" })).toBeDisabled();
+    expect(screen.getByText("The agent is still writing the draft. You can save once it has finished.")).toBeInTheDocument();
+  });
 
   it("adds the abstract with the person's name and tells the library", async () => {
     const calls: { method: string; path: string; body: unknown }[] = [];

@@ -2,12 +2,12 @@
 // card shows a review question, what it would find, who it helps and how wide it is, with a pilot
 // search: a rough paper count and example papers (open one in the viewer). "Draft this" starts the
 // scoping draft from that direction; nothing is drafted until the person picks one.
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { api, type Directions, type Paper } from "../../api";
 import PaperViewer from "../../PaperViewer";
 import { useJob } from "../../useJob";
 import { connectorLabel } from "../../reviewConfig";
-import { useCanAct, READ_ONLY } from "../../access";
+import { Held, Refused, useCanAct, READ_ONLY } from "../../access";
 
 interface Props {
   slug: string;
@@ -24,21 +24,26 @@ interface Props {
   onStarted: (message: string) => void;
   /** A draft was started from a direction: the page shows where the draft will be (H14-1d). */
   onDrafting?: () => void;
+  /** A run could not be started. */
   onError: (message: string) => void;
+  /** The run `jobId` failed: said only here, so it stays until the person does something else. */
+  onFailed: (message: string, jobId: string) => void;
 }
 
 const SCOPE_LABEL = { narrow: "Narrow", medium: "Medium", broad: "Broad" } as const;
 
-export default function DirectionCards({ slug, person, revision, canDraft, folded, none, onStarted, onDrafting, onError }: Props) {
+export default function DirectionCards({ slug, person, revision, canDraft, folded, none, onStarted, onDrafting, onError, onFailed }: Props) {
   const [found, setFound] = useState<Directions | null>(null);
   const [busy, setBusy] = useState(false);
   const [viewing, setViewing] = useState<Paper | null>(null);
   const [job, setJob] = useState<{ id: string; what: string } | null>(null);
   const named = useCanAct(person);
+  const held = useContext(Held);
+  const refused = useContext(Refused);
 
   // a failed explore leaves the stage as it was, so only the job says why: report it
   useJob(slug, job?.id ?? null, (message) => {
-    if (message) onError(`${job?.what ?? "The run"} failed: ${message.replace(/^The run stopped: /, "")}`);
+    if (message && job) onFailed(`${job.what} failed: ${message.replace(/^The run stopped: /, "")}`, job.id);
     setJob(null);
   });
 
@@ -63,6 +68,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
       onStarted("Exploring directions. They show up here in a moment.");
     } catch (err) {
       onError((err as Error).message);
+      refused(err);
     } finally {
       setBusy(false);
     }
@@ -77,6 +83,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
       onDrafting?.();
     } catch (err) {
       onError((err as Error).message);
+      refused(err);
     } finally {
       setBusy(false);
     }
@@ -95,7 +102,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
             the project brief alone.
           </p>
         </div>
-        <button type="button" className="secondary" disabled={busy || job !== null} onClick={() => void explore()}>
+        <button type="button" className="secondary" disabled={busy || job !== null || held !== null} title={held ?? undefined} onClick={() => void explore()}>
           Explore directions
         </button>
       </section>
@@ -145,8 +152,8 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
           </div>
           <button
             type="button"
-            disabled={!canDraft || !named || busy || job !== null}
-            title={!canDraft ? "Send the current draft back first" : !named ? READ_ONLY : undefined}
+            disabled={!canDraft || !named || busy || job !== null || held !== null}
+            title={!canDraft ? "Send the current draft back first" : !named ? READ_ONLY : (held ?? undefined)}
             onClick={() => void draft(d.id, d.title)}
           >
             Draft this
@@ -167,7 +174,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
         <>
           <div className="directions-head">
             <h2>Directions the review could take</h2>
-            <button type="button" className="secondary small" disabled={busy || job !== null} onClick={() => void explore()}>
+            <button type="button" className="secondary small" disabled={busy || job !== null || held !== null} title={held ?? undefined} onClick={() => void explore()}>
               Explore again
             </button>
           </div>

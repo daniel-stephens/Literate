@@ -11,7 +11,9 @@ import { RUNTIME_LABEL, useReviewConfig } from "../../reviewConfig";
 import type { PaperOnScreen } from "../../reviewView";
 import { stageIndex, stageOf } from "../../stages";
 import { useLoadOrder } from "../../data/useLoadOrder";
-import { api, type ApiError, type Attachment, type ChatMessage, type ProposedAction, type Status } from "../../api";
+import { api, ApiError, type Attachment, type ChatMessage, type ProposedAction, type RunningJob, type Status } from "../../api";
+import { runningNote } from "../../runningJob";
+import { useJob } from "../../useJob";
 import { useProjectBursts } from "../../events";
 
 const POLL_MS = 1000;
@@ -53,7 +55,7 @@ function keepHidden(cramped: boolean, hidden: boolean): void {
 
 /** `viewing` is the stage shown beside the chat; null means the project's current stage. `person`
  * is who attaches documents (the chat itself needs no name). */
-type Place = { checkpoint: string; status: Status } | null;
+type Place = { checkpoint: string; status: Status; job?: RunningJob | null } | null;
 /** The scoping interview is open: a message talks to it (before the draft awaits review). */
 const interviewing = (at: Place) => at?.checkpoint === "scoping" && at.status !== "awaiting_review" && at.status !== "approved";
 /** A scoping draft awaits review: a message asks the agent to revise it. */
@@ -77,7 +79,7 @@ export default function ChatPanel({
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [place, setPlace] = useState<{ checkpoint: string; status: Status } | null>(null);
+  const [place, setPlace] = useState<Place>(null);
   const placeLoads = useLoadOrder();
   const historyLoads = useLoadOrder();
   const [jobId, setJobId] = useState<string | null>(null);
@@ -139,6 +141,28 @@ export default function ChatPanel({
   // on Scoping with a draft to check: the state the Ink mock-up's agent panel was signed off in
   const checking = revisable && onScoping;
 
+  // a job this panel did not start (a direction's draft, another tab, before a reload): on Scoping
+  // its buttons wait for it too, as the server would refuse them (#953)
+  const [ended, setEnded] = useState<string | null>(null); // kept, in case the next read fails
+  const placeJob = place?.checkpoint === "scoping" ? (place.job ?? null) : null;
+  const other = jobId === null && placeJob?.job_id !== ended ? placeJob : null;
+  const otherId = other?.job_id ?? null;
+  // a 409 is on screen: it goes with the job that was the reason for it
+  const clashed = useRef(false);
+  useJob(
+    slug,
+    otherId,
+    () => {
+      setEnded(otherId);
+      if (clashed.current) setError(null);
+      clashed.current = false;
+      setRevision((n) => n + 1);
+    },
+    true,
+  );
+  const waiting = jobId !== null || other !== null; // for a job, whoever started it
+  const blocked = sending || waiting;
+
   useEffect(() => {
     // a newer read does not drop these, so a run's events cannot keep them old (#890)
     const placeLoad = placeLoads.start(slug);
@@ -146,7 +170,7 @@ export default function ChatPanel({
     api
       .status(slug)
       .then((loaded) => {
-        if (placeLoad.take()) setPlace({ checkpoint: loaded.checkpoint, status: loaded.status });
+        if (placeLoad.take()) setPlace({ checkpoint: loaded.checkpoint, status: loaded.status, job: loaded.job });
       })
       .catch((err: Error) => {
         // a failure shows only if no later read has started: that one may still answer (#890 R1-3)
@@ -171,7 +195,7 @@ export default function ChatPanel({
   // "open" covers anything recorded before the stream started
   // once per burst of events (H14-3c): a run records several at once
   useProjectBursts(slug, (kinds) => {
-    if (kinds.some((kind) => kind === "agent.run" || kind === "open" || kind.startsWith("stage."))) setRevision((n) => n + 1);
+    if (kinds.some((kind) => kind === "agent.run" || kind === "open" || kind === "job.queued" || kind.startsWith("stage."))) setRevision((n) => n + 1);
   });
 
   useEffect(() => {
@@ -295,17 +319,30 @@ export default function ChatPanel({
       });
   }, [fresh, canWrite, slug]);
 
+  /** A new action: what the last one was refused for is over, and so is waiting to clear it. */
+  function clearError() {
+    clashed.current = false;
+    setError(null);
+  }
+
+  /** Say why the server refused; when the review is not as shown here (409), read it again too. */
+  function refused(err: unknown) {
+    setError((err as Error).message);
+    clashed.current = err instanceof ApiError && err.status === 409;
+    if (clashed.current) setRevision((n) => n + 1);
+  }
+
   /** The person agrees with the agent's restatement: the held question is posted, no model call. */
   async function confirm() {
     if (confirming || sending) return;
     setConfirming(true);
-    setError(null);
+    clearError();
     try {
       await api.confirmScoping(slug, person.trim());
       setPending(false);
       setRevision((n) => n + 1);
     } catch (err) {
-      setError((err as Error).message);
+      refused(err);
     } finally {
       setConfirming(false);
     }
@@ -315,9 +352,9 @@ export default function ChatPanel({
    * the conversation, which is not rewound. */
   async function saveAnswer(time: string) {
     const wording = rewording.trim();
-    if (sending || jobId !== null || wording === "") return;
+    if (blocked || wording === "") return;
     setSending(true);
-    setError(null);
+    clearError();
     try {
       const reply = await api.talk(slug, wording, { time, by: person.trim() });
       setReady(reply.ok && reply.ready);
@@ -326,7 +363,7 @@ export default function ChatPanel({
       setEditingAt(null);
       setRevision((n) => n + 1);
     } catch (err) {
-      setError((err as Error).message); // the wording stays in the form
+      refused(err); // the wording stays in the form
     } finally {
       setSending(false);
     }
@@ -335,27 +372,28 @@ export default function ChatPanel({
   async function attach(files: File[]) {
     if (files.length === 0) return;
     setAttaching(true);
-    setError(null);
-    const refused: string[] = [];
+    clearError();
+    const failed: string[] = [];
     for (const file of files) {
       try {
         const added = await api.attach(slug, person.trim(), file);
         setAttached((current) => [...current.filter((a) => a.name !== added.name), added].sort(byName));
       } catch (err) {
-        refused.push((err as Error).message);
+        failed.push((err as Error).message);
+        if (err instanceof ApiError && err.status === 409) setRevision((n) => n + 1);
       }
     }
-    if (refused.length > 0) setError(`Not attached: ${refused.join("; ")}`);
+    if (failed.length > 0) setError(`Not attached: ${failed.join("; ")}`);
     setAttaching(false);
   }
 
   async function detach(name: string) {
-    setError(null);
+    clearError();
     try {
       await api.detach(slug, person.trim(), name);
       setAttached((current) => current.filter((a) => a.name !== name));
     } catch (err) {
-      setError((err as Error).message);
+      refused(err);
     }
   }
 
@@ -373,11 +411,11 @@ export default function ChatPanel({
 
   async function send(event?: React.FormEvent) {
     event?.preventDefault();
-    if (sending || jobId !== null || text.trim() === "") return;
+    if (blocked || text.trim() === "") return;
     const message = text;
     setSending(true);
     setProposed(null);
-    setError(null);
+    clearError();
     try {
       // Right after Start scoping the panel may still hold the project's place until the stage's
       // events reach it: read where the review is before sending, so the message reaches the
@@ -417,7 +455,7 @@ export default function ChatPanel({
       setRevising(false);
       setText(message);
       setRevision((n) => n + 1);
-      setError((err as Error).message);
+      refused(err);
     } finally {
       setSending(false);
     }
@@ -425,17 +463,17 @@ export default function ChatPanel({
 
   /** Start the draft from the conversation so far; a message in the box goes with it. */
   async function draft() {
-    if (sending || jobId !== null) return;
+    if (blocked) return;
     const message = text.trim();
     setSending(true);
     setProposed(null);
-    setError(null);
+    clearError();
     try {
       if (message) setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
       setText("");
       setJobId((await api.runScoping(slug, message)).job_id);
     } catch (err) {
-      setError((err as Error).message);
+      refused(err);
     } finally {
       setSending(false);
     }
@@ -443,11 +481,11 @@ export default function ChatPanel({
 
   /** Ask for directions instead of a draft: the message, if any, says what interests the person. */
   async function explore() {
-    if (sending || jobId !== null) return;
+    if (blocked) return;
     const message = text.trim();
     setSending(true);
     setProposed(null);
-    setError(null);
+    clearError();
     try {
       if (message) setMessages((current) => [...current, { role: "user", text: message, stage: "scoping", time: "" }]);
       setText("");
@@ -455,7 +493,7 @@ export default function ChatPanel({
       setJobId((await api.explore(slug, message)).job_id);
     } catch (err) {
       setExploring(false);
-      setError((err as Error).message);
+      refused(err);
     } finally {
       setSending(false);
     }
@@ -518,7 +556,7 @@ export default function ChatPanel({
         >
           <textarea aria-label="Your answer" value={rewording} autoFocus onChange={(e) => setRewording(e.target.value)} />
           <span className="message-edit-buttons">
-            <button type="submit" className="small" disabled={sending || jobId !== null || rewording.trim() === "" || rewording.trim() === m.text}>
+            <button type="submit" className="small" disabled={blocked || rewording.trim() === "" || rewording.trim() === m.text}>
               Save
             </button>
             <button
@@ -527,7 +565,7 @@ export default function ChatPanel({
               disabled={sending}
               onClick={() => {
                 setEditingAt(null);
-                setError(null);
+                clearError();
               }}
             >
               Cancel
@@ -642,7 +680,7 @@ export default function ChatPanel({
             <span className="confirm-buttons">
               <button
                 type="button"
-                disabled={confirming}
+                disabled={confirming || other !== null}
                 onClick={() => void confirm()}
               >
                 Yes, that&apos;s right
@@ -692,7 +730,7 @@ export default function ChatPanel({
           {error}
         </p>
       )}
-      {onScoping && <AttachedList attached={attached} named={named && canWrite} onDetach={(name) => void detach(name)} />}
+      {onScoping && <AttachedList attached={attached} named={named && canWrite} waiting={waiting} onDetach={(name) => void detach(name)} />}
       {!canWrite && <p className="hint chat-read-only">Your role in this review is read-only: you can read the chat but not write in it.</p>}
       <form hidden={!canWrite} onSubmit={(e) => void send(e)}>
         {reading && (
@@ -750,7 +788,7 @@ export default function ChatPanel({
                   type="button"
                   className="secondary attach"
                   aria-label="Attach documents"
-                  disabled={attaching}
+                  disabled={attaching || waiting}
                   title="Attach your own documents (PDF, Word, .txt, .md): the agent reads them when it drafts, chats or explores"
                   onClick={() => picker.current?.click()}
                 >
@@ -762,7 +800,7 @@ export default function ChatPanel({
               <button
                 type="button"
                 className="secondary"
-                disabled={sending || jobId !== null}
+                disabled={blocked}
                 title="Not sure yet? Get a few directions to choose from, each with a quick search"
                 onClick={() => void explore()}
               >
@@ -773,7 +811,7 @@ export default function ChatPanel({
               <button
                 type="button"
                 className={ready ? undefined : "secondary"}
-                disabled={sending || jobId !== null}
+                disabled={blocked}
                 title={
                   ready
                     ? "The agent has what it needs: draft the protocol from this conversation"
@@ -787,7 +825,7 @@ export default function ChatPanel({
             <button
               type="submit"
               className={scoping && ready ? "secondary" : undefined}
-              disabled={sending || jobId !== null || text.trim() === ""}
+              disabled={blocked || text.trim() === ""}
             >
               {sending
                 ? "Waiting for the reply…"
@@ -801,7 +839,12 @@ export default function ChatPanel({
         </div>
       </form>
       {/* what to do with the draft is said here, at the foot, not in the head's hint */}
-      {checking && jobId === null && (
+      {other !== null && (
+        <p className="chat-ready waiting" role="status">
+          {runningNote(other)} You can go on once it has finished.
+        </p>
+      )}
+      {checking && jobId === null && other === null && (
         <p className="chat-ready">
           {canWrite ? "The draft is ready. Approve it or send it back on the left." : "The draft is ready and waits for a decision."}
         </p>
@@ -834,10 +877,13 @@ const byName = (a: Attachment, b: Attachment) => a.name.localeCompare(b.name);
 function AttachedList({
   attached,
   named,
+  waiting,
   onDetach,
 }: {
   attached: Attachment[];
   named: boolean;
+  /** A job runs: the server refuses the removal until it ends. */
+  waiting: boolean;
   onDetach: (name: string) => void;
 }) {
   if (attached.length === 0) return null;
@@ -853,7 +899,7 @@ function AttachedList({
             type="button"
             className="icon"
             aria-label={`Remove ${a.name}`}
-            disabled={!named}
+            disabled={!named || waiting}
             title={named ? "The agent stops reading it; a copy is kept in the review's record" : READ_ONLY}
             onClick={() => onDetach(a.name)}
           >
