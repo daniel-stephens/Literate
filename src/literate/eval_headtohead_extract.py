@@ -1,8 +1,9 @@
 """The head-to-head eval's extraction scores (SPEC §6, #944, part 2 of #716).
 
 A review's extraction table is its answer key's ``extraction.yaml`` (``eval/headtohead/README.md``):
-for each included paper, the review's answer to each scored question. The agent's answers are
-compared with it by code where the question's type allows (``category``, ``yes_no``, ``number``).
+for each included paper, the review's answer to each scored question. Each review answer is held
+to its question's type as the agent's answers are (``typed_answer``), so the two are compared in
+the same canonical form, by code where the type allows (``category``, ``yes_no``, ``number``).
 A free-text answer is not scored here: it becomes a :class:`JudgeItem` for the independent judge
 (part 3). Quote checks are counted over every found answer.
 
@@ -12,15 +13,15 @@ Pure functions: nothing here calls a model or writes a file.
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from literate.core.answers import AnswerError, typed_answer
 from literate.core.models import QuoteCheck
-from literate.core.protocol import AnswerType, protocol_from_yaml
+from literate.core.protocol import AnswerType, Question, protocol_from_yaml
 from literate.eval_headtohead import AnswerKey, wilson
 from literate.evaluation import EvalError
 
@@ -37,29 +38,38 @@ class ExtractionFile(BaseModel):
 
     source: str
     licence: str
-    questions: tuple[str, ...]
+    questions: tuple[str, ...] = Field(min_length=1)
     """The question ids scored, in the order reported."""
-    papers: dict[str, dict[str, str]]
+    papers: dict[str, dict[str, str]] = Field(min_length=1)
 
 
 class GoldAnswers(BaseModel):
-    """A loaded extraction table, each scored question with its type from the key's protocol."""
+    """A loaded extraction table: each scored question as the key's protocol has it, and each
+    review answer in its canonical form (:func:`typed_answer`)."""
 
     model_config = ConfigDict(frozen=True)
 
     source: str
     licence: str
-    kinds: dict[str, AnswerType]
-    """Each scored question id and its answer type, in the order of the file."""
+    questions: dict[str, Question]
+    """Each scored question by id, in the order of the file."""
     papers: dict[str, dict[str, str]]
+
+    @property
+    def kinds(self) -> dict[str, AnswerType]:
+        """Each scored question id and its answer type."""
+        return {q: question.answer_type for q, question in self.questions.items()}
 
 
 def load_gold_answers(key_dir: Path, key: AnswerKey) -> GoldAnswers | None:
     """The extraction table of ``key``, or ``None`` when its folder has no ``extraction.yaml``.
 
     Raises:
-        EvalError: the file cannot be read or is not valid, names a question the protocol does not
-            have, a paper the key does not list or did not include, or leaves a scored answer out.
+        EvalError: the file cannot be read or is not valid (empty, or a question repeated), names
+            a question the protocol does not extract per paper (a gap question is answered by the
+            synthesis), a paper the key does not list or did not include, leaves a scored answer
+            out, or gives one its question's type does not allow (the error names paper and
+            question).
     """
     path = key_dir / EXTRACTION_FILE
     if not path.exists():
@@ -68,10 +78,13 @@ def load_gold_answers(key_dir: Path, key: AnswerKey) -> GoldAnswers | None:
         listed = ExtractionFile.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
     except (OSError, UnicodeDecodeError, yaml.YAMLError, ValidationError) as exc:
         raise EvalError(f"cannot read the extraction table {path}: {exc}") from exc
-    types = {q.id: q.answer_type for q in protocol_from_yaml(key.protocol).questions}
-    unknown = [q for q in listed.questions if q not in types]
+    repeated = sorted({q for q in listed.questions if listed.questions.count(q) > 1})
+    if repeated:
+        raise EvalError(f"{path}: the questions {', '.join(repeated)} are repeated")
+    asked = {q.id: q for q in protocol_from_yaml(key.protocol).extract_questions}
+    unknown = [q for q in listed.questions if q not in asked]
     if unknown:
-        raise EvalError(f"{path}: the protocol has no question {', '.join(unknown)}")
+        raise EvalError(f"{path}: the protocol has no per-paper question {', '.join(unknown)}")
     decisions = {p.key: p.decision for p in key.papers}
     for paper, answers in listed.papers.items():
         if decisions.get(paper) != "include":
@@ -82,11 +95,17 @@ def load_gold_answers(key_dir: Path, key: AnswerKey) -> GoldAnswers | None:
             raise EvalError(
                 f"{path}: paper {paper} must answer exactly {', '.join(listed.questions)}"
             )
+    canonical: dict[str, dict[str, str]] = {}
+    for paper, answers in listed.papers.items():
+        try:
+            canonical[paper] = {q: typed_answer(asked[q], answers[q]) for q in listed.questions}
+        except AnswerError as exc:  # the message starts with the question id
+            raise EvalError(f"{path}: paper {paper}, {exc}") from exc
     return GoldAnswers(
         source=listed.source,
         licence=listed.licence,
-        kinds={q: types[q] for q in listed.questions},
-        papers=listed.papers,
+        questions={q: asked[q] for q in listed.questions},
+        papers=canonical,
     )
 
 
@@ -174,30 +193,30 @@ class ExtractionScores(BaseModel):
     judge: tuple[JudgeItem, ...]
 
 
-def _plain(text: str) -> str:
-    return " ".join(re.sub(r"[^a-z0-9 ]", " ", text.lower()).split())
+def _number(canonical: str) -> float:
+    return float(canonical.replace(",", ""))
 
 
-def _number(text: str) -> float | None:
-    """The single number in ``text`` (commas in thousands allowed), or ``None``."""
-    found = re.findall(r"-?\d+(?:\.\d+)?", text.replace(",", ""))
-    return float(found[0]) if len(found) == 1 else None
-
-
-def same_answer(kind: AnswerType, gold: str, answer: str) -> bool:
-    """Whether a coded answer is the review's: the same words ignoring case and punctuation for
-    ``category`` and ``yes_no``, the same number for ``number`` (a text holding more than one
-    number never matches).
+def same_answer(question: Question, gold: str, answer: str) -> bool:
+    """Whether a coded answer is the review's: both are put in their canonical form
+    (:func:`typed_answer`), then compared as text ignoring case for ``category`` and ``yes_no``
+    (so ``<18`` and ``≥18`` stay different) and as numbers for ``number`` (``1,200`` is ``1200``).
+    An agent answer its question's type does not allow never matches.
 
     Raises:
-        ValueError: ``kind`` is ``text``, which is never compared by code.
+        ValueError: the question is ``text``, which is never compared by code.
+        AnswerError: ``gold`` is not an answer of the question's type.
     """
-    if kind not in CODED:
-        raise ValueError(f"a {kind} answer is not compared by code")
-    if kind == "number":
-        want, got = _number(gold), _number(answer)
-        return want is not None and got is not None and math.isclose(want, got, rel_tol=1e-9)
-    return _plain(gold) == _plain(answer)
+    if question.answer_type not in CODED:
+        raise ValueError(f"a {question.answer_type} answer is not compared by code")
+    want = typed_answer(question, gold)
+    try:
+        got = typed_answer(question, answer)
+    except AnswerError:
+        return False
+    if question.answer_type == "number":
+        return math.isclose(_number(want), _number(got), rel_tol=1e-9)
+    return want.casefold() == got.casefold()
 
 
 def extraction_scores(gold: GoldAnswers, answers: Sequence[AgentAnswer]) -> ExtractionScores:
@@ -207,6 +226,7 @@ def extraction_scores(gold: GoldAnswers, answers: Sequence[AgentAnswer]) -> Extr
     """
     by: Mapping[tuple[str, str], AgentAnswer] = {(a.key, a.question): a for a in answers}
     counts = {q: QuestionScores(kind=k).model_dump() for q, k in gold.kinds.items()}
+    asked = gold.questions
     wrong: list[WrongAnswer] = []
     judge: list[JudgeItem] = []
     for paper, review in gold.papers.items():
@@ -226,7 +246,7 @@ def extraction_scores(gold: GoldAnswers, answers: Sequence[AgentAnswer]) -> Extr
                 )
             elif got is None or not answered:
                 counts[q]["missing"] += 1
-            elif same_answer(kind, review[q], got.answer):
+            elif same_answer(asked[q], review[q], got.answer):
                 counts[q]["correct"] += 1
             else:
                 counts[q]["wrong"] += 1

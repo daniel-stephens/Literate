@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from literate.core.protocol import Question
 from literate.eval_headtohead import load_key
 from literate.eval_headtohead_extract import (
     AgentAnswer,
@@ -26,6 +27,7 @@ PROTOCOL = {
         {"id": "Q2", "text": "Design?", "answer_type": "category", "categories": ["RCT", "Cohort"]},
         {"id": "Q3", "text": "Were adults over 65 included?", "answer_type": "yes_no"},
         {"id": "Q4", "text": "How many participants?", "answer_type": "number"},
+        {"id": "Q5", "text": "What is not yet known?", "kind": "gap"},
     ],
     "inclusion": [{"id": "I1", "text": "An empirical study of sleep and memory in adult humans."}],
     "exclusion": [{"id": "E1", "text": "Not an empirical study (an essay, a commentary)."}],
@@ -63,8 +65,8 @@ def _a(
 ANSWERS = [
     _a("alpha", "Q1", "word-list recall", check="exact"),
     _a("alpha", "Q2", "rct", check="fuzzy"),
-    _a("alpha", "Q3", "yes.", check="not_found"),
-    _a("alpha", "Q4", "24 participants"),
+    _a("alpha", "Q3", "Yes", check="not_found"),
+    _a("alpha", "Q4", "24"),
     _a("beta", "Q2", "RCT", check="wrong_page"),
     _a("beta", "Q3", found=False),
     _a("beta", "Q4", "1200", check="exact"),
@@ -112,27 +114,40 @@ def test_the_quote_checks_are_counted_over_found_answers() -> None:
     assert quote_scores([]).verified_rate is None
 
 
+def _q(kind: str, categories: list[str] | None = None) -> Question:
+    extra = {"categories": categories} if categories else {}
+    return Question(id="Q1", text="?", answer_type=kind, **extra)  # type: ignore[arg-type]
+
+
 @pytest.mark.parametrize(
-    ("kind", "gold", "answer", "same"),
+    ("question", "gold", "answer", "same"),
     [
-        ("category", "Field Study", "field study.", True),
-        ("category", "Field Study", "Field Experiment", False),
-        ("yes_no", "Yes", "YES", True),
-        ("number", "1,200", "1200 adults", True),
-        ("number", "3.0", "3", True),
-        ("number", "24", "24 of 30", False),  # two numbers: never a match
-        ("number", "24", "about two dozen", False),
+        (_q("category", ["Field Study", "Field Experiment"]), "Field Study", "field study", True),
+        (
+            _q("category", ["Field Study", "Field Experiment"]),
+            "Field Study",
+            "Field Experiment",
+            False,
+        ),
+        (_q("category", ["<18", "≥18"]), "<18", "≥18", False),  # #944 review: punctuation counts
+        (_q("category", ["C", "C++"]), "C", "C++", False),
+        (_q("category", ["C", "C++"]), "C", "Rust", False),  # not a category: never a match
+        (_q("yes_no"), "Yes", "YES", True),
+        (_q("yes_no"), "Yes", "no", False),
+        (_q("number"), "1,200", "1200", True),
+        (_q("number"), "3.0", "3", True),
+        (_q("number"), "24", "24 of 30", False),  # not a plain number: never a match
     ],
 )
-def test_coded_answers_are_compared_by_their_type(
-    kind: str, gold: str, answer: str, same: bool
+def test_coded_answers_are_compared_in_canonical_form(
+    question: Question, gold: str, answer: str, same: bool
 ) -> None:
-    assert same_answer(kind, gold, answer) is same  # type: ignore[arg-type]
+    assert same_answer(question, gold, answer) is same
 
 
 def test_a_text_answer_is_never_compared_by_code() -> None:
     with pytest.raises(ValueError, match="not compared by code"):
-        same_answer("text", "a", "a")
+        same_answer(_q("text"), "a", "a")
 
 
 def test_a_key_without_a_table_has_no_extraction_scores(tmp_path: Path, papers: Path) -> None:  # noqa: F811
@@ -140,16 +155,30 @@ def test_a_key_without_a_table_has_no_extraction_scores(tmp_path: Path, papers: 
     assert load_gold_answers(folder, key) is None  # type: ignore[arg-type]
 
 
+def _answer(q: str, value: str) -> dict:
+    table = dict(TABLE["papers"])
+    table["alpha"] = {**table["alpha"], q: value}
+    return {"papers": table}
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"questions": ["Q1", "Q9"]}, "no question Q9"),
+        ({"questions": ["Q1", "Q9"]}, "no per-paper question Q9"),
         (
             {"papers": {**TABLE["papers"], "gamma": TABLE["papers"]["alpha"]}},
             "gamma is not an included",
         ),
         ({"papers": {"alpha": {"Q1": "x", "Q2": "RCT", "Q3": "Yes"}}}, "alpha must answer exactly"),
         ({"licence": None}, "cannot read"),
+        ({"questions": []}, "cannot read"),  # #944 review: an empty table
+        ({"papers": {}}, "cannot read"),
+        ({"questions": ["Q1", "Q2", "Q2", "Q3", "Q4"]}, "Q2 are repeated"),
+        ({"questions": ["Q5"], "papers": {"alpha": {"Q5": "x"}}}, "no per-paper question Q5"),
+        # each coded answer held to its question's type, naming paper and question
+        (_answer("Q2", "Case study"), "paper alpha, Q2: 'Case study' is not one of"),
+        (_answer("Q3", "Partially"), "paper alpha, Q3: a yes_no answer"),
+        (_answer("Q4", "24-30"), "paper alpha, Q4: a number answer"),
     ],
 )
 def test_a_table_that_does_not_fit_its_key_is_refused(
