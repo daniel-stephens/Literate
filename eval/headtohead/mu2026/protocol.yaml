@@ -1,0 +1,64 @@
+# Answer key, part 1: the protocol of the published review, taken from its text.
+# Source: Mu M, Deng Y, Du Z, Zhao Y. Cost-effectiveness of respiratory syncytial virus vaccines in
+# post-marketing settings: a systematic review and meta-analysis. Infect Dis Poverty 2026;15:117.
+# doi:10.1186/s40249-026-01520-y (CC BY). Criteria: Methods, "Inclusion and exclusion criteria".
+# Questions mirror columns of the review's Table 1.
+provisional: false
+review_question: Is respiratory syncytial virus (RSV) vaccination cost-effective compared with no
+  vaccination in post-marketing settings?
+questions:
+- id: Q1
+  text: Who funded the study?
+  answer_type: text
+- id: Q2
+  text: Which country or geographic region does the economic evaluation cover?
+  answer_type: text
+- id: Q3
+  text: What is the target population of the vaccination (for example adults aged 60 years and older,
+    pregnant women and their infants)?
+  answer_type: text
+- id: Q4
+  text: What modelling approach does the economic evaluation use (for example Markov model, decision
+    tree, dynamic transmission model)?
+  answer_type: text
+- id: Q5
+  text: From which perspective or perspectives are costs counted (for example societal, healthcare
+    payer)?
+  answer_type: text
+- id: Q6
+  text: What annual discount rate is applied to costs and health outcomes in the base case?
+  answer_type: text
+- id: Q7
+  text: Which RSV vaccine product or products are evaluated (brand or generic name)?
+  answer_type: text
+- id: Q8
+  text: What is the time horizon of the analysis?
+  answer_type: text
+- id: Q9
+  text: What willingness-to-pay threshold per QALY is used to judge cost-effectiveness?
+  answer_type: text
+- id: Q10
+  text: What does the study conclude about the cost-effectiveness of RSV vaccination compared with no
+    vaccination, and what drives the result?
+  answer_type: text
+inclusion:
+- id: I1
+  text: The study evaluates the cost-effectiveness or cost-utility of RSV vaccines in a post-marketing
+    setting, that is, the vaccine was marketed at the time of the evaluation and a locally established
+    vaccine price from an official or recognised pricing source was available.
+- id: I2
+  text: The study compares vaccination with no vaccination.
+- id: I3
+  text: The study is published in English.
+exclusion:
+- id: E1
+  text: The study focuses solely on the cost of illness.
+- id: E2
+  text: The study evaluates hypothetical vaccine prices or maximum cost-effective price-per-dose
+    estimates.
+- id: E3
+  text: The study has no standalone vaccine-only arm.
+- id: E4
+  text: The study provides too little information to derive an incremental net benefit.
+- id: E5
+  text: The publication is a conference abstract or a review article.

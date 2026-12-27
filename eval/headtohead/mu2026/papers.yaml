@@ -1,0 +1,44 @@
+source: 'Mu M, Deng Y, Du Z, Zhao Y (2026). Cost-effectiveness of respiratory syncytial virus vaccines
+  in post-marketing settings: a systematic review and meta-analysis. Infect Dis Poverty 15:117. doi:10.1186/s40249-026-01520-y.
+  Included studies from its Table 1; the review lists no excluded full texts.'
+licence: CC BY 4.0
+papers:
+- key: Averin_2025_r38
+  title: Cost-effectiveness of bivalent respiratory syncytial virus prefusion F vaccine for prevention
+    of respiratory syncytial virus among older adults in Germany
+  doi: 10.1080/14760584.2024.2436183
+  sha256: 8e8aba7387f9ebcba481a524e0cbb243aba3588db0bb2552fb77c204a7e50559
+  file: Averin_2025_r38.pdf
+  decision: include
+  reason: null
+- key: Gourzoulidis_2024_r37
+  title: Cost-effectiveness of bivalent respiratory syncytial virus prefusion F vaccine for prevention
+    of respiratory syncytial virus among older adults in Greece
+  doi: 10.3390/vaccines12111232
+  sha256: 6a22fe8d92801949673c03a08c499c7d2bb3c0a1cf36b4cdcfb2247233467ffa
+  file: Gourzoulidis_2024_r37.pdf
+  decision: include
+  reason: null
+- key: Gourzoulidis_2025_r42
+  title: Burden of respiratory syncytial virus disease in infants and the potential value of maternal
+    immunization in Greece
+  doi: 10.3389/fpubh.2025.1611483
+  sha256: 421c5c854c85e1b07017b94a64ef393055f206df06a2eebf7ffc56c59dbee2af
+  file: Gourzoulidis_2025_r42.pdf
+  decision: include
+  reason: null
+- key: Li_2025_r43
+  title: Cost-effectiveness of Abrysvo® and Beyfortus® against RSV infections in Belgian infants
+  doi: 10.57598/r402c
+  sha256: c0d9a1215738581f1489a81836d44c7b1d31caf8de2721fc7b7004fe4d042008
+  file: Li_2025_r43.pdf
+  decision: include
+  reason: null
+- key: Tuite_2024_r34
+  title: 'Respiratory syncytial virus vaccination strategies for older Canadian adults: a cost-utility
+    analysis'
+  doi: 10.1503/cmaj.240452
+  sha256: 1a3b02b78c807ed06fb0ce74f773e04ac35f6071eef38b15afec8d99aaa60a7a
+  file: Tuite_2024_r34.pdf
+  decision: include
+  reason: null

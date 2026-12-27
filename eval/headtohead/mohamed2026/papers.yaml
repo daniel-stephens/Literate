@@ -1,0 +1,549 @@
+source: 'Mohamed, Assi, Guizani (2026). The Impact of LLM-Assistants on Software Developer Productivity:
+  A Systematic Review and Mapping Study. arXiv:2507.03156. Decisions and exclusion codes from its replication
+  package, SLR_Screening_Full_Text.xlsx, zenodo.org/records/18489222.'
+licence: CC BY 4.0 (the Zenodo replication package)
+papers:
+- key: Choudhuri_How63
+  title: How Far Are We? The Triumphs and Trials of Generative AI in Learning Software Engineering
+  doi: null
+  sha256: 1f4ff286d65cb3511e905a317f0ed8a18367795e5b9150cabca511e6f5af302a
+  file: Choudhuri_How63.pdf
+  decision: include
+  reason: null
+- key: Coutinho_The200
+  title: 'The Role of Generative AI in Software Development Productivity: A Pilot Case Study'
+  doi: null
+  sha256: 8cce7d2e1cb3fd8bf8f8f0cc37ddcbbd48bd8d8e2fcdd004a27b52339cf1b539
+  file: Coutinho_The200.pdf
+  decision: include
+  reason: null
+- key: Frankford_AITutoring14
+  title: AI-Tutoring in Software Engineering Education
+  doi: null
+  sha256: 58645b1d4f8f1242ff060f4127e5d930ef11b42f7313f3ae9830bd20df3a032c
+  file: Frankford_AITutoring14.pdf
+  decision: include
+  reason: null
+- key: Haque_The213
+  title: 'The Evolution of Information Seeking in Software Development: Understanding the Role and Impact
+    of AI Assistants'
+  doi: null
+  sha256: 145d4b7e313e9e359fefda5544dca2ad56215dca933695bbc659f90d7ad696b8
+  file: Haque_The213.pdf
+  decision: include
+  reason: null
+- key: Khojah_Beyond31
+  title: 'Beyond Code Generation: An Observational Study of ChatGPT Usage in Software Engineering Practice'
+  doi: null
+  sha256: 25efdac84a665860c9b86a18c52b4156b0dce22665e566890c372f688e7ac506
+  file: Khojah_Beyond31.pdf
+  decision: include
+  reason: null
+- key: Liang_A3
+  title: 'A Large-Scale Survey on the Usability of AI Programming Assistants: Successes and Challenges'
+  doi: null
+  sha256: 1d3aa11a347d8dc936e6403a0e31e34b4dde1dffeb99b2d117d7ac365cf027d7
+  file: Liang_A3.pdf
+  decision: include
+  reason: null
+- key: Mozannar_Reading194
+  title: 'Reading Between the Lines: Modeling User Behavior and Costs in AI-Assisted Programming'
+  doi: null
+  sha256: 5bad486dcf83e274bbe8d97476ebaeedaad5fb3209a67092b6c4a5673b3c2c48
+  file: Mozannar_Reading194.pdf
+  decision: include
+  reason: null
+- key: Murali_AIAssisted13
+  title: 'AI-Assisted Code Authoring at Scale: Fine-Tuning, Deploying, and Mixed Methods Evaluation'
+  doi: null
+  sha256: 9653c50171114a34f3bd91c11925784af0ff300e6f8e5ba536aea2e117d2c94b
+  file: Murali_AIAssisted13.pdf
+  decision: include
+  reason: null
+- key: Nam_Using115
+  title: Using an LLM to Help With Code Understanding
+  doi: null
+  sha256: 772d9b65d41f91093433defb0fffb75b34a741ac7786d7415c34edf1adf31057
+  file: Nam_Using115.pdf
+  decision: include
+  reason: null
+- key: Pinto_Developer44
+  title: 'Developer Experiences with a Contextualized AI Coding Assistant: Usability, Expectations, and
+    Outcomes'
+  doi: null
+  sha256: 716b06cea9b3c336862d2af8f67db6a7a56b32f4ba567ce055e898bb4825f9bc
+  file: Pinto_Developer44.pdf
+  decision: include
+  reason: null
+- key: Qian_Take197
+  title: 'Take It, Leave It, or Fix It: Measuring Productivity and Trust in Human-AI Collaboration'
+  doi: null
+  sha256: 03853e42655e02c6388680b77c654a9b6e6cfef051570afb863f81063923bb29
+  file: Qian_Take197.pdf
+  decision: include
+  reason: null
+- key: Vasconcelos_Generation60
+  title: 'Generation Probabilities Are Not Enough: Uncertainty Highlighting in AI Code Completions'
+  doi: null
+  sha256: 755fe115a863f59003db423070c8f03c6406545e3d476276a6ecfd42798c42ac
+  file: Vasconcelos_Generation60.pdf
+  decision: include
+  reason: null
+- key: Wang_Rocks88
+  title: 'Rocks Coding, Not Development: A Human-Centric, Experimental Evaluation of LLM-Supported SE
+    Tasks'
+  doi: null
+  sha256: 8a019f0bae25ead3e50ecf909cf71c87298c150b8f7920cdda79ff2e8c04f277
+  file: Wang_Rocks88.pdf
+  decision: include
+  reason: null
+- key: Waseem_ChatGPT207
+  title: 'ChatGPT as a Software Development Bot: A Project-Based Study'
+  doi: null
+  sha256: 254169e32429feba57992f55dbe607777aadc88e5cc0507d35a4614e8a2ecc6e
+  file: Waseem_ChatGPT207.pdf
+  decision: include
+  reason: null
+- key: Weisz_Better30
+  title: Better Together? An Evaluation of AI-Supported Code Translation
+  doi: null
+  sha256: 1e8f621b9a4eaf2c96e3d43e1f99e58ffd0585f70dadc7cc9954f59a3c50d0a0
+  file: Weisz_Better30.pdf
+  decision: include
+  reason: null
+- key: Xu_InIDE184
+  title: 'In-IDE Code Generation from Natural Language: Promise and Challenges'
+  doi: null
+  sha256: b337caecf4401befaba7b47c8aef723d5c2f3e31ac7f52f1c25eef9d9243bc74
+  file: Xu_InIDE184.pdf
+  decision: include
+  reason: null
+- key: Ziegler_Productivity84
+  title: Productivity assessment of neural code completion
+  doi: null
+  sha256: 2a2b37d1459f75a41b1c57f2fcf118c6676c43cddaddf8398566ad69cc73e857
+  file: Ziegler_Productivity84.pdf
+  decision: include
+  reason: null
+- key: Ahmad_Towards104
+  title: Towards Human-Bot Collaborative Software Architecting with ChatGPT
+  doi: null
+  sha256: 494e89156b30029c2b9b7958a6324664728692f29cec178c9d997e6ac627c701
+  file: Ahmad_Towards104.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: AlOmar_How66
+  title: How to refactor this code? An exploratory study on developer-ChatGPT refactoring conversations
+  doi: null
+  sha256: 8905c3c25b6138a657c1c585201524552464eef1ca427f0d06a82333c88455c0
+  file: AlOmar_How66.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Al_Madi_How65
+  title: How Readable is Model-generated Code? Examining Readability and Visual Inspection of GitHub Copilot
+  doi: null
+  sha256: d6d71743a04cc6ba937c7b5dd9e9b5fc6b0fa889173d61fa08a206a33be68db0
+  file: Al_Madi_How65.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Almeida_Automatic28
+  title: 'Automatic Library Migration Using Large Language Models: First Results'
+  doi: null
+  sha256: b1d10b8ec3a8c25ae4e4226684204275e32a5a33ed3143462fb8a5ca8c4c13fa
+  file: Almeida_Automatic28.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Asare_A10
+  title: A User-centered Security Evaluation of Copilot
+  doi: null
+  sha256: 601f7d2eeac6318dab2e75122947e4c8e824d09c36b917333c9e1e50b33a9310
+  file: Asare_A10.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Atkinson_NVersion133
+  title: N-Version Assessment and Enhancement of Generative AI
+  doi: null
+  sha256: d9b77499e4731eeccca028e8dbf5597f2a8cc1e446b360fcd11519b2669cb7fe
+  file: Atkinson_NVersion133.pdf
+  decision: exclude
+  reason: E3 - Publication type
+- key: Berman_A8
+  title: 'A Scoping Study of Evaluation Practices for Responsible AI Tools: Steps Towards Effectiveness
+    Evaluations'
+  doi: null
+  sha256: c201af755a18baa3b1e36e5a88b98bd4c2d9162fd67e552ea9b0dce302154199
+  file: Berman_A8.pdf
+  decision: exclude
+  reason: E3 - Publication type
+- key: Billah_Are24
+  title: Are Large Language Models a Threat to Programming Platforms? An Exploratory Study
+  doi: null
+  sha256: 8affc9f349d6619b06c44b7ae8ff4d8aa2c6228c201062ddef4bcf64ed8de607
+  file: Billah_Are24.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Cheng_It119
+  title: '“It would work for me too”: How Online Communities Shape Software Developers’ Trust in AI-Powered
+    Code Generation Tools'
+  doi: null
+  sha256: a7eba64bec5a58a2cdcb53ef039e1406dd0d1df544ab950dc3d2628a4e7f57bf
+  file: Cheng_It119.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Corso_Generating59
+  title: 'Generating Java Methods: An Empirical Assessment of Four AI-Based Code Assistants'
+  doi: null
+  sha256: f85f793ba089872132566505c7d889f053ffca28295e1abb43c367663cfd62b5
+  file: Corso_Generating59.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Dakhel_GitHub149
+  title: 'GitHub Copilot AI pair programmer: Asset or Liability?'
+  doi: null
+  sha256: c68bfcfdf28fbbfe7a6bdf929439a67daa96ab47180bb360c91e8532159d43e2
+  file: Dakhel_GitHub149.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Dam_Towards108
+  title: Towards effective AI-powered agile project management
+  doi: null
+  sha256: bfab91eadcc52e7211aeb7a9f245348c61c63aba22cf21bb6103203c22c0bc00
+  file: Dam_Towards108.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Dilhara_Unprecedented110
+  title: 'Unprecedented Code Change Automation: The Fusion of LLMs and Transformation by Example'
+  doi: null
+  sha256: 1e7e47443a61c218c5aa64135c874f724cc82d58e7acff11a18cb011d1f111d0
+  file: Dilhara_Unprecedented110.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Dunay_Multiline189
+  title: Multi-line AI-Assisted Code Authoring
+  doi: null
+  sha256: e98aeb70662dcfc402d0866d8547ed3214461206ef582c2b7e6ff48fb0d153bf
+  file: Dunay_Multiline189.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Englhardt_Exploring178
+  title: Exploring and Characterizing Large Language Models for Embedded System Development and Debugging
+  doi: null
+  sha256: df5341debc7855a94668d4845eafd02f4aadc5aa7d0ed932a9a48a0c6efb6014
+  file: Englhardt_Exploring178.pdf
+  decision: exclude
+  reason: E3 - Publication type
+- key: Gao_CoAIcoder37
+  title: 'CoAIcoder: Examining the Effectiveness of AI-assisted Human-to-Human Collaboration in Qualitative
+    Analysis'
+  doi: null
+  sha256: 79ced6e1dfe9050496fca950b624b0d8482100858430f1b5f7a48c3fe0b68bd2
+  file: Gao_CoAIcoder37.pdf
+  decision: exclude
+  reason: E1 - Out of scope
+- key: Gramacki_Evaluation52
+  title: Evaluation of Code LLMs on Geospatial Code Generation
+  doi: null
+  sha256: d86f3965d24d777cf003c4448d0f444d1cb8702896fc4896615d1fe8aa15aea3
+  file: Gramacki_Evaluation52.pdf
+  decision: exclude
+  reason: E1 - Out of scope
+- key: Guo_When203
+  title: When to Stop? Towards Efficient Code Generation in LLMs with Excess Token Prevention
+  doi: null
+  sha256: af1b9e62b1b042f37f64ca7600dd305062d064a9d86a0e88df0a7e35e7d4c9c3
+  file: Guo_When203.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Heer_Vulnerability139
+  title: Vulnerability Handling of AI-Generated Code - Existing Solutions and Open Challenges
+  doi: null
+  sha256: 5e2fc8b29cd4253dc2b92f02050ccb99be91aacde0a247a0b67f1e006b8c9a5e
+  file: Heer_Vulnerability139.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Jeuring_What116
+  title: What Skills Do You Need When Developing Software Using ChatGPT? (Discussion Paper)
+  doi: null
+  sha256: 704bbaaa31823881ef873686a5b6ea345e9b37b1460cf5530edd6a563c71f9c5
+  file: Jeuring_What116.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Kabir_Is73
+  title: Is Stack Overflow Obsolete? An Empirical Study of the Characteristics of ChatGPT Answers to Stack
+    Overflow Questions
+  doi: null
+  sha256: d4b4e3132b87e5b297767f69cf172a0573dfeca4f11c57d3ba0972fe3bccc105
+  file: Kabir_Is73.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Khojah_From180
+  title: From Human-to-Human to Human-to-Bot Conversations in Software Engineering
+  doi: null
+  sha256: 52a7dd1a391906faa70d482547c5a6148b7bdf9e61fb861160321b03c1fb83c3
+  file: Khojah_From180.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Kim_EvalLM51
+  title: 'EvalLM: Interactive Evaluation of Large Language Model Prompts on User-Defined Criteria'
+  doi: null
+  sha256: b807971485b0122a81c23e3d94976bf0db5ebd0d0edc6ea7a306a9c69914e24d
+  file: Kim_EvalLM51.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Klemmer_Using113
+  title: 'Using AI Assistants in Software Development: A Qualitative Study on Security Practices and Concerns'
+  doi: null
+  sha256: 7e235ad446a85e9b354124bad1ff1125211db23c247904361bfd24ffe637c2a9
+  file: Klemmer_Using113.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Li_Enhancing49
+  title: Enhancing LLM-Based Coding Tools through Native Integration of IDE-Derived Static Context
+  doi: null
+  sha256: c34a12b8297903aa6b9014f817a7232e2f4a3f81b1796a32c3aab902f80c4ab6
+  file: Li_Enhancing49.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Liang_Can35
+  title: Can GPT-4 Replicate Empirical Software Engineering Research?
+  doi: null
+  sha256: 19a247fe7e66c6477055e50f297f548c5b626e22ca848803edfa723c3e74261e
+  file: Liang_Can35.pdf
+  decision: exclude
+  reason: E1 - Out of scope
+- key: Liguori_Who162
+  title: Who evaluates the evaluators? On automatic metrics for assessing AI-based offensive code generators
+  doi: null
+  sha256: 211b89df501fe5457b3ec0ead610617af470d7e6c5e3f8794d66ca1fa7c085f1
+  file: Liguori_Who162.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Liu_CoEdPilot38
+  title: 'CoEdPilot: Recommending Code Edits with Learned Prior Edit Relevance, Project-wise Awareness,
+    and Interactive Nature'
+  doi: null
+  sha256: 43b9d3c84493d46117df9ef4fee67285e4c3653ee925afafe0680de137124074
+  file: Liu_CoEdPilot38.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Liu_No191
+  title: No Need to Lift a Finger Anymore? Assessing the Quality of Code Generation by ChatGPT
+  doi: null
+  sha256: 7f0ac01ca2c122b970ece7eb91900487b182ca7b9d380a20e7f11bfd021862d9
+  file: Liu_No191.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Lo_Trustworthy138
+  title: 'Trustworthy and Synergistic Artificial Intelligence for Software Engineering: Vision and Roadmaps'
+  doi: null
+  sha256: 4edfe078cd4cc1bba1c679feefc9e9c7b25e188d4371d970902f5c5dc4207235
+  file: Lo_Trustworthy138.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Lyu_Automatic29
+  title: 'Automatic Programming: Large Language Models and Beyond'
+  doi: null
+  sha256: fd4b12c7c8df1dc16da268489a1ba2e91e09d537f652259595c5ff3c776bfd60
+  file: Lyu_Automatic29.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Marron_A5
+  title: A New Generation of Intelligent Development Environments
+  doi: null
+  sha256: d5d0203b935269b39cf1660f238a9720dfab0408f3ce6be03c98a84a685425eb
+  file: Marron_A5.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Masson_DirectGPT46
+  title: 'DirectGPT: A Direct Manipulation Interface to Interact with Large Language Models'
+  doi: null
+  sha256: b5cc95fe1fe02442a10cc497f6ca112378b558e07ca669f2aa4748a0591954b3
+  file: Masson_DirectGPT46.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Mastropaolo_On79
+  title: 'On the Robustness of Code Generation Techniques: An Empirical Study on GitHub Copilot'
+  doi: null
+  sha256: c4bfaa5831059e26367111adbd25c6d12a3fa7ddf1fd3294f4931be4e10c2a26
+  file: Mastropaolo_On79.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Melegati_DAnTE208
+  title: 'DAnTE: A Taxonomy for the Automation Degree of Software Engineering Tasks'
+  doi: null
+  sha256: 578d7207d01c4a5ac922ac4270c28efc7869a52a976755d4cc69703e1444ead2
+  file: Melegati_DAnTE208.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Melo_Designing42
+  title: 'Designing Adaptive Developer-Chatbot Interactions: Context Integration, Experimental Studies,
+    and Levels of Automation'
+  doi: null
+  sha256: 8fb500639bdee254186443b5a75f38b99e39e52c52e0678f2b6d43ae77018ad6
+  file: Melo_Designing42.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Mousavi_An21
+  title: An Investigation into Misuse of Java Security APIs by Large Language Models
+  doi: null
+  sha256: e9a810a330b0f1479b72a2c521ffc0fa671ab29d3a658d5bf9f60801bbe33abf
+  file: Mousavi_An21.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Mozannar_When202
+  title: When to Show a Suggestion? Integrating Human Feedback in AI-Assisted Programming
+  doi: null
+  sha256: 4c3a4e0f63421927579684c9f9b2effd2e2997e44a85cd9edd6b56995f9606b7
+  file: Mozannar_When202.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Nguyen_How62
+  title: How Beginning Programmers and Code LLMs (Mis)read Each Other
+  doi: null
+  sha256: 004c4a10bf6728973957d68ede2aebe2a76fc9ba87504c4dfdf4ba3ad0921799
+  file: Nguyen_How62.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Perry_Do174
+  title: Do Users Write More Insecure Code with AI Assistants?
+  doi: null
+  sha256: c079f7b417079efd03f57848fb011963f9df856156b5a9bd605c00af725d706a
+  file: Perry_Do174.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Pinto_Lessons185
+  title: 'Lessons from Building StackSpot AI: A Contextualized AI Coding Assistant'
+  doi: null
+  sha256: b48dcf71e89066d20c92af850e3e85820319fba5c436dc082f6988aeb48e138c
+  file: Pinto_Lessons185.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Pradel_Neural77
+  title: Neural software analysis
+  doi: null
+  sha256: 56ca7d688e86f0b8938b3cc85d1fa2ca6f7c83ec961a09d468c234c6305beaa4
+  file: Pradel_Neural77.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Prather_The100
+  title: 'The Widening Gap: The Benefits and Harms of Generative AI for Novice Programmers'
+  doi: null
+  sha256: 3ab771a8b99b232481ce094ac9efb36863eafc92f1df36f43748a42daa0953c6
+  file: Prather_The100.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Przymus_How64
+  title: How I Learned to Stop Worrying and Love ChatGPT
+  doi: null
+  sha256: 93da5fdc82d5b23640a8cd7f266332a5f896a7f5c608b3d6391122dbb155e142
+  file: Przymus_How64.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Rao_AI11
+  title: AI for Low-Code for AI
+  doi: null
+  sha256: d189da7b434d2cb0dc89c4cf99eb023a9ae6baf6b8428aa874f4c34294f385e2
+  file: Rao_AI11.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Rasmus_UlfsnesNils_Brede_MoeViktoria_StrayMarianne_Skarpen_Transforming226
+  title: 'Transforming Software Development with Generative AI: Empirical Insights on Collaboration and
+    Workflow'
+  doi: null
+  sha256: e4a65de2bb75f5ae181f00bb6c1d5da108b1d821d173c751f8d16f15d60cf624
+  file: Rasmus_UlfsnesNils_Brede_MoeViktoria_StrayMarianne_Skarpen_Transforming226.pdf
+  decision: exclude
+  reason: E3 - Publication type
+- key: Rasnayaka_An170
+  title: An Empirical Study on Usage and Perceptions of LLMs in a Software Engineering Project
+  doi: null
+  sha256: f09da68e6458a1f6ef0bd57ac47c859949f6a5b6cec0aecf0b89ab02212053bd
+  file: Rasnayaka_An170.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Sarkar_Will117
+  title: Will Code Remain a Relevant User Interface for End-User Programming with Generative AI Models?
+  doi: null
+  sha256: e6f3aa7cf54467ddb74bce3c72a43305dcd7e8a9dc38c0f26f1b6ec354dc5a02
+  file: Sarkar_Will117.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Sergeyuk_Reassessing87
+  title: Reassessing Java Code Readability Models with a Human-Centered Approach
+  doi: null
+  sha256: 16fc299534edb762b4d48a521f44ec756613e555bde3b3b8521e254c93f4bba6
+  file: Sergeyuk_Reassessing87.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Sergeyuk_Using159
+  title: 'Using AI-based coding assistants in practice: State of affairs, perceptions, and ways forward'
+  doi: null
+  sha256: d32fa2b57c22617866afa733ba8a784f614e4af22e558acf0c27c0edde9960a7
+  file: Sergeyuk_Using159.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Sun_Investigating70
+  title: Investigating Explainability of Generative AI for Code through Scenario-based Design
+  doi: null
+  sha256: af506cf69618dcdf7bb981b698a46bcd3cdd02c1ed5fa61b13a9dc61de6f52b7
+  file: Sun_Investigating70.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Svyatkovskiy_Program193
+  title: Program Merge Conflict Resolution via Neural Transformers
+  doi: null
+  sha256: c97e5fd5d80fbcf55be9da00055d8a82720799569553c59464d1a32d3fdc2fa2
+  file: Svyatkovskiy_Program193.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Tantithamthavorn_Explainable177
+  title: Explainable AI for Software Engineering
+  doi: null
+  sha256: 568b1dd6073b8ff4dc029633eee21d3f93b18eda5fe788f08238377c9b8f6082
+  file: Tantithamthavorn_Explainable177.pdf
+  decision: exclude
+  reason: E4 - Length
+- key: Vadaparty_CS1LLM34
+  title: 'CS1-LLM: Integrating LLMs into CS1 Instruction'
+  doi: null
+  sha256: 3e1026342f90721cff568cb9d12daab09e4ee854f8fba99c836560c3b3228ac1
+  file: Vadaparty_CS1LLM34.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Wang_Investigating71
+  title: Investigating and Designing for Trust in AI-powered Code Generation Tools
+  doi: null
+  sha256: af798fd2f990bb25a344baf8fcb700a0ad7cb5622ec3fc78b29f2fc962aa9284
+  file: Wang_Investigating71.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Weisz_Perfection82
+  title: Perfection Not Required? Human-AI Partnerships in Code Translation
+  doi: null
+  sha256: 6b0bcd607584a1bf40ad81ccbe1235a24092c7167b8fc25f7dd89bb6cb29ff4f
+  file: Weisz_Perfection82.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Zhang_A6
+  title: A Pair Programming Framework for Code Generation via Multi-Plan Exploration and Feedback-Driven
+    Refinement
+  doi: null
+  sha256: 1d6d9322f1b74ca451d778ea44b7f3bc475e27ba338b843533606638e1b41c0b
+  file: Zhang_A6.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: Zhou_Exploring148
+  title: 'Exploring the problems, their causes and solutions of AI pair programming: A study on GitHub
+    and Stack Overflow'
+  doi: null
+  sha256: 29c9898b6c8d2db06eb28b1381036b3da98226cc49ddcc8ab44aa77b5c3976b4
+  file: Zhou_Exploring148.pdf
+  decision: exclude
+  reason: E2 - Out of focus
+- key: de_Moor_A9
+  title: A Transformer-Based Approach for Smart Invocation of Automatic Code Completion
+  doi: null
+  sha256: ae19cf8c10231ee52f4708bf02dca182e1f4a6663814052d00ab318c25b17729
+  file: de_Moor_A9.pdf
+  decision: exclude
+  reason: E2 - Out of focus
