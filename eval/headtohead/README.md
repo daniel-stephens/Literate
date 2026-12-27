@@ -19,6 +19,20 @@ head-to-head eval (`src/literate/eval_headtohead.py`, SPEC §6):
       reason: null           # the review's exclusion reason, if it gives one
   ```
 
+- `extraction.yaml` (optional; the extraction half, #944):
+
+  ```yaml
+  source: Table 1 of Author et al. (2025)    # where the review's answers come from
+  licence: CC BY 4.0
+  questions: [Q1, Q2]                        # the protocol's question ids that are scored
+  papers:
+    Smith_2019: {Q1: Field Study, Q2: "120"} # every scored question, for included papers only
+  ```
+
+  A `category`, `yes_no` or `number` question is compared with the agent's answer by code
+  (case and punctuation ignored; numbers compared as numbers). A `text` question is left to the
+  independent judge (#927).
+
 The run checks every PDF in `--papers` against its `sha256` and refuses, naming the paper, when one
 is missing or differs.
 
