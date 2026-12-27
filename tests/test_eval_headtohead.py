@@ -271,23 +271,51 @@ def test_a_run_whose_scoping_always_fails_says_so_and_scores_nothing(
     assert HeadToHeadResult.model_validate_json(out.read_text()).stopped is not None
 
 
+def _budget_for_two_full_texts(
+    tmp_path: Path, papers: Path, monkeypatch: pytest.MonkeyPatch
+) -> float:
+    """A budget under which exactly two of the four full-text papers are decided, derived from an
+    unlimited run's own calls, so a longer prompt does not move the stop (#938): the third
+    full-text call is refused (its spend before plus its estimate cross it), the second is not."""
+    from literate.runtime.cost import CostTracker
+
+    seen: list[tuple[float, float]] = []  # (spent before the call, its estimate), in order
+    check = CostTracker.check
+
+    def spy(self: CostTracker, *args: Any, **kwargs: Any) -> float:
+        estimate = check(self, *args, **kwargs)
+        seen.append((self.spent_usd, estimate))
+        return estimate
+
+    with monkeypatch.context() as m:
+        m.setattr(CostTracker, "check", spy)
+        m.setenv("LITERATE_BUDGET_USD", "100")
+        probe = run_screen(tmp_path / "probe", KEY, papers, _runtime, model="gpt-4.1-mini")
+    assert probe.stopped is None
+    second, third = seen[-3], seen[-2]  # the four full-text calls are the run's last
+    allowed, refused = sum(second), sum(third)
+    assert allowed < refused
+    budget = (allowed + refused) / 2
+    assert all(sum(c) < budget for c in seen[:-2])  # every earlier call still fits
+    return budget
+
+
 def test_a_run_stopped_by_the_budget_scores_what_was_decided(
     tmp_path: Path, papers: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """#924 review: the budget runs out part-way through full-text screening (each call is
-    refused when its estimate, about $0.007 for a full-text paper on gpt-4.1-mini, would cross
-    it): the run stops there, says so, and scores what was decided, the undecided papers counted
-    and shown."""
-    monkeypatch.setenv("LITERATE_BUDGET_USD", "0.008")
+    refused when its estimate would take spending past it): the run stops there, says so, and
+    scores what was decided, the undecided papers counted and shown. The budget is derived from
+    the calls themselves (#938), so exactly two full-text papers are decided."""
+    budget = _budget_for_two_full_texts(tmp_path, papers, monkeypatch)
+    monkeypatch.setenv("LITERATE_BUDGET_USD", f"{budget:.10f}")
     result = run_screen(tmp_path / "p", KEY, papers, _runtime, slug="poor", model="gpt-4.1-mini")
     assert result.stopped is not None and result.stopped.startswith("fulltext:")
     assert "budget" in result.stopped
     ta = result.screening.title_abstract
     assert ta is not None and ta.undecided == 0 and (ta.tp, ta.fn, ta.fp, ta.tn) == (2, 0, 1, 1)
-    # part-way: how many full-text papers fit depends on the size of each call's estimate, the
-    # prompt included, so a longer prompt (#933's) leaves one paper fewer
     ft = result.screening.full_text
-    assert ft is not None and 0 < ft.undecided < ft.papers
+    assert ft is not None and (ft.papers, ft.undecided) == (4, 2)
     assert all(r.agent == FT[r.key] for r in result.full_text if r.agent)  # as the agent decided
     assert [e.run for e in result.cost_estimate] == ["scoping", "filter", "filter.fulltext"]
 
