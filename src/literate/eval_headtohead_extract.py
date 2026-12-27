@@ -543,7 +543,9 @@ def run_extract(
         cost_estimate=estimates,
         reached=flow.machine.current_checkpoint,
         stopped=stopped,
-        extraction=extraction_scores(gold, answers) if gold is not None and gold.papers else None,
+        extraction=extraction_scores(gold, answers)
+        if gold is not None and gold.papers and answers
+        else None,
         quotes=quote_scores(answers) if answers else None,
         answers=tuple(answers),
         synthesis=driver.synthesis_outcome,

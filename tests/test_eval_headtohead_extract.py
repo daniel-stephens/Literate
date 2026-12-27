@@ -462,3 +462,30 @@ def test_a_failed_synthesis_is_tried_again(
         tmp_path / "projects", folder, papers, lambda t: FakeRuntime(once_bad, t), model="fake-1"
     )
     assert result.stopped is None and result.report is not None and tries["n"] >= 2
+
+
+def test_a_run_stopped_before_review_has_no_extraction_score(
+    tmp_path: Path,
+    papers: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#926 review round 2: scoping fails every time, so no question is asked; the result has no
+    extraction score (not 0.0 over the whole table) and no answered paper."""
+    monkeypatch.setenv(AUTO_APPROVE_ENV, "1")
+
+    def scoping_fails(messages: list[Any]) -> FakeTurn:
+        first = messages[0].content
+        if not any(m in first for m in ("<papers>", "Questions:\n", "Criteria:\n")):
+            return FakeTurn.failure("the model is down")
+        return _extract_script(messages)
+
+    folder, _ = _key(tmp_path, papers)
+    result = run_extract(
+        tmp_path / "projects",
+        folder,
+        papers,
+        lambda t: FakeRuntime(scoping_fails, t),
+        model="fake-1",
+    )
+    assert result.stopped is not None and result.stopped.startswith("scoping:")
+    assert result.extraction is None and result.papers_answered == 0
