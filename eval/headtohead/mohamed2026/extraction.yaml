@@ -1,0 +1,93 @@
+source: The review's extraction sheet, SLR_all_included_studies.xlsx, in its replication package (zenodo.org/records/18489222).
+licence: CC BY 4.0 (the Zenodo replication package)
+questions:
+- Q1
+- Q2
+- Q3
+- Q4
+papers:
+  Choudhuri_How63:
+    Q1: Laboratory Experiment
+    Q2: Controlled Experiment, Survey
+    Q3: Formative
+    Q4: Both
+  Coutinho_The200:
+    Q1: Field Study
+    Q2: Case Study, Survey
+    Q3: Formative
+    Q4: Qualitative
+  Frankford_AITutoring14:
+    Q1: Field Experiment
+    Q2: Concept implementation (Proof of concept), Survey
+    Q3: Formative
+    Q4: Both
+  Haque_The213:
+    Q1: Field Study
+    Q2: Survey, Interview
+    Q3: Formative
+    Q4: Both
+  Khojah_Beyond31:
+    Q1: Field Study
+    Q2: Observational Study, Survey
+    Q3: Formative
+    Q4: Both
+  Liang_A3:
+    Q1: Sample Study
+    Q2: Survey
+    Q3: Formative
+    Q4: Both
+  Mozannar_Reading194:
+    Q1: Experimental Simulation
+    Q2: User Study, Survey
+    Q3: Formative
+    Q4: Both
+  Murali_AIAssisted13:
+    Q1: Field Study
+    Q2: Survey (Open Ended feedback)
+    Q3: Summative
+    Q4: Both
+  Nam_Using115:
+    Q1: Laboratory Experiment
+    Q2: 'Controlled Experiment : Within-subject, Survey'
+    Q3: Formative
+    Q4: Both
+  Pinto_Developer44:
+    Q1: Laboratory Experiment
+    Q2: User Study, Survey
+    Q3: Formative
+    Q4: Qualitative
+  Qian_Take197:
+    Q1: Laboratory Experiment
+    Q2: Case study, Survey, interviews
+    Q3: Summative
+    Q4: Both
+  Vasconcelos_Generation60:
+    Q1: Laboratory Experiment
+    Q2: 'Controlled Experiment : within-subjects, Survey, interview'
+    Q3: Formative
+    Q4: Both
+  Wang_Rocks88:
+    Q1: Laboratory Experiment
+    Q2: Controlled Experiment - between-groups, Survey
+    Q3: Formative
+    Q4: Both
+  Waseem_ChatGPT207:
+    Q1: Experimental Simulation
+    Q2: Survey, Case Study, Interview
+    Q3: Summative
+    Q4: Both
+  Weisz_Better30:
+    Q1: Laboratory Experiment
+    Q2: Case Study, Controlled experiment within-subjects, Survey
+    Q3: Formative
+    Q4: Both
+  Xu_InIDE184:
+    Q1: Laboratory Experiment
+    Q2: Controlled Experiment, Survey, Concept implementation (Proof of concept)
+    Q3: Formative
+    Q4: Both
+  Ziegler_Productivity84:
+    Q1: Sample Study
+    Q2: Case Study, Survey
+    Q3: Summative
+    Q4: Quantitative

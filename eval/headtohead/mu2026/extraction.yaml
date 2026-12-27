@@ -1,0 +1,63 @@
+source: Table 1 of Mu et al. (2026), doi:10.1186/s40249-026-01520-y.
+licence: CC BY 4.0
+questions:
+- Q1
+- Q2
+- Q3
+- Q4
+- Q5
+- Q6
+- Q7
+- Q8
+- Q9
+papers:
+  Averin_2025_r38:
+    Q1: Pfizer
+    Q2: Germany
+    Q3: Adults aged 60–99 years
+    Q4: Markov
+    Q5: Societal; healthcare system
+    Q6: '3.0'
+    Q7: Abrysvo
+    Q8: Lifetime
+    Q9: EUR 12,300–50,000
+  Gourzoulidis_2024_r37:
+    Q1: Pfizer
+    Q2: Greece
+    Q3: Adults aged ≥ 60 years
+    Q4: Decision-analytic model with a Markov structure
+    Q5: Public payer
+    Q6: '3.5'
+    Q7: Abrysvo
+    Q8: Lifetime
+    Q9: EUR 44,000
+  Gourzoulidis_2025_r42:
+    Q1: Pfizer
+    Q2: Greece
+    Q3: Pregnant women (protecting infants)
+    Q4: Markov
+    Q5: Public payer
+    Q6: '3.5'
+    Q7: Abrysvo
+    Q8: 1 year
+    Q9: EUR 44,000
+  Li_2025_r43:
+    Q1: KCE; University of Antwerp
+    Q2: Belgium
+    Q3: Pregnant women (protecting infants)
+    Q4: Static cohort model
+    Q5: Health care payer
+    Q6: '3.0'
+    Q7: Abrysvo
+    Q8: 5 years
+    Q9: EUR 35,000
+  Tuite_2024_r34:
+    Q1: PHAC
+    Q2: Canada
+    Q3: Adults aged ≥ 50 years, stratified by age and chronic medical condition status
+    Q4: Static individual-based model
+    Q5: Health-system
+    Q6: '1.5'
+    Q7: Arexvy; Abrysvo
+    Q8: 3 years
+    Q9: CAD 50,000

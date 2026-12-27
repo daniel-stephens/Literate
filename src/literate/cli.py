@@ -57,6 +57,7 @@ from literate.core.views import View, checkpoint_view, plain
 from literate.eval_features import DEFAULT_MARGIN, DEFAULT_MODEL, run_features
 from literate.eval_headtohead import DEFAULT_MAX_USD as H2H_MAX_USD
 from literate.eval_headtohead import run_repeated, run_screen
+from literate.eval_headtohead_extract import run_extract
 from literate.eval_pdfs import run_pdf_eval
 from literate.eval_replication import (
     DEFAULT_MAX_USD,
@@ -1241,8 +1242,10 @@ def cmd_eval_replication(args: argparse.Namespace, out: Output) -> int:
 
 
 def cmd_eval_headtohead(args: argparse.Namespace, out: Output) -> int:
-    """Run the head-to-head eval's ``screen`` mode on a published review's answer key (SPEC §6)
-    and write its result as JSON. Exit 1 when the run stopped."""
+    """Run the head-to-head eval's ``screen`` or ``extract`` mode on a published review's answer
+    key (SPEC §6) and write its result as JSON. Exit 1 when the run stopped."""
+    if args.mode == "extract":
+        return _eval_headtohead_extract(args, out)
     if args.repeats != 1:
         return _eval_headtohead_repeated(args, out)
     try:
@@ -1265,6 +1268,44 @@ def cmd_eval_headtohead(args: argparse.Namespace, out: Output) -> int:
     for stage, scores in result.screening.model_dump().items():
         keep = ("tp", "fn", "fp", "tn", "undecided", "recall", "specificity", "kappa")
         out.fact(stage, None if scores is None else {k: scores[k] for k in keep})
+    out.fact("estimate_high_usd", result.estimate_high_usd)
+    out.fact("total_cost_usd", result.total_cost_usd)
+    if result.stopped is None:
+        return EXIT_OK
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    return EXIT_FAILED
+
+
+def _eval_headtohead_extract(args: argparse.Namespace, out: Output) -> int:
+    """``eval-headtohead extract``: the review's included papers through review and synthesis,
+    the answers scored against the key's ``extraction.yaml`` (#926). Exit 1 when the run
+    stopped."""
+    if args.repeats != 1:
+        raise CliError("--repeats is for screen only")
+    try:
+        runtime_for, preflight = _runtimes(args)
+        result = run_extract(
+            _root(args), Path(args.key), Path(args.papers), runtime_for, slug=args.slug,
+            model=args.model, max_usd=args.max_usd, preflight=preflight,
+        )  # fmt: skip
+    except EvalError as exc:
+        raise CliError(str(exc)) from exc
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
+    target = Path(args.out or f"eval/results/{stamp}-{args.slug}.json")
+    try:
+        write_result(result, target)
+    except OSError as exc:
+        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
+    out.fact("result", str(target))
+    out.fact("reached", result.reached)
+    out.fact("stopped", result.stopped)
+    out.fact("papers_answered", f"{result.papers_answered} of {result.papers}")
+    s = result.extraction
+    out.fact("coded_accuracy", None if s is None else s.coded_accuracy)
+    out.fact("coded_elements", None if s is None else s.coded_elements)
+    out.fact("to_judge", None if s is None else sum(j.answer is not None for j in s.judge))
+    q = result.quotes
+    out.fact("quotes_verified_rate", None if q is None else q.verified_rate)
     out.fact("estimate_high_usd", result.estimate_high_usd)
     out.fact("total_cost_usd", result.total_cost_usd)
     if result.stopped is None:
@@ -1747,7 +1788,11 @@ def build_parser() -> argparse.ArgumentParser:
     rep.set_defaults(func=cmd_eval_replication)
 
     h2h = sub.add_parser("eval-headtohead", help="head to head on a published review (live)")
-    h2h.add_argument("mode", choices=["screen"], help="screen: title/abstract and full text")
+    h2h.add_argument(
+        "mode",
+        choices=["screen", "extract"],
+        help="screen: title/abstract and full text; extract: review and synthesis",
+    )
     h2h.add_argument("--key", required=True, help="the answer key, eval/headtohead/<review>")
     h2h.add_argument("--papers", required=True, help="the folder of the key's PDFs")
     h2h.add_argument("--slug", default="eval-headtohead", help="the new project's slug")

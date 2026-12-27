@@ -62,7 +62,9 @@ publishers); the rest of each review's full-text stage is left out, so a key is 
 review, not all of it. `mu2026` has no excluded papers (the review lists none), so its specificity is
 undefined and its kappa carries no information (0 or undefined): read only recall. `mohamed2026`'s paper is under arXiv's
 non-exclusive licence: its criteria are paraphrased in `protocol.yaml`, and its decisions come from
-the review's CC BY replication package. Exclusion reasons are the reviews' own codes; `mohamed2026`'s EC1–EC4 are written as
+the review's CC BY replication package. `mohamed2026` and `mu2026` also have an `extraction.yaml`: Mohamed's four extraction-sheet
+columns (three by category, one free text) and Mu's Table 1 (nine free-text columns, rated only
+by the judge), for every included paper. Exclusion reasons are the reviews' own codes; `mohamed2026`'s EC1–EC4 are written as
 E1–E4 with their names, to match its protocol's ids. `croak2025`'s S4 File lists one paper twice;
 it is kept once.
 
