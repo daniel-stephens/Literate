@@ -555,11 +555,17 @@ def _papers(n: int) -> str:
     return f"{n} paper{'' if n == 1 else 's'}"
 
 
+def _sentence(text: str) -> str:
+    """``text`` as plain text ending in one mark: a full stop only when it has none (#939)."""
+    line = _plain(text)
+    return line if line.endswith((".", "?", "!")) else f"{line}."
+
+
 def _reference(paper: PaperRecord) -> str:
     authors = "; ".join(_plain(a) for a in paper.authors) or "Anonymous"
-    parts = [f"{authors} ({paper.year or 'n.d.'}). {_plain(paper.title)}."]
+    parts = [f"{authors} ({paper.year or 'n.d.'}). {_sentence(paper.title)}"]
     if paper.venue:
-        parts.append(f"{_plain(paper.venue)}.")
+        parts.append(_sentence(paper.venue))
     if paper.doi:
         parts.append(f"doi:{_plain(paper.doi)}")
     return " ".join(parts)
