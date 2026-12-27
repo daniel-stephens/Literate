@@ -349,3 +349,24 @@ def test_screening_csv_gives_the_full_text_blind_record_with_an_adjudication(
     # the report leaves full-text screening: all five cells empty, not a half-filled row
     record_retrieval(flow.store, "inc", "not_retrieved", "withdrawn by the publisher", HUMAN)
     assert cells()["inc"] == ",,,,"
+
+
+def test_the_prompt_judges_what_the_study_measures_not_its_subject() -> None:
+    # #699: against a published review the agent kept papers that only mention the subject
+    system = " ".join(SYSTEM_PROMPT.split())
+    assert "Judge what the study itself does, not what its subject is near." in system
+    assert (
+        'is "met" only when that is among the report\'s own research questions, measured '
+        "outcomes or reported results" in system
+    )
+    assert "a passing mention does not meet it" in system
+    assert (
+        "a trial that names better sleep as a reason to exercise but measures only fitness"
+        in system
+    )
+    assert 'without studying it, is "met" for both' in system
+    assert '"unclear" if it does not say what was measured' in system
+    assert (
+        'The reason for a "met" inclusion criterion names the research question, measure or '
+        "result that meets it." in system
+    )
