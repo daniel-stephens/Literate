@@ -56,7 +56,7 @@ from literate.core.store_api import Store
 from literate.core.views import View, checkpoint_view, plain
 from literate.eval_features import DEFAULT_MARGIN, DEFAULT_MODEL, run_features
 from literate.eval_headtohead import DEFAULT_MAX_USD as H2H_MAX_USD
-from literate.eval_headtohead import run_screen
+from literate.eval_headtohead import run_repeated, run_screen
 from literate.eval_pdfs import run_pdf_eval
 from literate.eval_replication import (
     DEFAULT_MAX_USD,
@@ -1243,6 +1243,8 @@ def cmd_eval_replication(args: argparse.Namespace, out: Output) -> int:
 def cmd_eval_headtohead(args: argparse.Namespace, out: Output) -> int:
     """Run the head-to-head eval's ``screen`` mode on a published review's answer key (SPEC §6)
     and write its result as JSON. Exit 1 when the run stopped."""
+    if args.repeats != 1:
+        return _eval_headtohead_repeated(args, out)
     try:
         runtime_for, preflight = _runtimes(args)
         result = run_screen(
@@ -1266,6 +1268,35 @@ def cmd_eval_headtohead(args: argparse.Namespace, out: Output) -> int:
     out.fact("estimate_high_usd", result.estimate_high_usd)
     out.fact("total_cost_usd", result.total_cost_usd)
     if result.stopped is None:
+        return EXIT_OK
+    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
+    return EXIT_FAILED
+
+
+def _eval_headtohead_repeated(args: argparse.Namespace, out: Output) -> int:
+    """``eval-headtohead --repeats N``: N runs and each measure's mean and range (#925). Exit 1
+    when any run stopped."""
+    try:
+        runtime_for, preflight = _runtimes(args)
+        result = run_repeated(
+            _root(args), Path(args.key), Path(args.papers), runtime_for, repeats=args.repeats,
+            slug=args.slug, model=args.model, max_usd=args.max_usd, preflight=preflight,
+        )  # fmt: skip
+    except EvalError as exc:
+        raise CliError(str(exc)) from exc
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
+    target = Path(args.out or f"eval/results/{stamp}-{args.slug}.json")
+    try:
+        write_result(result, target)
+    except OSError as exc:
+        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
+    out.fact("result", str(target))
+    out.fact("stopped", result.stopped)
+    out.fact("runs_stopped", [r.stopped for r in result.runs])
+    for stage, measures in result.spread.items():
+        out.fact(stage, {m: s.model_dump() for m, s in measures.items()})
+    out.fact("total_cost_usd", result.total_cost_usd)
+    if result.stopped is None and all(r.stopped is None for r in result.runs):
         return EXIT_OK
     out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
     return EXIT_FAILED
@@ -1724,6 +1755,7 @@ def build_parser() -> argparse.ArgumentParser:
     h2h.add_argument("--model", default=DEFAULT_MODEL, help=f"model (default {DEFAULT_MODEL})")
     h2h.add_argument("--max-usd", type=float, default=H2H_MAX_USD, help="refuse above this")
     h2h.add_argument("--out", default=None, help="result file (default eval/results/…)")
+    h2h.add_argument("--repeats", type=int, default=1, help="runs, with each measure's spread")
     h2h.set_defaults(func=cmd_eval_headtohead)
 
     export = sub.add_parser(

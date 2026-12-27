@@ -113,15 +113,18 @@ eval-replication:
 
 ## eval-headtohead: the head-to-head eval's screening half (SPEC §6, #716): a systematic project on a
 ## published review's included and excluded papers, scored against its decisions. Needs an answer key
-## (H2H_KEY) and its PDFs (H2H_PAPERS). Live, estimated first and refused above H2H_MAX_USD; capped
-## by LITERATE_BUDGET_USD; not part of `check`.
+## (H2H_KEY) and its PDFs (H2H_PAPERS). Live, estimated first and refused above H2H_MAX_USD; each run
+## capped by LITERATE_BUDGET_USD; not part of `check`. H2H_REPEATS runs it that many times and reports
+## each measure's mean and range; H2H_MAX_USD covers all of them.
 H2H_SLUG ?= eval-headtohead-$(shell date -u +%Y%m%d-%H%M)
 H2H_MAX_USD ?= 2.00
+H2H_REPEATS ?= 1
 eval-headtohead:
 	@test -n "$(H2H_KEY)" -a -n "$(H2H_PAPERS)" || { echo "set H2H_KEY=eval/headtohead/<review> and H2H_PAPERS=<folder of its PDFs>"; exit 2; }
 	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval-headtohead screen --key "$(H2H_KEY)" \
-		--papers "$(H2H_PAPERS)" --slug "$(H2H_SLUG)" --max-usd "$(H2H_MAX_USD)"
+		--papers "$(H2H_PAPERS)" --slug "$(H2H_SLUG)" --max-usd "$(H2H_MAX_USD)" \
+		--repeats "$(H2H_REPEATS)"
 
 ## eval-parity: the port-parity eval (SPEC §6, H10-8): the eval twice on the same papers, on the
 ## folder store and on the server's Postgres store (the database as for `test`, the files as for

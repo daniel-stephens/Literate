@@ -14,10 +14,14 @@ from literate.core.machine import AUTO_APPROVE_ENV
 from literate.eval_headtohead import (
     HeadToHeadResult,
     Judged,
+    RepeatedResult,
+    Screening,
     combined,
     load_key,
+    run_repeated,
     run_screen,
     screen_scores,
+    spread,
     wilson,
 )
 from literate.evaluation import EvalError
@@ -334,3 +338,147 @@ def test_the_blind_check_is_accepted_and_every_paper_screened(tmp_path: Path) ->
     assert all(r.agent is not None for r in result.title_abstract)
     ta = result.screening.title_abstract
     assert ta is not None and (ta.tp, ta.fn, ta.fp, ta.tn) == (17, 0, 0, 17)
+
+
+def _result(kappas: dict[str, float | None]) -> HeadToHeadResult:
+    """A result whose stages have only the given kappas (``None`` for a stage not reached)."""
+    base = screen_scores(_rows(TA))
+    assert base is not None
+    stages = {
+        stage: None if kappa is None else base.model_copy(update={"kappa": kappa})
+        for stage, kappa in kappas.items()
+    }
+    return HeadToHeadResult.model_construct(screening=Screening(**stages), total_cost_usd=0.1)
+
+
+def test_the_spread_matches_a_hand_computed_case() -> None:
+    """#925: kappas 0.5, 0.7 and 0.6 at title/abstract give mean 0.6, range 0.5 to 0.7; full
+    text reached by two runs only (0.2, 0.4) gives n 2, mean 0.3; a run that stopped before full
+    text is not counted there."""
+    results = [
+        _result({"title_abstract": 0.5, "full_text": 0.2, "combined": None}),
+        _result({"title_abstract": 0.7, "full_text": None, "combined": None}),
+        _result({"title_abstract": 0.6, "full_text": 0.4, "combined": None}),
+    ]
+    got = spread(results)
+    assert got["title_abstract"]["kappa"].model_dump() == {
+        "n": 3, "mean": 0.6, "min": 0.5, "max": 0.7,
+    }  # fmt: skip
+    assert got["full_text"]["kappa"].model_dump() == {"n": 2, "mean": 0.3, "min": 0.2, "max": 0.4}
+    assert got["title_abstract"]["recall"].model_dump() == {
+        "n": 3, "mean": 1.0, "min": 1.0, "max": 1.0,
+    }  # fmt: skip
+    assert "combined" not in got
+    part = _result({"title_abstract": 0.9, "full_text": None, "combined": None})
+    part = part.model_copy(update={"stopped": "title_abstract: budget"})
+    stage = part.screening.title_abstract
+    assert stage is not None
+    part = part.model_copy(update={"screening": Screening(
+        title_abstract=stage.model_copy(update={"undecided": 1}), full_text=None, combined=None
+    )})  # fmt: skip
+    assert spread([*results, part])["title_abstract"]["kappa"].n == 3  # left out
+
+
+def test_repeated_runs_on_the_fake_runtime(tmp_path: Path, papers: Path) -> None:
+    """#925 review: three runs whose decisions differ (the agent's title/abstract verdict on
+    delta is exclude, include, then unsure): each run is scored on its own and the spread is
+    theirs, not one run's repeated."""
+    calls = {"n": 0}
+
+    def varying(tracker: Any) -> FakeRuntime:
+        calls["n"] += 1  # each run builds a runtime twice: for its estimate, then to run
+        run = (calls["n"] - 1) // 2
+        delta = ["exclude", "include", "unsure"][run]
+
+        def script(messages: list[Any]) -> FakeTurn:
+            first = messages[0].content
+            if (
+                "Criteria:\n" in first
+                and "Full text:" not in first
+                and "Study text of delta." in first
+            ):
+                met, ex = VERDICTS[delta]
+                checks = [{"id": "I1", "verdict": met, "reason": "r"}]
+                checks.append({"id": "E1", "verdict": ex, "reason": "r"})
+                return FakeTurn.final({"checks": checks, "reason": "r", "confidence": 0.9})
+            return _script(messages)
+
+        return FakeRuntime(script, tracker)
+
+    root = tmp_path / "projects"
+    result = run_repeated(root, KEY, papers, varying, repeats=3, slug="rep", model="fake-1")
+    assert [r.slug for r in result.runs] == ["rep-r1", "rep-r2", "rep-r3"]
+    assert all((root / r.slug).is_dir() for r in result.runs) and result.stopped is None
+    kappas = [r.screening.title_abstract.kappa for r in result.runs]  # type: ignore[union-attr]
+    assert kappas[0] != kappas[1]  # the runs did differ
+    got = result.spread["title_abstract"]["kappa"]
+    assert got.n == 3 and (got.min, got.max) == (min(kappas), max(kappas))  # type: ignore[type-var]
+    assert got.mean == round(sum(kappas) / 3, 3)  # type: ignore[arg-type]
+    assert result.max_usd == 2.0
+
+
+def test_a_later_run_the_cap_no_longer_covers_keeps_the_runs_made(
+    tmp_path: Path, papers: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#925 review: run 1 costs more than its estimate, so what is left of the cap does not cover
+    the two runs left: run 1 is kept with its spread, the reason is recorded, no -r2 project is
+    made, and the command writes the file and exits 1."""
+    from literate.cli import main
+
+    def dear(tracker: Any) -> FakeRuntime:  # every call 100 times the default tokens
+        return FakeRuntime(
+            lambda m: _script(m).model_copy(update={"tokens_in": 10_000, "tokens_out": 5_000}),
+            tracker,
+        )
+
+    probe = run_screen(tmp_path / "probe", KEY, papers, dear, model="gpt-4.1-mini", max_usd=100)
+    high, spend = probe.estimate_high_usd, probe.total_cost_usd
+    assert spend > high * 1.2  # one run costs more than its estimate
+    # three runs fit the estimate; after run 1, what is left covers one more run but not the
+    # two left, so run 2 is refused (it would start if it checked only itself)
+    cap = 2 * high + spend - 0.1 * high
+    root = tmp_path / "projects"
+    result = run_repeated(root, KEY, papers, dear, repeats=3, slug="dear", model="gpt-4.1-mini",
+                          max_usd=cap)  # fmt: skip
+    assert [r.slug for r in result.runs] == ["dear-r1"] and not (root / "dear-r2").exists()
+    assert result.stopped is not None and result.stopped.startswith("run 2 of 3 refused:")
+    assert result.spread["title_abstract"]["kappa"].n == 1 and result.max_usd == cap
+    monkeypatch.setattr("literate.cli.make_runtime", lambda name, tracker, **kw: dear(tracker))
+    out = tmp_path / "dear.json"
+    args = ["screen", "--key", str(KEY), "--papers", str(papers), "--slug", "dear-cli"]
+    args += ["--runtime", "fake", "--model", "gpt-4.1-mini", "--max-usd", f"{cap:.6f}"]
+    args += ["--out", str(out), "--repeats", "3"]
+    assert main(["--projects-dir", str(tmp_path / "cli"), "eval-headtohead", *args]) == 1
+    written = RepeatedResult.model_validate_json(out.read_text())
+    assert len(written.runs) == 1 and written.stopped is not None
+
+
+def test_the_cap_covers_every_repeated_run(tmp_path: Path, papers: Path) -> None:
+    """#925: the estimate is checked as N runs: a cap one run fits under refuses three."""
+    root = tmp_path / "projects"
+    one = run_screen(root, KEY, papers, _runtime, slug="one", model="gpt-4.1-mini", max_usd=5)
+    cap = one.estimate_high_usd * 2  # room for two runs, not three
+    with pytest.raises(EvalError, match="the estimate of 3 runs"):
+        run_repeated(root, KEY, papers, _runtime, repeats=3, slug="three", model="gpt-4.1-mini",
+                     max_usd=cap)  # fmt: skip
+    assert not any(p.name.startswith("three") for p in root.iterdir())
+    with pytest.raises(EvalError, match="must be 1 or more"):
+        run_repeated(root, KEY, papers, _runtime, repeats=0)
+
+
+def test_the_command_reports_the_spread(
+    tmp_path: Path, papers: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.cli import main
+
+    monkeypatch.setattr("literate.cli.make_runtime", lambda name, tracker, **kw: _runtime(tracker))
+    out = tmp_path / "result.json"
+    args = ["screen", "--key", str(KEY), "--papers", str(papers), "--slug", "h2h-rep"]
+    args += ["--runtime", "fake", "--model", "fake-1", "--max-usd", "1", "--out", str(out)]
+    assert (
+        main(["--projects-dir", str(tmp_path / "p"), "eval-headtohead", *args, "--repeats", "2"])
+        == 0
+    )
+    result = RepeatedResult.model_validate_json(out.read_text())
+    assert result.repeats == 2 and len(result.runs) == 2
+    assert result.spread["title_abstract"]["kappa"].mean == 0.5
