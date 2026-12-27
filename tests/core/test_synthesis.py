@@ -12,6 +12,7 @@ from literate.core.flow import ProjectFlow
 from literate.core.models import PaperRecord
 from literate.core.synthesis import (
     SynthesisError,
+    _reference,
     cited_papers,
     render_report,
     synthesis_from_output,
@@ -325,3 +326,17 @@ def test_colliding_keys_match_the_bibtex_export(flow: ProjectFlow) -> None:
     keys = citation_keys(papers)
     assert list(keys.values()) == bib_keys
     assert keys["p-ab"] == keys["p-a_b"] + "a"  # the later one in store order gets the letter
+
+
+@pytest.mark.parametrize(
+    ("title", "venue", "written"),
+    [
+        ("Long inputs", "ACL", "Long inputs. ACL."),
+        ("Long inputs. ", "Proc. ACL.", "Long inputs. Proc. ACL."),
+        ("Do LLMs read?", None, "Do LLMs read?"),
+        ("Read this!", "ACL", "Read this! ACL."),
+    ],
+)
+def test_a_reference_adds_no_second_full_stop(title: str, venue: str | None, written: str) -> None:
+    paper = PaperRecord(id="p", title=title, venue=venue, source="upload")
+    assert _reference(paper) == f"Anonymous (n.d.). {written}"
