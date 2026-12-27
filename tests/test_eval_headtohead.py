@@ -295,7 +295,9 @@ def _budget_for_two_full_texts(
     second, third = seen[-3], seen[-2]  # the four full-text calls are the run's last
     allowed, refused = sum(second), sum(third)
     assert allowed < refused
-    return (allowed + refused) / 2
+    budget = (allowed + refused) / 2
+    assert all(sum(c) < budget for c in seen[:-2])  # every earlier call still fits
+    return budget
 
 
 def test_a_run_stopped_by_the_budget_scores_what_was_decided(
