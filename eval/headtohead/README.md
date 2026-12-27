@@ -19,6 +19,27 @@ head-to-head eval (`src/literate/eval_headtohead.py`, SPEC §6):
       reason: null           # the review's exclusion reason, if it gives one
   ```
 
+- `extraction.yaml` (optional; the extraction half, #944):
+
+  ```yaml
+  source: Table 1 of Author et al. (2025)    # where the review's answers come from
+  licence: CC BY 4.0
+  questions: [Q1, Q2, Q3]                    # the protocol's per-paper question ids that are scored
+  papers:
+    Smith_2019: {Q1: Field Study, Q2: "Yes", Q3: "120"}  # every scored question, included papers only
+  ```
+
+  Quote `Yes`, `No` and numbers: unquoted, YAML reads them as a boolean or a number and the file
+  is refused. Each answer must fit its question's type, as the agent's must (one of the
+  categories, yes or no, a plain number), and is refused naming the paper and question otherwise.
+  A `category`, `yes_no` or `number` question is compared with the agent's answer by code, in the
+  same canonical form: categories and yes/no ignoring case only, numbers as numbers (`1,200` is
+  `1200`). A `text` question is left to the independent judge (#927). A question with no answer
+  ("not reported") counts against the coded accuracy.
+  Only complete rows are supported: every listed paper gives the review's answer to every scored
+  question, so a question the review left blank or "not reported" for some paper is left out of
+  `questions` (#944 review).
+
 The run checks every PDF in `--papers` against its `sha256` and refuses, naming the paper, when one
 is missing or differs.
 
