@@ -335,3 +335,26 @@ def test_the_extract_command_writes_the_result(
     assert written.extraction is not None and written.extraction.coded_accuracy == 0.667
     args[-2:] = ["--repeats", "2"]
     assert main(["--projects-dir", str(tmp_path / "p"), "eval-headtohead", *args]) == 2
+
+
+@pytest.mark.parametrize("review", ["mohamed2026", "mu2026"])
+def test_a_committed_extraction_table_fits_its_key(review: str) -> None:
+    """#926: each committed table loads against its key's protocol and included papers (the PDFs
+    are not in the repository, so the key is read without them)."""
+    from literate.eval_headtohead import AnswerKey, PapersFile
+    from literate.evaluation import load_protocol
+
+    folder = Path(__file__).resolve().parents[1] / "eval" / "headtohead" / review
+    listed = PapersFile.model_validate(yaml.safe_load((folder / "papers.yaml").read_text()))
+    protocol, _ = load_protocol(folder / "protocol.yaml")
+    key = AnswerKey(
+        name=review,
+        source=listed.source,
+        licence=listed.licence,
+        protocol=protocol,
+        papers=listed.papers,
+        files=(),
+    )
+    gold = load_gold_answers(folder, key)
+    assert gold is not None and gold.licence.startswith("CC BY")
+    assert set(gold.papers) == {p.key for p in listed.papers if p.decision == "include"}
