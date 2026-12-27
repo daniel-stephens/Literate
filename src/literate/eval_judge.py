@@ -35,6 +35,8 @@ PAPER_CHARS = 11_000
 """The most characters of one paper's text put before the judge when it adjudicates."""
 BATCH = 7
 """Papers per adjudication prompt."""
+RATINGS = frozenset({"supported", "partly", "absent", "contradicted"})
+"""The coverage rubric's ratings; any other counts as unrated."""
 DIMENSIONS = ("coverage", "specificity", "groundedness", "balance", "organisation", "overall")
 
 
@@ -43,7 +45,7 @@ class JudgeError(Exception):
 
 
 def rubric(name: str) -> Template:
-    """The rubric ``prompts/judge/<name>.md`` as a template.
+    """The rubric ``literate/judge_rubrics/<name>.md`` as a template.
 
     Raises:
         JudgeError: the file cannot be read.
@@ -221,7 +223,7 @@ def coverage_scores(answer: Any, nuggets: Sequence[Nugget]) -> dict[str, float |
         JudgeError: the answer is not the shape the rubric asks for.
     """
     rated = _ratings(answer)
-    weight = {"supported": 1.0, "partly": 0.5}
+    weight = {"supported": 1.0, "partly": 0.5}  # a rating outside RATINGS scores 0, unrated
 
     def share(ids: list[str]) -> float | None:
         return (
@@ -234,7 +236,7 @@ def coverage_scores(answer: Any, nuggets: Sequence[Nugget]) -> dict[str, float |
         "coverage_all": share([n.id for n in nuggets]),
         "coverage_vital": share([n.id for n in nuggets if n.importance == "vital"]),
         "contradicted": sum(rated.get(n.id) == "contradicted" for n in nuggets),
-        "unrated": sum(n.id not in rated for n in nuggets),
+        "unrated": sum(rated.get(n.id) not in RATINGS for n in nuggets),
     }
 
 

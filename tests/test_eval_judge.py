@@ -123,6 +123,8 @@ def test_coverage_matches_a_hand_computed_case() -> None:
     }  # fmt: skip
     empty = coverage_scores({"ratings": []}, NUGGETS)  # an incomplete answer, not a 0.0 report
     assert empty["unrated"] == 4 and empty["coverage_all"] == 0.0
+    odd = {"ratings": [{"id": "N1", "rating": "Supported"}, {"id": "N2", "rating": "absent"}]}
+    assert coverage_scores(odd, NUGGETS)["unrated"] == 3  # #948 review: off-rubric is unrated
 
 
 @pytest.mark.parametrize(
