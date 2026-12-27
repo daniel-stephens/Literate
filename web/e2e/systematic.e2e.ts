@@ -5,7 +5,7 @@
 // appraisal, the synthesis plan and certainty, then the downloads.
 // The script rules it plays are told apart from the scoping journey's by its review question.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
-import { expectPlace, FIXTURES, logIn, stage, startReview } from "./steps";
+import { draftJobEnded, expectPlace, FIXTURES, logIn, stage, startReview } from "./steps";
 
 const SECOND = process.env.LITERATE_E2E_SECOND_USER ?? "lee";
 
@@ -101,6 +101,7 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(protocol.getByText(QUESTION, { exact: true })).toBeVisible();
   await expect(protocol.getByRole("heading", { name: "Questions to answer from each paper 2" })).toBeVisible();
   await expect(protocol.getByText("— An effectiveness question.")).toBeVisible();
+  await draftJobEnded(chat);
   await page.getByRole("button", { name: "Approve scoping" }).click();
 
   // Gather: three PDFs and a database export of three records

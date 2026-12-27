@@ -7,6 +7,14 @@ import { placeLabel } from "../src/stages";
 
 export const FIXTURES = new URL("./fixtures/", import.meta.url).pathname;
 
+/** Wait until the scoping draft's job has ended, as the chat shows ("Drafting the protocol…" goes).
+ * The job writes protocol v1 before it ends, and an approval sent while a job of the project is
+ * still queued or running is refused (409, `api/context.py`), so a step that approves as soon as the
+ * draft shows can lose that race (#950: ondemand.e2e.ts on main, run 52036313975). */
+export async function draftJobEnded(chat: Locator): Promise<void> {
+  await expect(chat.getByTestId("running")).toHaveCount(0);
+}
+
 /** The page's heading, and the line of facts under the header: "checkpoint · status",
  * "protocol vN", "N papers". The journeys name the place by its ids ("gather.upload · awaiting
  * review"), which the band says in words (`placeLabel`); the ids are the pill's title. */
@@ -114,6 +122,7 @@ export async function approveProtocol(page: Page): Promise<void> {
   await expect(protocol.getByRole("heading", { name: "Research questions 1" })).toBeVisible();
   await expect(protocol.getByRole("heading", { name: "Questions to answer from each paper 2" })).toBeVisible();
   await expect(protocol.getByText("I1 Evaluates an LLM")).toBeVisible();
+  await draftJobEnded(chat);
   await page.getByRole("button", { name: "Approve scoping" }).click();
   await expectPlace(page, "Gather papers", "gather.upload · not started", "protocol v1", "0 papers");
   await expect(stage(page, "Scoping")).toContainText("Done");
