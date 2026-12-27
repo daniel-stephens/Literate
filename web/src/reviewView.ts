@@ -195,20 +195,29 @@ export interface ReviewReadiness {
   unanswered: string[];
   /** Calibration sample papers not yet answered by the agent or checked by a person. */
   calibration: string[];
+  /** Those of `calibration` the agent has answered: they wait for a person. */
+  calibrationToCheck: string[];
   /** "paper question" answers a person must check. */
   due: string[];
   /** Every included paper has a person's answer to every question: the manual path can submit. */
   allByPerson: boolean;
+  /** Nothing above is left: the review can be approved. */
+  clear: boolean;
 }
 
 /** What still blocks approving the review (mirrors ProjectFlow._check_review_answers). */
 export function reviewReadiness(rows: ReviewRow[], facts: ReviewFacts): ReviewReadiness {
   const agentFinal = facts.answers.some((a) => a.source === "agent");
   const cal = facts.calibration;
+  const unanswered = rows.filter((r) => r.cells.some((c) => c.answer === null)).map((r) => r.paper.id);
+  const calibrationToCheck = agentFinal && cal ? cal.unchecked : [];
+  const calibration = agentFinal && cal ? [...cal.unanswered, ...calibrationToCheck] : [];
   return {
-    unanswered: rows.filter((r) => r.cells.some((c) => c.answer === null)).map((r) => r.paper.id),
-    calibration: agentFinal && cal ? [...cal.unanswered, ...cal.unchecked] : [],
+    unanswered,
+    calibration,
+    calibrationToCheck,
     due: facts.checks_due,
+    clear: unanswered.length === 0 && calibration.length === 0 && facts.checks_due.length === 0,
     allByPerson: rows.length > 0 && rows.every((r) => r.cells.every((c) => c.answer?.source === "person")),
   };
 }

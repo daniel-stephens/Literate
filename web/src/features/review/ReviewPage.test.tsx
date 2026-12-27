@@ -491,6 +491,21 @@ describe("Review page", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["a calibration paper", { unchecked: ["p-long"] }, [], "1 calibration paper needs your check", false],
+    ["a calibration paper and answers", { unchecked: ["p-long"] }, ["p-long Q2", "p-two Q1"], "1 calibration paper and 2 answers need your check", false],
+    ["only the agent", { unanswered: ["p-long"] }, [], "No checks due yet", false],
+    ["nothing", {}, [], "No checks due", true],
+  ])("agrees with what blocks approval when %s waits for the person (#940)", async (_, calibration, checks_due, body, done) => {
+    server("awaiting_review", { ...ANSWERED, checks_due, calibration: { ...ANSWERED.calibration, ...calibration } });
+    await open();
+    const step = screen.getByText("You check").closest("li")!;
+    expect(step).toHaveTextContent(body);
+    expect(step.classList.contains("done")).toBe(done);
+    if (done) expect(screen.getByText("Ready to approve.")).toBeInTheDocument();
+    else expect(screen.getByRole("region", { name: "Before you approve" })).toHaveTextContent("1 calibration paper not answered by the agent or not checked by you");
+  });
+
   it("says what still blocks approval", async () => {
     server("awaiting_review", { ...ANSWERED, calibration: { ...ANSWERED.calibration, unchecked: ["p-long"] }, included: ["p-long", "p-two", "p-new"] });
     await open();

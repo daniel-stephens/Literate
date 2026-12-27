@@ -28,6 +28,7 @@ import {
   type PaperOnScreen,
   type ReviewChip,
   type ReviewFacts,
+  type ReviewReadiness,
   type ReviewRow,
 } from "../../reviewView";
 
@@ -315,7 +316,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
 
   return (
     <div className="screen-page review-page">
-      <Progress rows={rows} facts={facts} />
+      <Progress rows={rows} facts={facts} ready={ready} />
       {/* over the whole window the table covers the page: the messages are shown inside it */}
       {!tableFull && messages}
       {current && (
@@ -447,12 +448,18 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
   );
 }
 
-function Progress({ rows, facts }: { rows: ReviewRow[]; facts: ReviewFacts }) {
+function Progress({ rows, facts, ready }: { rows: ReviewRow[]; facts: ReviewFacts; ready: ReviewReadiness }) {
   const cal = facts.calibration;
   const sample = cal?.sample.length ?? 0;
   const checked = cal ? sample - cal.unchecked.length - cal.unanswered.length : 0;
   const answered = rows.filter((r) => r.cells.every((c) => c.answer)).length;
-  const due = facts.checks_due.length;
+  // what is left for the person, as "Before you can approve" has it: the two cannot disagree (#940)
+  const due = ready.due.length;
+  const papers = ready.calibrationToCheck.length;
+  const waiting = [
+    papers > 0 && count(papers, "calibration paper"),
+    due > 0 && count(due, "answer"),
+  ].filter(Boolean);
   const manual = !facts.answers.some((a) => a.source === "agent") && facts.answers.length > 0;
   const tally = { exact: 0, fuzzy: 0, wrong_page: 0, not_found: 0, none: 0, people: 0 };
   for (const a of facts.answers) {
@@ -476,8 +483,8 @@ function Progress({ rows, facts }: { rows: ReviewRow[]; facts: ReviewFacts }) {
           },
           {
             title: "You check",
-            body: due === 0 ? "No checks due" : `${count(due, "answer")} ${due === 1 ? "needs" : "need"} your check`,
-            done: due === 0 && rows.length > 0 && answered === rows.length,
+            body: waiting.length === 0 ? (ready.clear ? "No checks due" : "No checks due yet") : `${waiting.join(" and ")} ${papers + due === 1 ? "needs" : "need"} your check`,
+            done: rows.length > 0 && ready.clear,
           },
         ]}
       />

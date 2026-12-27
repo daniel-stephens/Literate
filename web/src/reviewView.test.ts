@@ -91,7 +91,25 @@ describe("reviewRows", () => {
   });
 
   it("says what blocks approval", () => {
-    expect(reviewReadiness(rows, facts)).toEqual({ unanswered: ["c"], calibration: ["a"], due: ["b Q1"], allByPerson: false });
+    expect(reviewReadiness(rows, facts)).toEqual({
+      unanswered: ["c"],
+      calibration: ["a"],
+      calibrationToCheck: ["a"],
+      due: ["b Q1"],
+      allByPerson: false,
+      clear: false,
+    });
+  });
+
+  it.each([
+    ["nothing", {}, true],
+    ["an answer to check", { checks_due: ["a Q1"] }, false],
+    ["a paper without an answer", { included: ["a", "b"] }, false],
+    ["a calibration paper to check", { calibration: { sample: ["a"], unchecked: ["a"], unanswered: [], compared: 0, agreement: null } }, false],
+    ["a calibration paper the agent has not answered", { calibration: { sample: ["a"], unchecked: [], unanswered: ["a"], compared: 0, agreement: null } }, false],
+  ])("is clear only with nothing left: %s", (_, left, clear) => {
+    const one = reviewFacts({ questions: QUESTIONS.slice(0, 1), included: ["a"], answers: [answer("a", "Q1")], ...left });
+    expect(reviewReadiness(reviewRows(PAPERS, one), one).clear).toBe(clear);
   });
 
   it("asks again for a person's answer from another line of versions, hidden like a blind one", () => {
