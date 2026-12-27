@@ -483,7 +483,7 @@ function Progress({ rows, facts, ready }: { rows: ReviewRow[]; facts: ReviewFact
           },
           {
             title: "You check",
-            body: waiting.length === 0 ? "No checks due" : `${waiting.join(" and ")} ${papers + due === 1 ? "needs" : "need"} your check`,
+            body: waiting.length === 0 ? (ready.clear ? "No checks due" : "No checks due yet") : `${waiting.join(" and ")} ${papers + due === 1 ? "needs" : "need"} your check`,
             done: rows.length > 0 && ready.clear,
           },
         ]}

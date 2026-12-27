@@ -494,6 +494,7 @@ describe("Review page", () => {
   it.each([
     ["a calibration paper", { unchecked: ["p-long"] }, [], "1 calibration paper needs your check", false],
     ["a calibration paper and answers", { unchecked: ["p-long"] }, ["p-long Q2", "p-two Q1"], "1 calibration paper and 2 answers need your check", false],
+    ["only the agent", { unanswered: ["p-long"] }, [], "No checks due yet", false],
     ["nothing", {}, [], "No checks due", true],
   ])("agrees with what blocks approval when %s waits for the person (#940)", async (_, calibration, checks_due, body, done) => {
     server("awaiting_review", { ...ANSWERED, checks_due, calibration: { ...ANSWERED.calibration, ...calibration } });
