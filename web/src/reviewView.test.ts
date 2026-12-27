@@ -91,7 +91,14 @@ describe("reviewRows", () => {
   });
 
   it("says what blocks approval", () => {
-    expect(reviewReadiness(rows, facts)).toEqual({ unanswered: ["c"], calibration: ["a"], due: ["b Q1"], allByPerson: false });
+    expect(reviewReadiness(rows, facts)).toEqual({
+      unanswered: ["c"],
+      calibration: ["a"],
+      calibrationToCheck: ["a"],
+      due: ["b Q1"],
+      allByPerson: false,
+      clear: false,
+    });
   });
 
   it("asks again for a person's answer from another line of versions, hidden like a blind one", () => {

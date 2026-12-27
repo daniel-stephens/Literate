@@ -138,6 +138,7 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(chat.locator(".chat-paper")).toHaveCount(0);
   await expect(progress).toContainText(/2 exact\s*0 close match\s*0 wrong page\s*0 not found\s*2 not reported\s*0 checked/);
   await expect(page.getByText("2 calibration papers not answered by the agent or not checked by you")).toBeVisible();
+  await expect(progress).toContainText("2 calibration papers need your check"); // the step says so too (#940)
   // the summary table over the whole window (H9-1c): it really fills it, and Esc leaves it
   await page.getByRole("button", { name: "Summary table" }).click();
   await page.getByRole("button", { name: "Full screen" }).click();
@@ -166,6 +167,7 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
     }
   }
   await expect(progress).toContainText("4 checked by people");
+  await expect(progress).toContainText("No checks due");
   await expect(page.getByText("Ready to approve.")).toBeVisible();
   await page.getByRole("button", { name: "Approve the review" }).click();
 
