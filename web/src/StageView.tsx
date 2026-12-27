@@ -105,8 +105,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
   // why a run failed that left the stage where it was (exploring directions): nothing else says it,
-  // so no load clears it, only the person's next action (#953)
-  const [runFailure, setRunFailure] = useState<string | null>(null);
+  // so no load clears it, only the person's next action or a later run, also from the chat (#953)
+  const [runFailure, setRunFailure] = useState<{ text: string; jobId: string } | null>(null);
   // a refused approval of a screening step, which its Disagreements panel explains (H8-4)
   const [refusal, setRefusal] = useState<{ checkpoint: string; message: string } | null>(null);
   // What an action just did ("Approved. Scoping is next."). Each notice has an identity (`seq`), so
@@ -188,6 +188,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [ended, setEnded] = useState<string | null>(null);
   const job = status?.job && status.job.job_id !== ended ? status.job : null;
   const jobId = job?.job_id ?? null;
+  if (runFailure !== null && jobId !== null && jobId !== runFailure.jobId) setRunFailure(null);
   useJob(
     slug,
     jobId,
@@ -441,7 +442,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
           {runFailure && (
             <p className="error" role="alert">
-              {runFailure}
+              {runFailure.text}
             </p>
           )}
 
@@ -759,7 +760,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                   }}
                   onDrafting={() => setScopingTab("protocol")} // the draft arrives under Protocol
                   onError={(message) => setError(message)}
-                  onFailed={(message) => setRunFailure(message)}
+                  onFailed={(text, failed) => setRunFailure({ text, jobId: failed })}
                 />
               )}
             </TabPanel>

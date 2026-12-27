@@ -26,8 +26,8 @@ interface Props {
   onDrafting?: () => void;
   /** A run could not be started. */
   onError: (message: string) => void;
-  /** A run failed: said only here, so it stays until the person does something else. */
-  onFailed: (message: string) => void;
+  /** The run `jobId` failed: said only here, so it stays until the person does something else. */
+  onFailed: (message: string, jobId: string) => void;
 }
 
 const SCOPE_LABEL = { narrow: "Narrow", medium: "Medium", broad: "Broad" } as const;
@@ -43,7 +43,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
 
   // a failed explore leaves the stage as it was, so only the job says why: report it
   useJob(slug, job?.id ?? null, (message) => {
-    if (message) onFailed(`${job?.what ?? "The run"} failed: ${message.replace(/^The run stopped: /, "")}`);
+    if (message && job) onFailed(`${job.what} failed: ${message.replace(/^The run stopped: /, "")}`, job.id);
     setJob(null);
   });
 

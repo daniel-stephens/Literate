@@ -117,7 +117,7 @@ describe("DirectionCards", () => {
     const onFailed = vi.fn();
     render(<DirectionCards {...props} onFailed={onFailed} />);
     await userEvent.click(await screen.findByRole("button", { name: "Explore directions" }));
-    await waitFor(() => expect(onFailed).toHaveBeenCalledWith("Exploring directions failed: invalid_output: fewer than two directions"), { timeout: 3000 });
+    await waitFor(() => expect(onFailed).toHaveBeenCalledWith("Exploring directions failed: invalid_output: fewer than two directions", "job-1"), { timeout: 3000 });
   });
 });
 

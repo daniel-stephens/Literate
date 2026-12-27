@@ -512,20 +512,17 @@ describe("StageView", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent("no answer"); // the failed read is said
     });
 
-    it("keeps why exploring failed on screen after the status is read again, until the next action", async () => {
+    it("keeps why exploring failed on screen after the status is read again, until a later run", async () => {
       const exploring = { ...DRAFTING, name: "explore scoping" };
       const current = { status: status({ status: "not_started" }) };
       const base = scopingAwaitingReview(current);
       let ended = false;
-      let runs = 0;
       mockApi((method, path, body) => {
         if (method === "GET" && path.endsWith("/checkpoints/scoping")) return [200, { slug: "demo", checkpoint: "scoping", version: null }];
         if (path.endsWith("/checkpoints/scoping/directions")) return [200, { version: null, request: null, notes: null, directions: [] }];
         if (method === "POST" && path.endsWith("/scoping/explore")) {
-          runs += 1;
-          const job_id = `job-000${runs}`;
-          current.status = status({ status: "not_started", job: { ...exploring, job_id } });
-          return [202, { job_id }];
+          current.status = status({ status: "not_started", job: exploring });
+          return [202, { job_id: "job-0001" }];
         }
         if (path === "/projects/demo/jobs/job-0001" && ended) {
           current.status = status({ status: "not_started", job: null });
@@ -544,6 +541,28 @@ describe("StageView", () => {
       await waitFor(() => expect(screen.queryByText(/still exploring directions/)).not.toBeInTheDocument());
       await new Promise((resolve) => setTimeout(resolve, 300)); // and the read after it is in
       expect(screen.getByRole("alert")).toHaveTextContent("Exploring directions failed: fewer than two directions");
+      // a later run the page did not start (Draft the protocol, in the chat) makes it out of date
+      current.status = status({ status: "drafting", job: { ...DRAFTING, job_id: "job-0002" } });
+      act(() => FakeEventSource.emit("job.queued"));
+      await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument(), { timeout: 3000 });
+    });
+
+    it("clears why exploring failed when the person explores again", async () => {
+      let runs = 0;
+      const base = scopingAwaitingReview({ status: status({ status: "not_started" }) });
+      mockApi((method, path, body) => {
+        if (method === "GET" && path.endsWith("/checkpoints/scoping")) return [200, { slug: "demo", checkpoint: "scoping", version: null }];
+        if (path.endsWith("/checkpoints/scoping/directions")) return [200, { version: null, request: null, notes: null, directions: [] }];
+        if (method === "POST" && path.endsWith("/scoping/explore")) return [202, { job_id: `job-000${(runs += 1)}` }];
+        if (path === "/projects/demo/jobs/job-0001") return [200, { job_id: "job-0001", state: "failed", error: "no answer" }];
+        if (path === "/projects/demo/jobs/job-0002") return [200, { job_id: "job-0002", state: "running" }];
+        return base(method, path, body);
+      });
+      render(<StageView slug="demo" person="dana" />);
+      await userEvent.click(await screen.findByRole("tab", { name: "Directions" }));
+      const explore = await screen.findByRole("button", { name: "Explore directions" });
+      await userEvent.click(explore);
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Exploring directions failed: no answer"), { timeout: 3000 });
       await userEvent.click(explore);
       await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     });
