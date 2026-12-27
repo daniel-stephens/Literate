@@ -533,16 +533,15 @@ def same_answer(agent: Answer, person: Answer) -> bool:
     return agent.found == person.found and key(agent) == key(person)
 
 
-def review_calibration_report(store: Store, protocol: Protocol) -> ReviewCalibration:
-    """Pair the agent's current answers on the sample with the people's latest answers."""
-    sample = review_calibration_sample(store)
-    agent = latest_agent_answers(store)
+def _given_on_this_sample(
+    store: Store, given: dict[str, dict[str, Answer]]
+) -> dict[str, dict[str, Answer]]:
+    """The people's answers that count for the calibration: one recorded under a version with
+    another base (a line of versions that merged into this one) was not blind on this sample, so it
+    must be given again (#268)."""
     bases = review_bases(store)
     base = bases.get(store.meta.protocol_version, store.meta.protocol_version)
-    # only answers given on this sample count: one recorded under a version with another base
-    # (a line of versions that merged into this one) was not blind here, so it must be given again
-    given = latest_human_answers(store)
-    human = {
+    return {
         paper: {
             q: a
             for q, a in row.items()
@@ -550,6 +549,29 @@ def review_calibration_report(store: Store, protocol: Protocol) -> ReviewCalibra
         }
         for paper, row in given.items()
     }
+
+
+def blind_papers(store: Store) -> list[str]:
+    """The calibration papers with a question no person has answered yet, while the review is at
+    ``review``: the chat does not discuss them, so its reading cannot shape the answers the agent
+    is measured against (rule 5). Whether the agent has answered makes no difference. Calibration
+    is the review's, not each person's: anyone's answers release a paper.
+    """
+    version = store.meta.protocol_version
+    if version < 1 or store.meta.current_stage != REVIEW:
+        return []
+    protocol = protocol_from_yaml(store.read_version("protocol", version))
+    questions = {q.id for q in protocol.extract_questions}
+    human = _given_on_this_sample(store, latest_human_answers(store))
+    return [p for p in review_calibration_sample(store) if not questions <= human.get(p, {}).keys()]
+
+
+def review_calibration_report(store: Store, protocol: Protocol) -> ReviewCalibration:
+    """Pair the agent's current answers on the sample with the people's latest answers."""
+    sample = review_calibration_sample(store)
+    agent = latest_agent_answers(store)
+    given = latest_human_answers(store)
+    human = _given_on_this_sample(store, given)
     questions = [q.id for q in protocol.extract_questions]
     again = [
         f"{p} {q}"

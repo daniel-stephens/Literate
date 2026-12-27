@@ -545,7 +545,10 @@ prompt holds the brief and where the project is (checkpoint and status); its mes
 20 chat messages (agent replies as assistant turns, `system` messages marked) and the new one.
 `paper` (also in the body of `POST /projects/{slug}/chat`) is the paper on the person's screen in the
 Review workspace: the prompt then names its id and title, never its answers, and an id that is not in
-the library is refused (404) before anything is written (H5-12). Its
+the library is refused (404) before anything is written (H5-12). A calibration paper nobody has
+answered yet (`core.answers.blind_papers`, only while the review is at `review`) is refused too (422),
+and the chat's tools withhold its text (`ToolContext.withheld`), so the chat's reading cannot shape a
+blind answer (rule 5); the review view lists these papers as `chat_withheld` for the page (H5-12b). Its
 output (`chat_output_schema(checkpoint, status)`) is a `reply` and at most one `action`, built for
 the project's state so that only a command the CLI would accept can be proposed: `run` (with a
 request) for the current checkpoint when it has an agent and is not awaiting review or approved,
@@ -1041,7 +1044,7 @@ Status still answers during a run (it takes the lock but not the busy check); if
 repairs the metadata from a replay a moment older than the job's last transition, only the stage
 cache lags, and the next open repairs it from the log (`update_meta` never writes other fields back).
 `POST /projects/{slug}/chat` (body `text`, `paper`, `runtime`, `model`) runs one `chat_turn` under the
-write lock (404 for a `paper` not in the library) and returns `ok`, `reply`, `proposed` (with the command), `stop_reason`, `reason` and `cost_usd`; a
+write lock (404 for a `paper` not in the library, 422 for a calibration paper nobody has answered yet) and returns `ok`, `reply`, `proposed` (with the command), `stop_reason`, `reason` and `cost_usd`; a
 failed turn is 200 with `ok: false`. `create_api(..., runtime_factory=)` (`literate_server.api`) lets tests use the fake runtime.
 ## Web UI (`web/`, H1-5a)
 
@@ -2409,7 +2412,8 @@ SDK and CI does not install it. `LITERATE_RUNTIME=claude_agent_sdk` selects it.
 `approval_policy="never"`, `-m <model>`), configuring one MCP server, `literate`, whose command is
 this Python running `literate.runtime.mcp_server` for the executor's project, checkpoint and agent
 id. That server rebuilds the `StageTools` in its own process (so only a `StageTools` executor can be
-used; `StageTools.context` gives what it needs), records the `tool.call` events itself, and writes
+used; `StageTools.context` gives what it needs, its `withheld` papers in a JSON file named by
+`--withheld`, so the text the chat may not read is withheld there too), records the `tool.call` events itself, and writes
 the first valid submission to a temporary file, which the adapter reads and checks against the
 schema again. Usage is summed from the `turn.completed` events and charged by the price table; the
 `literate` server's `mcp_tool_call` items are the trace. Codex has no spending cap, so the budget is

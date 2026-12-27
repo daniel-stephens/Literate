@@ -870,7 +870,7 @@ describe("the paper on screen (H5-12)", () => {
     checkpoint = "scoping";
     stageStatus = "awaiting_review";
     stub(() => [200, {}]);
-    render(<ChatPanel slug="demo" viewing="scoping" paper={{ id: "p1", title: "Alpha" }} />);
+    render(<ChatPanel slug="demo" viewing="scoping" paper={{ id: "p1", title: "Alpha", withheld: false }} />);
     await openChat();
     expect(screen.queryByText("About the paper on screen:")).toBeNull();
   });

@@ -199,6 +199,11 @@ class CodexRuntime:
                 rules_file.write_text(json.dumps(task.output_rules), encoding="utf-8")
                 rules = ["--rules", str(rules_file)]
             context = tools.context
+            withheld = []
+            if context.withheld:  # the server rebuilds the tools: without this it would give all
+                withheld_file = Path(scratch) / "withheld.json"
+                withheld_file.write_text(json.dumps(sorted(context.withheld)), encoding="utf-8")
+                withheld = ["--withheld", str(withheld_file)]
             server_argv = [
                 sys.executable,
                 "-m",
@@ -214,6 +219,7 @@ class CodexRuntime:
                 "--output",
                 str(output_file),
                 *rules,
+                *withheld,
             ]
             argv = codex_argv(self._binary, model, server_argv)
             try:

@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import json
 import shlex
+from collections.abc import Collection
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from literate.core.answers import AnswerError, blind_papers
 from literate.core.attachments import attachments_text
 from literate.core.flow import ProjectFlow
 from literate.core.models import ChatMessage, Event, PaperRecord
@@ -153,6 +155,16 @@ class ChatReply(BaseModel):
     cost_usd: float = 0.0
 
 
+def refuse_blind(paper: str | None, blind: Collection[str]) -> None:
+    """AnswerError when ``paper`` is one of ``blind``, the calibration papers nobody has answered
+    yet (:func:`~literate.core.answers.blind_papers`)."""
+    if paper is not None and paper in blind:
+        raise AnswerError(
+            f"{paper} is a calibration paper nobody has answered yet: the chat can talk about it "
+            "once every question on it has a person's answer"
+        )
+
+
 def _on_screen(paper: PaperRecord) -> str:
     """The system prompt's part about the paper the person is reading: its id and title only. The
     title is quoted, so one written as an instruction stays a title."""
@@ -183,16 +195,21 @@ def chat_turn(
 
     ``paper`` is the id of the paper on the person's screen (the Review workspace, H5-12): the agent
     is told its id and title. It is not given the paper's answers, so a hidden calibration answer
-    cannot reach the person through the chat (SPEC §2 rule 5).
+    cannot reach the person through the chat (SPEC §2 rule 5). A calibration paper nobody has
+    answered yet is refused, and the tools do not give its text either, so the chat's own reading
+    does not reach the person before their answer.
 
     Raises:
         ValueError: ``text`` is blank or longer than :data:`MAX_MESSAGE`. Nothing is written.
         BriefMissingError: the project has no brief. Nothing is written.
+        AnswerError: ``paper`` is a calibration paper nobody has answered yet. Nothing is written.
         UnknownRecordError: ``paper`` is not in the library. Nothing is written.
     """
     if not text.strip() or len(text) > MAX_MESSAGE:
         raise ValueError(f"a chat message must be 1 to {MAX_MESSAGE} characters, not blank")
     store = flow.store
+    blind = blind_papers(store)
+    refuse_blind(paper, blind)
     reading = _on_screen(store.read_paper(paper)) if paper is not None else ""
     checkpoint, status = flow.machine.current_checkpoint, flow.machine.status
     history = store.read("chat")[-HISTORY:]
@@ -214,6 +231,7 @@ def chat_turn(
         max_turns=max_turns,
         seed=seed,
         by=AGENT_ID,
+        withheld=blind,
     )
     store.append("chat", ChatMessage(role="user", text=text, stage=checkpoint))
     result, usage_known = run_agent(runtime, task, tools, tracker)

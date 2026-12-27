@@ -8,7 +8,7 @@ Stage modules call it and hand the result to a runtime; they never import a vend
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from literate.core.brief import BriefMissingError
@@ -47,6 +47,7 @@ def build_task(
     seed: int | None = None,
     by: str = "agent",
     send_back_notes: bool = True,
+    withheld: Collection[str] = (),
 ) -> tuple[AgentTask, StageTools]:
     """The task for one agent call at ``checkpoint`` and the tool executor to run it with.
 
@@ -56,7 +57,8 @@ def build_task(
     implements. The task's budget is what the tracker has left.
 
     ``send_back_notes=False`` leaves the checkpoint's notes out, for an agent that works at the
-    checkpoint but is not its drafter (the criteria trial at ``scoping``, H7-2a).
+    checkpoint but is not its drafter (the criteria trial at ``scoping``, H7-2a). ``withheld`` are
+    papers whose text the tools do not give this agent (``ToolContext.withheld``).
 
     Raises:
         BriefMissingError: the project has no brief.
@@ -80,6 +82,7 @@ def build_task(
             checkpoint=checkpoint,
             protocol_version=store.meta.protocol_version,
             by=by,
+            withheld=frozenset(withheld),
         ),
     )
     task = AgentTask(

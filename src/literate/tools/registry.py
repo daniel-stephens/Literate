@@ -61,6 +61,9 @@ class ToolContext(BaseModel):
     protocol_version: int = Field(default=0, ge=0)
     by: str = "agent"
     """Who is calling; recorded on every event and on anything a tool drafts."""
+    withheld: frozenset[str] = frozenset()
+    """Papers whose text the tools do not give this agent: for the chat, the calibration papers
+    nobody has answered yet (rule 5). A stage's own agent reads every paper."""
 
 
 ToolFunction = Callable[[ToolContext, dict[str, Any]], Any]

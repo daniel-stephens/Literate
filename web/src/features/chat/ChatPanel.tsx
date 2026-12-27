@@ -133,7 +133,9 @@ export default function ChatPanel({
   const later = indexed.filter(({ m, i }) => m.stage !== "scoping" && i > firstInterview);
   const folded = scopingDone && interview.length > 0;
   // the paper goes with a message to the chat agent only: the scoping agent is not told of it
-  const reading = scoping || revisable ? null : paper;
+  // nor is a calibration paper nobody has answered yet: the answer must be the person's own (rule 5)
+  const onScreen = scoping || revisable ? null : paper;
+  const reading = onScreen?.withheld ? null : onScreen;
   // on Scoping with a draft to check: the state the Ink mock-up's agent panel was signed off in
   const checking = revisable && onScoping;
 
@@ -404,7 +406,7 @@ export default function ChatPanel({
         setRevising(true);
         setJobId((await api.revise(slug, person.trim(), message)).job_id);
       } else {
-        const reply = await api.chat(slug, message, paper?.id);
+        const reply = await api.chat(slug, message, paper?.withheld ? undefined : paper?.id);
         setText("");
         setProposed(reply.proposed);
         setError(reply.ok ? null : `The chat agent could not answer: ${reply.reason}`);
@@ -698,6 +700,7 @@ export default function ChatPanel({
             <span className="hint">About the paper on screen:</span> {reading.title}
           </p>
         )}
+        {onScreen?.withheld && <p className="hint">I can talk about this paper once you&apos;ve answered it.</p>}
         <textarea
           ref={box}
           aria-label="Message"

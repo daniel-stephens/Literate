@@ -1122,6 +1122,7 @@ describe("the chat beside the workspace (H5-12)", () => {
       "GET /projects": { projects: ["demo"] },
       "GET /projects/demo/chat": { messages: [] },
       "POST /projects/demo/chat": REPLY,
+      "POST /projects/demo/answers/verify": { verified: 1 },
     });
     render(<App session={{ account: { username: "dana", admin: false }, logOut: () => {} }} />);
     await screen.findByRole("combobox", { name: "Paper" });
@@ -1144,6 +1145,22 @@ describe("the chat beside the workspace (H5-12)", () => {
     expect(within(chat()).getByText(ABOUT).parentElement).toHaveTextContent("Second paper");
     await ask("and this?");
     await waitFor(() => expect(sent(calls)[1]).toEqual({ text: "and this?", paper: "p-two" }));
+  });
+
+  it("does not send a calibration paper nobody has answered yet, and says why, until it is answered (#931)", async () => {
+    const draft: Record<string, unknown> = { ...ANSWERED, chat_withheld: ["p-long"] };
+    const calls = await openApp(draft);
+    const SILENT = "I can talk about this paper once you've answered it.";
+    expect(within(chat()).getByText(SILENT)).toBeInTheDocument();
+    expect(within(chat()).queryByText(ABOUT)).toBeNull();
+    await ask("what next?");
+    await waitFor(() => expect(sent(calls)).toEqual([{ text: "what next?" }]));
+    draft.chat_withheld = []; // answered: the server no longer lists it
+    await userEvent.click(screen.getAllByRole("button", { name: "Accept" })[0]);
+    expect(await within(chat()).findByText(ABOUT)).toBeInTheDocument();
+    expect(within(chat()).queryByText(SILENT)).toBeNull();
+    await ask("and it?");
+    await waitFor(() => expect(sent(calls)[1]).toEqual({ text: "and it?", paper: "p-long" }));
   });
 
   it("sends no paper from the summary table, which shows none", async () => {
