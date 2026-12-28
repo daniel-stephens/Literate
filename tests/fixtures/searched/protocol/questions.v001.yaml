@@ -1,0 +1,19 @@
+review_question: How are LLMs evaluated on long-document reasoning?
+research_questions: []
+questions:
+- id: Q1
+  text: Which benchmark is used?
+  answer_type: text
+  categories: []
+  kind: extract
+  serves: []
+  source: agent
+  duplicate_of: null
+inclusion:
+- id: I1
+  text: Evaluates an LLM
+exclusion: []
+recommendation: null
+clarifying_questions: []
+suggestions: []
+outcomes: []

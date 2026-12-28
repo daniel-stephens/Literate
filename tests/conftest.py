@@ -22,7 +22,9 @@ if os.environ.get("DATABASE_URL"):
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "arxiv_pacing: keep arXiv's real pacing and backoff")
-    config.addinivalue_line("markers", "search_off: run with searching switched off (the default)")
+    config.addinivalue_line(
+        "markers", "search_off: run with the connectors' LITERATE_SEARCH switch off (the default)"
+    )
     config.addinivalue_line("markers", "blind_check: run with the blind check of H3-6 in force")
     config.addinivalue_line("markers", "postgres: needs Django set up on a Postgres database")
 
@@ -41,8 +43,10 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 @pytest.fixture(autouse=True)
 def _searching(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Searching is switched on for tests of the search code (they use recorded answers, never
-    the network); a test marked ``search_off`` runs as the app does by default (H2-16a)."""
+    """The connectors' switch is on for tests of the connectors and Scoping's pilot searches (they
+    use recorded answers, never the network); a test marked ``search_off`` runs as the app does by
+    default (H2-16a). Gather's search steps ignore it since they were taken out (#973); the
+    connectors and this fixture go in #974."""
     if request.node.get_closest_marker("search_off") is None:
         monkeypatch.setenv(base.SEARCH_ENV, "on")
     else:

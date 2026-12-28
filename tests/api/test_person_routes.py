@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 
 from literate.core.decisions import FILTER_AGENT
 from literate.core.flow import ProjectFlow
-from literate.core.models import Decision, PaperRecord
+from literate.core.models import Decision, Event, PaperRecord
 from literate.core.protocol import protocol_to_yaml
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
@@ -56,11 +56,11 @@ def _at_upload(tmp_path: Path) -> ProjectFlow:
 
 
 def _at_upload_from(flow: ProjectFlow) -> ProjectFlow:
-    from tests.stages.test_search import _protocol
+    from tests.stages.gather_helpers import protocol
 
     flow.approve("project", by=HUMAN)
     flow.start_drafting("scoping", by="scoping-agent")
-    flow.store.write_version("protocol", protocol_to_yaml(_protocol()))
+    flow.store.write_version("protocol", protocol_to_yaml(protocol()))
     flow.submit("scoping", by="scoping-agent")
     flow.approve("scoping", by=HUMAN)
     return flow
@@ -120,7 +120,6 @@ def test_submit_the_library_uploaded_early(client: TestClient, tmp_path: Path) -
     assert response.json() == {"summary": "1 paper in the library", "status": "awaiting_review"}
 
 
-@pytest.mark.search_off
 def test_submit_an_empty_library_is_refused(client: TestClient, tmp_path: Path) -> None:
     flow = _at_upload(tmp_path)
     response = client.post("/projects/up/checkpoints/gather.upload/submit", json={"by": HUMAN})
@@ -425,24 +424,20 @@ def test_the_chunked_cap_refuses_a_body_without_a_length(
     assert flow.store.list_files() == []
 
 
-def test_merges_route_retries_a_failed_merge(
-    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from literate.core.store_api import Store
-    from tests.stages import test_search as search
+def test_merges_route_retries_a_failed_merge(client: TestClient, tmp_path: Path) -> None:
+    from literate.core.flow import PAPERS_FAILED
+    from tests.fixtures.searched_project import load_searched
 
-    flow = ProjectFlow.create(tmp_path, "merge", "Merge", "scoping")
-    search._to_gather_search(flow, search.SEEDS)
-    search._planned(flow, CostTracker(flow.store, budget_usd=5.0))
-    flow.approve_queries(by=HUMAN)
-    search.run_searches(flow, search.Provider())
-
-    def full_disk(self: Store, record: PaperRecord) -> None:
-        raise OSError("no space left on device")
-
-    monkeypatch.setattr(type(flow.store), "write_paper", full_disk)
-    flow.approve("gather.search", by=HUMAN)
-    monkeypatch.undo()
+    flow = load_searched(tmp_path, "merge")  # a project from before #973, whose merge failed
+    flow.store.append(
+        "events",
+        Event(
+            kind=PAPERS_FAILED,
+            stage="gather.search",
+            by=HUMAN,
+            data={"plan_version": 1, "error": "OSError: no space left on device", "written": []},
+        ),
+    )
     assert client.get("/projects/merge").json()["failed_merges"] == ["plan_version 1"]
     by_agent = _as(client, "search-agent", "merge").post(
         "/projects/merge/merges", json={"by": "search-agent"}

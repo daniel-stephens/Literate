@@ -251,18 +251,13 @@ def test_registered_and_offered(store: ProjectStore) -> None:
     names = ["list_papers", "read_brief", "read_paper_pages", "read_protocol", "search_paper_text"]
     registry = register_read_tools(ToolRegistry())
     assert registry.names() == names
-    assert default_registry().names() == sorted(
-        [*names, "fetch_citations", "fetch_references", "search_database"]
-    )
+    assert default_registry().names() == names  # the search tools went in #973
     for tool in READ_TOOLS:
         assert tool.parameters.get("additionalProperties") is False, tool.name
         assert tool.validate_arguments({"unexpected": 1}) is not None, tool.name
     for checkpoint in ("scoping", "filter", "review", "synthesis"):
         assert StageTools(registry, ctx(store, checkpoint)).available() == names, checkpoint
-    assert StageTools(registry, ctx(store, "gather.search")).available() == [
-        "read_brief",
-        "read_protocol",
-    ]
+    assert StageTools(registry, ctx(store, "gather.search")).available() == []
     assert StageTools(registry, ctx(store, "project")).available() == []
 
 

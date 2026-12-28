@@ -464,8 +464,8 @@ def run_eval(
 
 def skip_step(flow: ProjectFlow, checkpoint: str) -> None:
     """Skip ``checkpoint`` (a search step) through the machine, as ``auto``, with an
-    ``eval.skipped`` event: upload is the eval's source. Nothing when searching is off and
-    approving ``gather.upload`` already skipped it (H2-16a)."""
+    ``eval.skipped`` event: upload is the eval's source. Nothing when approving
+    ``gather.upload`` already skipped it, as it always does since searching was taken out (#973)."""
     machine = flow.machine
     if machine.current_checkpoint != checkpoint:
         return

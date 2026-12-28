@@ -13,8 +13,8 @@ from ninja import NinjaAPI, Status
 
 from literate.api import gather, query_help
 from literate.api.context import ApiContext
-from literate.api.gather import AbstractIn, GapDecisionIn, ImportIn, PlanEdit
-from literate.api.projects import HumanAction, RunAgent
+from literate.api.gather import AbstractIn, GapDecisionIn, ImportIn
+from literate.api.projects import RunAgent
 from literate.api.query_help import DraftQueries, QueryHelpEdit
 from literate_server.streaming import FileStream
 
@@ -31,16 +31,6 @@ def _read_upload(request: HttpRequest) -> bytes:
 
 def register(api: NinjaAPI, ctx: ApiContext) -> None:
     """Add the group's routes to ``api``, over ``ctx``."""
-
-    @api.post("/projects/{slug}/checkpoints/gather.search/approve-queries")
-    def approve_queries(request: HttpRequest, slug: str, body: HumanAction) -> dict[str, Any]:
-        """Approve the latest query plan so its queries run (the first gather.search review)."""
-        return gather.approve_queries(ctx, slug, body)
-
-    @api.put("/projects/{slug}/checkpoints/gather.search/plan", response={202: dict[str, Any]})
-    def edit_plan(request: HttpRequest, slug: str, body: PlanEdit) -> Status[dict[str, Any]]:
-        """Put the person's queries into the plan awaiting review, as a background job."""
-        return Status(202, gather.edit_plan(ctx, slug, body))
 
     @api.get("/projects/{slug}/query-help")
     def query_help_view(request: HttpRequest, slug: str) -> dict[str, Any]:

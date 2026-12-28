@@ -22,7 +22,6 @@ from literate.core.review_config import (
     save_config,
 )
 from literate.core.store import ProjectStore
-from literate.stages.search import database_availability
 
 
 @pytest.fixture
@@ -125,8 +124,7 @@ def test_turned_off_databases_are_unavailable(
     provider = review_connectors(store)
     with pytest.raises(ConnectorUnavailableError, match=TURNED_OFF):
         provider("pubmed")
-    availability = database_availability(provider)  # type: ignore[arg-type]
-    assert availability["arxiv"] is None and availability["pubmed"] == TURNED_OFF
+    assert isinstance(provider("arxiv"), Stub)
     assert built == ["arxiv"]  # a turned-off database is never built
 
 

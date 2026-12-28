@@ -296,7 +296,7 @@ def test_the_gather_view_shows_its_counts_with_no_plan_file_on_disk(flow: Projec
     assert out.facts["version"] is None
     assert out.facts["identification"]["missing_plans"] == [1]
     assert out.facts["identification"]["records_from_databases"] == 9
-    assert any("no query plan yet" in line for line in out.lines)
+    assert any("no query plan (searching the databases was taken out" in line for line in out.lines)
     assert any("plan file missing for version 1" in line for line in out.lines)
 
 

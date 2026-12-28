@@ -28,10 +28,8 @@ def test_allowlists_follow_the_spec_table() -> None:
     assert "record_answer" not in allowed_tools("filter")
     assert "record_answer" in allowed_tools("review")
     assert "record_decision" not in allowed_tools("review")
-    assert "search_database" in allowed_tools("gather.search")
-    assert "search_database" not in allowed_tools("gather.snowball")
-    assert {"fetch_references", "fetch_citations"} <= allowed_tools("gather.snowball")
-    assert {"fetch_references", "fetch_citations"} & allowed_tools("gather.search") == set()
+    # the query and snowball agents were taken out with searching (#973)
+    assert allowed_tools("gather.search") == allowed_tools("gather.snowball") == frozenset()
     # nothing an agent writes is final (SPEC §3.5): only drafts and records, no approve
     for checkpoint in ("scoping", "filter", "review", "synthesis"):
         assert "write_draft" in allowed_tools(checkpoint)
