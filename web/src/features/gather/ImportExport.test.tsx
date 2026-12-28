@@ -73,6 +73,35 @@ async function fillRequired(file = new File(["TY  - JOUR\nER  - \n"], "pubmed.nb
 afterEach(() => vi.unstubAllGlobals());
 
 describe("importing a database export (H8-2)", () => {
+  it("is filled in with a search: its source and query, not a date or what was said of another", async () => {
+    const calls = server();
+    const props = { slug: "demo", person: "dana", canImport: true, onChanged: () => {} };
+    const { rerender } = render(<ImportExport {...props} />);
+    const form = await screen.findByRole("form", { name: "Import a database export" });
+    await userEvent.type(within(form).getByLabelText("Source"), "PubMed");
+    await userEvent.type(within(form).getByLabelText("Date of the search"), "2026-01-02");
+    await userEvent.type(within(form).getByLabelText("Platform (optional)"), "Ovid");
+    await userEvent.type(within(form).getByLabelText("Limits (optional)"), "2020-");
+    await userEvent.type(within(form).getByLabelText("Filters (optional)"), "RCT");
+    await userEvent.selectOptions(within(form).getByLabelText("Type of source (optional)"), "website");
+    const scopus = { source: "Scopus", query: 'TITLE-ABS-KEY("long document")' };
+    rerender(<ImportExport {...props} search={scopus} />);
+    expect(within(form).getByLabelText("Source")).toHaveValue("Scopus");
+    expect(within(form).getByLabelText("Query, exactly as run")).toHaveValue(scopus.query);
+    expect(within(form).getByLabelText("Type of source (optional)")).toHaveValue("database");
+    for (const field of ["Date of the search", "Platform (optional)", "Limits (optional)", "Filters (optional)"])
+      expect(within(form).getByLabelText(field)).toHaveValue("");
+    expect(within(form).getByLabelText("Export file")).toHaveFocus();
+    // the person can change it, and a redraw does not undo that
+    await userEvent.type(within(form).getByLabelText("Query, exactly as run"), " AND x");
+    rerender(<ImportExport {...props} search={scopus} person="lee" />);
+    expect(within(form).getByLabelText("Query, exactly as run")).toHaveValue(`${scopus.query} AND x`);
+    // the same search picked again fills it in again
+    rerender(<ImportExport {...props} search={{ ...scopus }} />);
+    expect(within(form).getByLabelText("Query, exactly as run")).toHaveValue(scopus.query);
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]); // nothing is imported by it
+  });
+
   it("needs the file, source, query and date before it imports", async () => {
     server();
     render(<ImportExport slug="demo" person="dana" canImport onChanged={() => {}} />);

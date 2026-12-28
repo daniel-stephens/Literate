@@ -44,6 +44,12 @@ export function importSummary(report: ImportReport): string {
   );
 }
 
+/** A search to fill the import form in with: what the person ran, and where. */
+export interface SearchToImport {
+  source: string;
+  query: string;
+}
+
 interface Props {
   slug: string;
   person: string;
@@ -51,11 +57,13 @@ interface Props {
   canImport: boolean;
   /** Upload awaits review: an import reopens it (as an upload does), so say so first. */
   reopens?: boolean;
+  /** Fill the form in with this search and move to it; a new object fills it in again. */
+  search?: SearchToImport | null;
   /** The library changed on the server. */
   onChanged: () => void;
 }
 
-export default function ImportExport({ slug, person, canImport, reopens = false, onChanged }: Props) {
+export default function ImportExport({ slug, person, canImport, reopens = false, search = null, onChanged }: Props) {
   const [imports, setImports] = useState<ImportRun[] | null>(null);
   const [missing, setMissing] = useState<{ run_id: string; reason: string }[]>([]);
   const [reload, setReload] = useState(0);
@@ -71,6 +79,23 @@ export default function ImportExport({ slug, person, canImport, reopens = false,
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const fileField = useRef<HTMLInputElement>(null);
+  const [filled, setFilled] = useState<SearchToImport | null>(null);
+  if (search !== null && search !== filled) {
+    setFilled(search);
+    setSource(search.source);
+    setQuery(search.query);
+    setSourceType("database");
+    // what was said of another search does not go with this one; only the person knows its date
+    setPlatform("");
+    setLimits("");
+    setFilters("");
+    setSearchedOn("");
+    setError(null);
+    setDone(null);
+  }
+  useEffect(() => {
+    if (filled !== null) fileField.current?.focus(); // which also brings the form into view
+  }, [filled]);
   const named = useCanAct(person);
 
   useEffect(() => {
