@@ -36,7 +36,7 @@ def test_a_draft_runs_as_a_job_and_leaves_the_checkpoint(
     flow.submit("scoping", by="scoping-agent")
     flow.approve("scoping", by=HUMAN)
     unknown = client.post(URL, json={"databases": ["scopus", "nowhere"]})
-    assert unknown.status_code == 422 and "unknown database" in unknown.json()["detail"]
+    assert unknown.status_code == 422 and "unknown database" in str(unknown.json()["detail"])
     assert client.post(URL, json={"databases": []}).status_code == 422
     assert client.post(URL, json={"databases": ["scopus"], "runtime": "nope"}).status_code == 422
     before = client.get("/projects/qh").json()
