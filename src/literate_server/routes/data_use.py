@@ -69,6 +69,13 @@ STAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
         " below)",
     ),
     (
+        "Query help",
+        ("gather.query_help",),
+        "your brief, the protocol, the databases you pick with their search notes, the plan's"
+        " saved keywords and your own queries, and what you ask it to change; no paper and no"
+        " database: you run the queries yourself",
+    ),
+    (
         "Citation searching",
         ("gather.snowball",),
         "the protocol and the records of the candidate papers found through references and"

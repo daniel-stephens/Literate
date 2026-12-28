@@ -418,6 +418,14 @@ def save_query_help(
 
     for database, query in remove:
         del edited[position(database, query, "remove")]
+    unmarked = [database for database, _, was, add in queries if was is None and not add]
+    twice = sorted({d for d in unmarked if unmarked.count(d) > 1})
+    if twice:  # as gather.search's plan edit refuses it (#972 R1-2)
+        raise QueryPlanError(
+            f"{', '.join(twice)} named twice without was or add: one query per database "
+            "unless marked"
+        )
+    before = list(edited)  # an unmarked query replaces the database's query as saved
     for database, query, was, add in queries:
         if database not in DATABASES:
             raise QueryPlanError(
@@ -428,7 +436,7 @@ def save_query_help(
         if add and was is not None:
             raise QueryPlanError(f"{database}: a query is either added or replaces another")
         if not add and was is None:
-            existing = [q.query for q in edited if q.database == database]
+            existing = [q.query for q in before if q.database == database]
             if len(existing) > 1:
                 raise QueryPlanError(
                     f"{database} has {len(existing)} queries; say which one to replace (was), "

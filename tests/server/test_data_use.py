@@ -88,6 +88,9 @@ def test_every_agent_that_can_read_full_text_says_so() -> None:
     assert "gather.snowball" in covered and "DOIs" in covered["gather.search"]
     assert "attach" in covered["chat"]
     assert "abstract of every paper" in covered["gather.gaps"]  # the gap agent's message (H13-2)
+    # query help sends the protocol and the person's own queries, no paper (review of #972, R1-5)
+    assert "your own queries" in covered["gather.query_help"]
+    assert "no paper" in covered["gather.query_help"]
 
 
 def test_it_says_what_each_stage_sends(backend: ApiBackend) -> None:

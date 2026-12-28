@@ -210,6 +210,9 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/send-back"),
         ("PUT", "/projects/{slug}/checkpoints/scoping/protocol"),
         ("POST", "/projects/{slug}/checkpoints/scoping/run"),  # drafts; never approves (H1-4b)
+        # query help: a plan version and an event, never a transition (#960, #961)
+        ("POST", "/projects/{slug}/query-help/run"),
+        ("PUT", "/projects/{slug}/query-help"),
         # a trial of the draft's criteria: an event, no decision, no transition (H7-2a)
         ("POST", "/projects/{slug}/checkpoints/scoping/criteria-trial"),
         # a guide version by guide-agent, never adopted: only a person adopts (H3-4b)

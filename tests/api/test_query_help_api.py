@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
+from typing import Any
 
+import pytest
 from starlette.testclient import TestClient
 
 from literate.core.flow import ProjectFlow
@@ -95,3 +98,43 @@ def test_read_and_save_the_plan(
     refused = client.put(url, json={**edit, "base_version": 2, "queries": [], "remove": [gone]})
     assert refused.status_code == 422 and "no such query on acm" in refused.json()["detail"]
     assert client.get("/projects/qh").json()["checkpoint"] == "gather.upload"
+
+
+def test_both_writes_are_refused_while_a_job_runs(
+    client: TestClient,  # noqa: F811
+    runtimes: Runtimes,  # noqa: F811
+    backend: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of #972, R1-3: the draft job holds the project; a second draft and a save wait."""
+    from literate.core.protocol import protocol_to_yaml
+
+    flow = ProjectFlow.create(tmp_path, "qh", "Query help", "scoping")
+    flow.approve("project", by=HUMAN)
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.store.write_version("protocol", protocol_to_yaml(_protocol()))
+    flow.submit("scoping", by="scoping-agent")
+    flow.approve("scoping", by=HUMAN)
+    runtimes.script = _always(FakeTurn.final(_output()))
+    _wait(client, "qh", client.post(URL, json={"databases": PICKS}).json()["job_id"])
+    holding, release = threading.Event(), threading.Event()
+    store_type: Any = backend.store_type
+    real = store_type.append
+
+    def slow_done(self: Any, log: Any, record: Any) -> None:
+        if getattr(record, "kind", "") == "job.done":
+            holding.set()
+            assert release.wait(5)
+        real(self, log, record)
+
+    monkeypatch.setattr(store_type, "append", slow_done)
+    job_id = client.post(URL, json={"databases": PICKS}).json()["job_id"]
+    assert holding.wait(5)
+    again = client.post(URL, json={"databases": PICKS})
+    edit = {"by": HUMAN, "base_version": 2, "queries": [{"database": "scopus", "query": "x"}]}
+    save = client.put("/projects/qh/query-help", json=edit)
+    release.set()
+    assert again.status_code == 409 and "in progress" in again.json()["detail"]
+    assert save.status_code == 409 and "in progress" in save.json()["detail"]
+    _wait(client, "qh", job_id)
