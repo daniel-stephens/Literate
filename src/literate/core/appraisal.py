@@ -889,6 +889,7 @@ def appraisal_open(store: Store) -> AppraisalOpen:
 
     Raises:
         AppraisalError: the review type has no appraisal tool (the gate never asks then).
+        AppraisalToolError: the review type's tool file is missing or invalid.
     """
     tool = project_tool(store)
     latest, now = _state(store, tool)
