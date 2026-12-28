@@ -1478,7 +1478,10 @@ characters), and the plan is written as the next `query_help` version (`searches
 apart from `gather.search`'s plan, keeping the person's queries by #595's rules. A run, ok or
 failed, records a `query_help.drafted` or `query_help.failed` event and never moves the stage
 machine. `POST /projects/{slug}/query-help/run` starts it as a job (`gather.query_help`), at
-`gather.upload` only.
+`gather.upload` only (#961). `GET /projects/{slug}/query-help` gives the databases and the latest
+plan at any time; `PUT /projects/{slug}/query-help` (`save_query_help`) saves a person's edits as
+the next version at once, each query they write marked as theirs, and answers 409 when its
+`base_version` is no longer the latest.
 
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 

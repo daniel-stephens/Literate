@@ -52,3 +52,41 @@ def test_a_draft_runs_as_a_job_and_leaves_the_checkpoint(
     assert failed["state"] == "done" and not failed["result"]["ok"]
     after = client.get("/projects/qh").json()
     assert (after["checkpoint"], after["status"]) == (before["checkpoint"], before["status"])
+
+
+def test_read_and_save_the_plan(
+    client: TestClient,  # noqa: F811
+    runtimes: Runtimes,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    from literate.core.protocol import protocol_to_yaml
+
+    flow = ProjectFlow.create(tmp_path, "qh", "Query help", "scoping")
+    first = client.get("/projects/qh/query-help").json()
+    assert first["plan"] is None and not first["can_write"]
+    assert [d["id"] for d in first["databases"]][:2] == ["scopus", "web_of_science"]
+    assert first["databases"][5]["label"] == "Google Scholar"
+    assert first["not_run_here"].startswith("No query is run here")
+    flow.approve("project", by=HUMAN)
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.store.write_version("protocol", protocol_to_yaml(_protocol()))
+    flow.submit("scoping", by="scoping-agent")
+    flow.approve("scoping", by=HUMAN)
+    runtimes.script = _always(FakeTurn.final(_output()))
+    _wait(client, "qh", client.post(URL, json={"databases": PICKS}).json()["job_id"])
+    view = client.get("/projects/qh/query-help").json()
+    assert view["can_write"] and view["plan"]["version"] == 1
+    plan = view["plan"]["plan"]
+    assert plan["databases"] == PICKS and plan["by"] == "query-agent"
+    assert all(q["check"] is None for q in plan["queries"])
+    url = "/projects/qh/query-help"
+    edit = {"by": HUMAN, "base_version": 1, "queries": [{"database": "scopus", "query": "x"}]}
+    saved = client.put(url, json=edit)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["version"] == 2 and saved.json()["plan"]["by"] == HUMAN
+    stale = client.put(url, json=edit)
+    assert stale.status_code == 409 and "v2 is the latest" in stale.json()["detail"]
+    gone = {"database": "acm", "query": "no"}
+    refused = client.put(url, json={**edit, "base_version": 2, "queries": [], "remove": [gone]})
+    assert refused.status_code == 422 and "no such query on acm" in refused.json()["detail"]
+    assert client.get("/projects/qh").json()["checkpoint"] == "gather.upload"

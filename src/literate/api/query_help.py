@@ -36,7 +36,15 @@ from literate.api.context import ApiContext, InputError
 from literate.api.gather import PlanEdit
 from literate.api.projects import start_job
 from literate.core.databases import DATABASES, DatabaseInfo
-from literate.stages.query_help import CHECKPOINT, check_writable, picked
+from literate.core.machine import ApprovalError, TransitionError
+from literate.core.queryplan import QueryPlanError
+from literate.stages.query_help import (
+    CHECKPOINT,
+    check_writable,
+    latest_help,
+    picked,
+    save_query_help,
+)
 
 NOT_RUN_HERE = (
     "No query is run here: run each one in its database yourself, then bring the results in as "
@@ -115,3 +123,50 @@ def run_job(ctx: ApiContext, slug: str, body: DraftQueries) -> dict[str, Any]:
         return start_job(
             ctx, flow.store, "draft queries", jobs.QUERY_HELP_RUN, args, stage=CHECKPOINT
         )
+
+
+def view(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET /query-help``: the databases on offer and the latest plan, at any time.
+
+    Raises:
+        InputError: the latest plan cannot be read (422, with the reason).
+    """
+    with ctx.locked(slug):
+        flow = ctx.flow(slug)
+        try:
+            saved = latest_help(flow.store)
+        except QueryPlanError as exc:
+            raise InputError(f"the latest query plan cannot be read: {exc}") from exc
+        try:
+            check_writable(flow)
+            can_write = True
+        except TransitionError:
+            can_write = False
+    plan = (
+        None
+        if saved is None
+        else PlanVersion(version=saved[0], plan=saved[1].model_dump(mode="json"))
+    )
+    answer = QueryHelpView(databases=list(DATABASES.values()), plan=plan, can_write=can_write)
+    return answer.model_dump(mode="json")
+
+
+def save(ctx: ApiContext, slug: str, body: QueryHelpEdit) -> dict[str, Any]:
+    """``PUT /query-help``: the person's edits, saved as the next version at once. A 409 when
+    ``base_version`` is not the latest version, or outside ``gather.upload``; a 422 for an edit
+    the plan refuses or a ``by`` that is not a person's."""
+    with ctx.writing(slug):
+        try:
+            version, plan = save_query_help(
+                ctx.flow(slug),
+                body.base_version,
+                body.by,
+                queries=[(q.database, q.query, q.was, q.add) for q in body.queries],
+                remove=[(r.database, r.query) for r in body.remove],
+                concepts=None
+                if body.concepts is None
+                else [(c.name, c.terms) for c in body.concepts],
+            )
+        except (ApprovalError, QueryPlanError) as exc:
+            raise InputError(str(exc)) from exc
+    return {"version": version, "plan": plan.model_dump(mode="json")}
