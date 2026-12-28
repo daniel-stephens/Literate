@@ -4,7 +4,7 @@
 #
 #   deploy/aws/deploy.sh --key ~/.ssh/literate_aws --env-from .env
 #
-# It builds the image for arm64 here, copies it over SSH (no registry), copies the compose and Caddy
+# It builds the image for the server (linux/amd64) here, copies it over SSH (no registry), copies the compose and Caddy
 # files, writes /opt/literate/.env.prod on the server the first time only (fresh database password,
 # Django secret and key secret made on the server; OPENAI_API_KEY read from --env-from and sent over
 # SSH, never printed), then starts Caddy and the stack. A later run ships a new image and restarts;
@@ -24,7 +24,6 @@ done
 tf="deploy/aws/terraform"
 ip=$(terraform -chdir="$tf" output -raw ip)
 host=$(terraform -chdir="$tf" output -raw host)
-bucket=$(terraform -chdir="$tf" output -raw backup_bucket)
 ssh_opts=(-i "$key" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10)
 remote() { ssh "${ssh_opts[@]}" "ubuntu@$ip" "$@"; }
 
@@ -35,13 +34,13 @@ for _ in $(seq 1 60); do
 done
 remote test -f /var/lib/cloud/instance/literate-ready || { echo "the server is not ready" >&2; exit 1; }
 
-echo "Building literate:prod for arm64…" >&2
-docker build --platform linux/arm64 -t literate:prod .
+echo "Building literate:prod for linux/amd64…" >&2
+docker build --platform linux/amd64 -t literate:prod .
 echo "Copying the image to the server…" >&2
 docker save literate:prod | gzip -1 | remote 'gunzip | docker load'
 
 scp "${ssh_opts[@]}" compose.prod.yaml deploy/aws/Caddyfile deploy/aws/compose.caddy.yaml \
-  scripts/backup.sh scripts/restore.sh "ubuntu@$ip:/opt/literate/"
+  "ubuntu@$ip:/opt/literate/"
 
 if ! remote test -f /opt/literate/.env.prod; then
   echo "Writing .env.prod on the server (first deploy)…" >&2
@@ -70,11 +69,10 @@ REMOTE
   unset openai
 fi
 
-remote "umask 077; printf 'LITERATE_HOST=%s\nLITERATE_IP=%s\n' '$host' '$ip' > /opt/literate/caddy.env
-        printf 'BACKUP_BUCKET=%s\n' '$bucket' > /opt/literate/backup.env"
+remote "umask 077; printf 'LITERATE_HOST=%s\nLITERATE_IP=%s\n' '$host' '$ip' > /opt/literate/caddy.env"
 
 echo "Starting Caddy and the stack…" >&2
-remote 'cd /opt/literate && chmod +x backup.sh restore.sh \
+remote 'cd /opt/literate \
   && docker compose -f compose.caddy.yaml --env-file caddy.env up -d \
   && docker compose -f compose.prod.yaml --env-file .env.prod up -d --remove-orphans'
 

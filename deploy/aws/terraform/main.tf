@@ -1,11 +1,11 @@
-# One EC2 server for Literate's production stack, reached by its IP address (docs/DEPLOY.md,
-# "Single server on AWS by IP"). Creates: an SSH key pair, a security group, an arm64 Ubuntu 24.04
-# instance with an encrypted gp3 disk, an Elastic IP, a private versioned S3 bucket for backups,
-# and an instance role that may write to that bucket only.
+# One small Lightsail server for Literate's production stack, reached by its IP address (docs/DEPLOY.md,
+# "Single server on AWS by IP"): a fixed-price plan (small_3_0: 2 GiB, 2 vCPU, 60 GB disk, about
+# $12 a month with its IP and traffic), a static IP, a firewall that opens 80 and 443 to all and SSH to
+# the admin only, and daily automatic snapshots of the disk as the backup.
 #
 #   cd deploy/aws/terraform
 #   terraform init
-#   terraform apply -var "ssh_public_key_file=~/.ssh/literate_aws.pub" -var "admin_cidr=<your IP>/32"
+#   terraform apply   # reads prod.auto.tfvars: ssh_public_key_file, admin_cidr
 #
 # State is kept locally (terraform.tfstate, git-ignored): keep it, it is how a later apply or
 # destroy finds these resources.
@@ -35,15 +35,10 @@ variable "region" {
   default = "us-east-1"
 }
 
-variable "instance_type" {
-  description = "arm64 (Graviton) type: t4g.medium is 2 vCPU and 4 GiB."
+variable "bundle_id" {
+  description = "Lightsail plan: small_3_0 is 2 GiB and 2 vCPU (x86_64), about $12 a month."
   type        = string
-  default     = "t4g.medium"
-}
-
-variable "disk_gib" {
-  type    = number
-  default = 50
+  default     = "small_3_0"
 }
 
 variable "ssh_public_key_file" {
@@ -56,264 +51,96 @@ variable "admin_cidr" {
   type        = string
 }
 
-data "aws_ami" "ubuntu" {
-  most_recent = true
-  owners      = ["099720109477"] # Canonical
-  filter {
-    name   = "name"
-    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-arm64-server-*"]
-  }
-  filter {
-    name   = "architecture"
-    values = ["arm64"]
-  }
-}
-
-# Its own small network: the account's default VPC may have no internet gateway.
 data "aws_availability_zones" "here" {
   state = "available"
 }
 
-resource "aws_vpc" "main" {
-  cidr_block           = "10.42.0.0/16"
-  enable_dns_support   = true
-  enable_dns_hostnames = true
-  tags = {
-    Name = "literate-prod"
-  }
-}
-
-resource "aws_internet_gateway" "main" {
-  vpc_id = aws_vpc.main.id
-  tags = {
-    Name = "literate-prod"
-  }
-}
-
-resource "aws_subnet" "public" {
-  vpc_id            = aws_vpc.main.id
-  cidr_block        = "10.42.1.0/24"
-  availability_zone = data.aws_availability_zones.here.names[0]
-  tags = {
-    Name = "literate-prod-public"
-  }
-}
-
-resource "aws_route_table" "public" {
-  vpc_id = aws_vpc.main.id
-  route {
-    cidr_block = "0.0.0.0/0"
-    gateway_id = aws_internet_gateway.main.id
-  }
-  tags = {
-    Name = "literate-prod-public"
-  }
-}
-
-resource "aws_route_table_association" "public" {
-  subnet_id      = aws_subnet.public.id
-  route_table_id = aws_route_table.public.id
-}
-
-data "aws_caller_identity" "me" {}
-
-resource "aws_key_pair" "admin" {
-  key_name   = "literate-prod-admin"
+resource "aws_lightsail_key_pair" "admin" {
+  name       = "literate-prod-admin"
   public_key = file(pathexpand(var.ssh_public_key_file))
 }
 
-resource "aws_security_group" "web" {
-  name        = "literate-prod"
-  description = "Literate: HTTP and HTTPS from anywhere, SSH from the admin only"
-  vpc_id      = aws_vpc.main.id
+resource "aws_lightsail_instance" "server" {
+  name              = "literate-prod"
+  availability_zone = data.aws_availability_zones.here.names[0]
+  blueprint_id      = "ubuntu_24_04"
+  bundle_id         = var.bundle_id
+  key_pair_name     = aws_lightsail_key_pair.admin.name
 
-  ingress {
-    description      = "HTTP (redirect to HTTPS, ACME challenge)"
-    from_port        = 80
-    to_port          = 80
-    protocol         = "tcp"
-    cidr_blocks      = ["0.0.0.0/0"]
-    ipv6_cidr_blocks = ["::/0"]
-  }
-  ingress {
-    description      = "HTTPS"
-    from_port        = 443
-    to_port          = 443
-    protocol         = "tcp"
-    cidr_blocks      = ["0.0.0.0/0"]
-    ipv6_cidr_blocks = ["::/0"]
-  }
-  ingress {
-    description      = "HTTP/3"
-    from_port        = 443
-    to_port          = 443
-    protocol         = "udp"
-    cidr_blocks      = ["0.0.0.0/0"]
-    ipv6_cidr_blocks = ["::/0"]
-  }
-  ingress {
-    description = "SSH from the admin only"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = [var.admin_cidr]
-  }
-  egress {
-    from_port        = 0
-    to_port          = 0
-    protocol         = "-1"
-    cidr_blocks      = ["0.0.0.0/0"]
-    ipv6_cidr_blocks = ["::/0"]
-  }
-}
-
-resource "aws_s3_bucket" "backups" {
-  bucket = "literate-prod-backups-${data.aws_caller_identity.me.account_id}"
-}
-
-resource "aws_s3_bucket_public_access_block" "backups" {
-  bucket                  = aws_s3_bucket.backups.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_versioning" "backups" {
-  bucket = aws_s3_bucket.backups.id
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "backups" {
-  bucket = aws_s3_bucket.backups.id
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
-    }
-  }
-}
-
-# Both rules, or old backups are billed for ever (docs/DEPLOY.md, "S3 bucket").
-resource "aws_s3_bucket_lifecycle_configuration" "backups" {
-  bucket = aws_s3_bucket.backups.id
-  rule {
-    id     = "expire-prod-backups"
-    status = "Enabled"
-    filter {
-      prefix = "prod/"
-    }
-    expiration {
-      days = 30
-    }
-    noncurrent_version_expiration {
-      noncurrent_days = 7
-    }
-  }
-  rule {
-    id     = "remove-expired-delete-markers"
-    status = "Enabled"
-    filter {}
-    expiration {
-      expired_object_delete_marker = true
-    }
-  }
-}
-
-resource "aws_iam_role" "server" {
-  name = "literate-prod-server"
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Service = "ec2.amazonaws.com" }
-      Action    = "sts:AssumeRole"
-    }]
-  })
-}
-
-resource "aws_iam_role_policy" "backups" {
-  name = "literate-prod-backups"
-  role = aws_iam_role.server.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["s3:PutObject", "s3:GetObject", "s3:ListBucket"]
-      Resource = [aws_s3_bucket.backups.arn, "${aws_s3_bucket.backups.arn}/*"]
-    }]
-  })
-}
-
-resource "aws_iam_instance_profile" "server" {
-  name = "literate-prod-server"
-  role = aws_iam_role.server.name
-}
-
-resource "aws_instance" "server" {
-  ami                    = data.aws_ami.ubuntu.id
-  instance_type          = var.instance_type
-  key_name               = aws_key_pair.admin.key_name
-  subnet_id              = aws_subnet.public.id
-  vpc_security_group_ids = [aws_security_group.web.id]
-  iam_instance_profile   = aws_iam_instance_profile.server.name
-
-  root_block_device {
-    volume_type = "gp3"
-    volume_size = var.disk_gib
-    encrypted   = true
+  add_on {
+    type          = "AutoSnapshot"
+    snapshot_time = "07:00" # UTC: a daily snapshot of the whole disk, the last seven kept
+    status        = "Enabled"
   }
 
-  metadata_options {
-    http_tokens = "required" # IMDSv2 only
-  }
-
-  # Docker Engine with the Compose plugin, the AWS CLI for backups, and the proxy network.
+  # Docker Engine with the Compose plugin, 2 GiB of swap (the plan has 2 GiB of memory), the proxy
+  # network, and the folder the deploy script copies into.
   user_data = <<-EOF
     #!/bin/bash
     set -euo pipefail
+    fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+    echo '/swapfile none swap sw 0 0' >> /etc/fstab
     apt-get update
     apt-get install -y ca-certificates curl unattended-upgrades
     install -m 0755 -d /etc/apt/keyrings
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-    echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" > /etc/apt/sources.list.d/docker.list
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" > /etc/apt/sources.list.d/docker.list
     apt-get update
-    apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-    snap install aws-cli --classic
+    apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
     usermod -aG docker ubuntu
     docker network create literate-proxy || true
     install -d -o ubuntu -g ubuntu /opt/literate
     touch /var/lib/cloud/instance/literate-ready
   EOF
 
-  tags = {
-    Name = "literate-prod"
-  }
-
   lifecycle {
-    ignore_changes = [ami, user_data]
+    ignore_changes = [user_data]
   }
 }
 
-resource "aws_eip" "server" {
-  instance   = aws_instance.server.id
-  domain     = "vpc"
-  depends_on = [aws_internet_gateway.main]
-  tags = {
-    Name = "literate-prod"
+resource "aws_lightsail_static_ip" "server" {
+  name = "literate-prod-ip"
+}
+
+resource "aws_lightsail_static_ip_attachment" "server" {
+  static_ip_name = aws_lightsail_static_ip.server.name
+  instance_name  = aws_lightsail_instance.server.name
+}
+
+resource "aws_lightsail_instance_public_ports" "server" {
+  instance_name = aws_lightsail_instance.server.name
+
+  port_info {
+    protocol  = "tcp"
+    from_port = 80
+    to_port   = 80
+    cidrs     = ["0.0.0.0/0"]
+  }
+  port_info {
+    protocol  = "tcp"
+    from_port = 443
+    to_port   = 443
+    cidrs     = ["0.0.0.0/0"]
+  }
+  port_info {
+    protocol  = "udp"
+    from_port = 443
+    to_port   = 443
+    cidrs     = ["0.0.0.0/0"]
+  }
+  port_info {
+    protocol  = "tcp"
+    from_port = 22
+    to_port   = 22
+    cidrs     = [var.admin_cidr]
   }
 }
 
 output "ip" {
-  value = aws_eip.server.public_ip
+  value = aws_lightsail_static_ip.server.ip_address
 }
 
 output "host" {
   description = "The HTTPS name: the IP inside sslip.io, which resolves to the IP itself."
-  value       = "${replace(aws_eip.server.public_ip, ".", "-")}.sslip.io"
-}
-
-output "backup_bucket" {
-  value = aws_s3_bucket.backups.bucket
+  value       = "${replace(aws_lightsail_static_ip.server.ip_address, ".", "-")}.sslip.io"
 }
