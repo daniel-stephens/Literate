@@ -169,7 +169,11 @@ A plan is a `QueryPlan` (each query's `check` null) with `databases` (the picks)
 the saved plan's keywords and keeping the person's own queries as in #595); `PUT
 /projects/{slug}/query-help` (the `gather.search` plan edit body plus `base_version`, saved as the next
 version at once; 409 when a newer version exists). Drafting and saving are taken at `gather.upload`
-only, and refused while a job of the project runs.
+only, and refused while a job of the project runs. A draft or revision never moves the stage
+machine, also when it fails, so it cannot hold up approving the library. A revision with fewer picks
+drops the agent's queries on the unpicked databases and keeps every query a person wrote; a save may
+add a query on any listed database without changing the picks. Some databases have no export of a
+result list; each one's export note says how to bring its papers in instead.
 
 **Quote check:** normalise whitespace, hyphenation and ligatures, then exact match on the cited page, then
 fuzzy match (ratio ≥ 0.9) on the cited page ±1. Result: `exact`, `fuzzy`, `wrong_page`, `not_found`.

@@ -63,7 +63,12 @@ def test_the_route_bodies() -> None:
     assert DraftQueries(databases=["scopus"]).request == ""
     with pytest.raises(ValidationError):
         DraftQueries(databases=[])
+    with pytest.raises(ValidationError, match="unknown database nowhere"):
+        DraftQueries(databases=["scopus", "nowhere"])
+    with pytest.raises(ValidationError, match="picked twice"):
+        DraftQueries(databases=["scopus", "scopus"])
     edit = QueryHelpEdit(by="ana", base_version=2, queries=[{"database": "scopus", "query": "x"}])
     assert edit.base_version == 2 and edit.remove == []
     view = QueryHelpView(databases=list(DATABASES.values()), plan=None, can_write=True)
-    assert view.model_dump(mode="json")["not_run_here"].startswith("No query is run here")
+    said = view.model_dump(mode="json")["not_run_here"]
+    assert said.startswith("No query is run here") and "export note" in said

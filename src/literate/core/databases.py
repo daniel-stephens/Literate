@@ -112,8 +112,8 @@ DATABASES: dict[str, DatabaseInfo] = {
                 '"2015"[dp] : "2024"[dp]: publication dates',
                 "english[la]: language",
             ),
-            "Save, choose All results and the PubMed format (a .nbib file). PubMed saves up to "
-            "10,000 records at a time.",
+            "Send to, Citation manager, All results: a .nbib file. PubMed sends up to 10,000 "
+            "records at a time.",
         ),
         _info(
             "google_scholar",
@@ -154,7 +154,7 @@ DATABASES: dict[str, DatabaseInfo] = {
                 "Search in titles and abstracts, or full text where it has it",
                 "Filters on the results page: publication year, type, language, open access",
             ),
-            "From the results page, Export as RIS or CSV.",
+            "From the results page, Export as RIS.",
         ),
         _info(
             "semantic_scholar",

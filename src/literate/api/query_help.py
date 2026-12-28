@@ -1,7 +1,8 @@
 """Query help in Gather (#958, SPEC §3.8): the query agent drafts one query per database for the
 person to run there themselves. No database is called here, with searching on or off.
 
-The contract, in the routes of ``docs/port/routes.md``:
+The contract, as SPEC §3.8 "Query help" gives it (the rows of ``docs/port/routes.md`` come
+with the handlers, #961):
 
 ``GET /projects/{slug}/query-help`` (read, at any time)
     :class:`QueryHelpView`: the databases on offer and the latest plan, or ``null``.
@@ -16,20 +17,26 @@ The contract, in the routes of ``docs/port/routes.md``:
 Writes are taken at ``gather.upload`` only, as imports are, and are refused (409) while a job of
 the project is queued or running. A query-help plan is its own versioned file
 (``searches/help.vNNN.yaml``), never ``gather.search``'s plan.
+
+- A draft or revision never moves the stage machine, also when it fails: a library drafting or
+  awaiting review is the same after the job, so optional help cannot hold up its approval.
+- ``databases`` (the picks) are the databases the agent writes for. A revision with fewer picks
+  drops the agent's queries on the unpicked ones and keeps every query a person wrote, picked or
+  not. A ``PUT`` may add a query on any catalogue database; it does not change the picks.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from literate.api.gather import PlanEdit
-from literate.core.databases import DatabaseInfo
+from literate.core.databases import DATABASES, DatabaseInfo
 
 NOT_RUN_HERE = (
-    "No query is run here: run each one in its database yourself, export the results and add "
-    "the file with Import a database export."
+    "No query is run here: run each one in its database yourself, then bring the results in as "
+    "its export note says."
 )
 """Said with every plan: query help writes queries; it never checks them in a database."""
 
@@ -41,10 +48,21 @@ class DraftQueries(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     databases: list[str] = Field(min_length=1)
-    """Ids of :data:`~literate.core.databases.DATABASES`, stored in the plan as its picks."""
+    """Ids of :data:`~literate.core.databases.DATABASES`, stored in the plan as its picks; an
+    unknown or repeated id is refused (422) before any job."""
     request: str = Field(default="", max_length=4000)
     runtime: str | None = None
     model: str | None = None
+
+    @field_validator("databases")
+    @classmethod
+    def _known_once(cls, value: list[str]) -> list[str]:
+        unknown = sorted(set(value) - DATABASES.keys())
+        if unknown:
+            raise ValueError(f"unknown database {', '.join(unknown)}")
+        if len(set(value)) != len(value):
+            raise ValueError("a database is picked twice")
+        return value
 
 
 class QueryHelpEdit(PlanEdit):
