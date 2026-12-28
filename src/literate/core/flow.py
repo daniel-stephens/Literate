@@ -16,13 +16,12 @@ from literate.connectors.base import SEARCH_OFF, searching_enabled
 from literate.core.answers import (
     REVIEW,
     AnswerError,
-    answer_checks_due,
     current_answers,
     final_answers,
     human_answer,
     latest_human_answers,
     record_review_calibration,
-    review_calibration_report,
+    review_open,
     verification,
 )
 from literate.core.brief import (
@@ -1041,26 +1040,20 @@ class ProjectFlow:
             or machine.status != "awaiting_review"
         ):
             return
-        store = self._store
-        protocol = protocol_from_yaml(store.read_version("protocol", store.meta.protocol_version))
-        questions = {q.id for q in protocol.extract_questions}
-        final = final_answers(store)
-        open_ = [p for p in review_papers(store) if not questions <= final.get(p, {}).keys()]
+        blocked = review_open(self._store)  # the progress route reads the same lists
+        open_ = list(blocked.unanswered)
         if open_:
             raise TransitionError(
                 f"review cannot be approved: {_count(open_, 'paper')} without an answer to every "
                 f"question ({_first(open_)}); run review again or answer them"
             )
-        agent_final = any(item.source == "agent" for row in final.values() for item in row.values())
-        if agent_final:  # every final answer a person's: there is nothing to calibrate
-            report = review_calibration_report(store, protocol)
-            if not report.complete:
-                waiting = [*report.unanswered, *report.unchecked]
-                raise TransitionError(
-                    f"review cannot be approved: the calibration is incomplete "
-                    f"({_first(waiting)} need every answer checked or given again by a person)"
-                )
-        due = answer_checks_due(store)
+        if blocked.calibration:  # only when some final answer is the agent's
+            raise TransitionError(
+                f"review cannot be approved: the calibration is incomplete "
+                f"({_first(list(blocked.calibration))} need every answer checked or given again "
+                "by a person)"
+            )
+        due = list(blocked.due)
         if due:
             pairs = [f"{p} {q}" for p, q in due]
             raise TransitionError(

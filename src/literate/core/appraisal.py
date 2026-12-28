@@ -859,6 +859,65 @@ def correct_design(store: Store, study_id: str, *, design: str, reason: str, by:
 # ---- the approval check
 
 
+@dataclass(frozen=True)
+class AppraisalOpen:
+    """What keeps ``appraisal`` from being approved, as its gate works it out (#966): the progress
+    route (#965) reads the same lists, so the strip and Approve cannot disagree."""
+
+    included: tuple[str, ...]
+    """The included studies, in order."""
+    appraised: tuple[str, ...]
+    """Included studies with an agent run (judged, whatever is left to confirm)."""
+    textless: tuple[str, ...]
+    """Unappraised studies with no report that has page text."""
+    waiting: tuple[str, ...]
+    """Unappraised studies the agent can still appraise."""
+    stuck: tuple[tuple[str, str], ...]
+    """``(study, why)`` for a study whose run cannot be finished."""
+    open_items: tuple[tuple[str, str], ...]
+    """``(study, item)`` judgements still only the agent's, and items left for a person that no
+    person has judged (the item reads ``"<id> (not judged by the agent)"``)."""
+
+    def studies_to_confirm(self) -> list[str]:
+        """Appraised studies with something a person still has to do, in order."""
+        left = {s for s, _ in self.stuck} | {s for s, _ in self.open_items}
+        return [s for s in self.appraised if s in left]
+
+
+def appraisal_open(store: Store) -> AppraisalOpen:
+    """The lists ``appraisal``'s approval gate refuses on."""
+    tool = project_tool(store)
+    latest, now = _state(store, tool)
+    studies = included_studies(store)
+    included = [s.study_id for s in studies]
+    unappraised = [s for s in studies if s.study_id not in latest]
+    # a study the agent has nothing to read cannot be appraised by another run (#395)
+    textless = [s.study_id for s in unappraised if not has_page_text(store, s)]
+    waiting = [s.study_id for s in unappraised if s.study_id not in textless]
+    appraised = [s for s in included if s in latest]
+    return AppraisalOpen(
+        included=tuple(included),
+        appraised=tuple(appraised),
+        textless=tuple(textless),
+        waiting=tuple(waiting),
+        stuck=tuple((s, why) for s in appraised if (why := latest[s].stuck)),
+        open_items=tuple(
+            [
+                (s, item)
+                for s in appraised
+                for item, record in now[s].items()
+                if not is_final(record)
+            ]
+            + [
+                (s, f"{gap} (not judged by the agent)")
+                for s in appraised
+                for gap in latest[s].gaps
+                if gap not in now[s]
+            ]
+        ),
+    )
+
+
 @approval_check(APPRAISAL)
 def appraisal_gate(store: Store, by: str) -> str | None:
     """Refuse approval while an included study is unappraised, any current judgement is still
@@ -867,15 +926,8 @@ def appraisal_gate(store: Store, by: str) -> str | None:
     A review type without appraisal never reaches the checkpoint; the machine refuses it."""
     if store.settings.appraisal_tool is None:
         return None
-    tool = project_tool(store)
-    latest, now = _state(store, tool)
-    studies = included_studies(store)
-    included = [s.study_id for s in studies]
-    unappraised = [s for s in studies if s.study_id not in latest]
-    # a study the agent has nothing to read cannot be appraised by another run: say so, and how
-    # a person gets past it (#395)
-    textless = [s.study_id for s in unappraised if not has_page_text(store, s)]
-    waiting = [s.study_id for s in unappraised if s.study_id not in textless]
+    blocked = appraisal_open(store)  # the progress route reads the same lists
+    textless, waiting = list(blocked.textless), list(blocked.waiting)
     if textless:
         also = f" {len(waiting)} more are not appraised yet ({_first(waiting)})." if waiting else ""
         return (
@@ -884,20 +936,11 @@ def appraisal_gate(store: Store, by: str) -> str | None:
         )
     if waiting:
         return f"{len(waiting)} included studies are not appraised ({_first(waiting)})"
-    stuck = [f"{study}: {latest[study].stuck}" for study in included if latest[study].stuck]
+    # every included study is appraised from here on, so these are the included studies' lists
+    stuck = [f"{study}: {why}" for study, why in blocked.stuck]
     if stuck:
         return f"{len(stuck)} studies cannot be finished ({_first(stuck, 2)})"
-    open_items = [
-        f"{study} {item}"
-        for study in included
-        for item, record in now[study].items()
-        if not is_final(record)
-    ] + [
-        f"{study} {gap} (not judged by the agent)"
-        for study in included
-        for gap in latest[study].gaps
-        if gap not in now[study]
-    ]
+    open_items = [f"{study} {item}" for study, item in blocked.open_items]
     if open_items:
         return (
             f"{len(open_items)} judgements are not confirmed or overridden by a person "

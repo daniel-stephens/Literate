@@ -647,3 +647,38 @@ def answer_checks_due(store: Store) -> list[tuple[str, str]]:
         for qid, item in by_question.items()
         if item.source == "agent" and (every or item.answer.quote_check in FAILED_CHECKS)
     ]
+
+
+class ReviewOpen(BaseModel):
+    """What keeps ``review`` from being approved, as the gate works it out (#966): the progress
+    route (#965) reads the same lists, so the strip and Approve cannot disagree."""
+
+    model_config = ConfigDict(frozen=True)
+
+    unanswered: tuple[str, ...]
+    """Papers the review reads without a final answer to every question, in library order."""
+    calibration: tuple[str, ...]
+    """Sample papers still waiting for the calibration (the agent's answer, or a person's check),
+    when some final answer is the agent's and the calibration is incomplete; else empty."""
+    due: tuple[tuple[str, str], ...]
+    """``(paper, question)`` answers that need a person's check (:func:`answer_checks_due`)."""
+
+    def papers_to_check(self) -> list[str]:
+        """The papers a person still has to check, calibration first, each once."""
+        return list(dict.fromkeys([*self.calibration, *(p for p, _ in self.due)]))
+
+
+def review_open(store: Store) -> ReviewOpen:
+    """The lists ``review``'s approval gate refuses on, under the adopted protocol."""
+    protocol = _protocol(store, store.meta.protocol_version)
+    questions = {q.id for q in protocol.extract_questions}
+    final = final_answers(store)
+    unanswered = tuple(p for p in review_papers(store) if not questions <= final.get(p, {}).keys())
+    calibration: tuple[str, ...] = ()
+    if any(item.source == "agent" for row in final.values() for item in row.values()):
+        report = review_calibration_report(store, protocol)
+        if not report.complete:
+            calibration = (*report.unanswered, *report.unchecked)
+    return ReviewOpen(
+        unanswered=unanswered, calibration=calibration, due=tuple(answer_checks_due(store))
+    )
