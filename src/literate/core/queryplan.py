@@ -5,8 +5,9 @@ person may add more (H13-1b), up to :data:`MAX_QUERIES_PER_DATABASE` on one data
 The query agent drafts it at ``gather.search`` and the store keeps every version as
 ``searches/plan.vNNN.yaml``. The agent submits concepts and queries only
 (:data:`QUERY_AGENT_OUTPUT_SCHEMA`); the checks — each query's pilot run, the database's total and
-which seed papers it found — are filled in by code (:mod:`literate.stages.search`), never by the
-model. Seed papers are matched by DOI (case-insensitive) or by normalised title.
+which seed papers it found — were filled in by code (the search step, taken out in #973), never by
+the model; query help's plans (#958) have none. Seed papers are matched by DOI
+(case-insensitive) or by normalised title.
 """
 
 from __future__ import annotations
@@ -114,8 +115,8 @@ class PlannedQuery(_Frozen):
     @model_validator(mode="after")
     def _known_database(self) -> PlannedQuery:
         """Any database of :data:`~literate.core.databases.DATABASES`: query help (#958) drafts
-        for databases with no connector too. ``gather.search`` still takes only the connectors'
-        (its agent's output schema and :func:`~literate.stages.search.edit_query_plan`)."""
+        for databases with no connector too. Plans stored by ``gather.search`` (taken out in
+        #973) hold only the connectors' databases."""
         if self.database not in DATABASES:
             raise ValueError(
                 f"unknown database {self.database!r}; expected one of {', '.join(DATABASES)}"
@@ -270,7 +271,7 @@ QUERY_AGENT_OUTPUT_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 """What the query agent submits. One query per database: the run's output rules send a repeated
-database back for correction (``stages.search.repeat_rules``), and :func:`plan_from_output` is
+database back for correction (query help's output rules, #960), and :func:`plan_from_output` is
 the final check. Only a person adds a second query on a database."""
 
 

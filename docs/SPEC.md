@@ -129,7 +129,7 @@ call that would exceed the budget.
 Registered in one `ToolRegistry`; each tool has a name, JSON schema, a pure-ish function, and tests.
 Each stage declares its allowlist. Initial tools: `read_brief`, `read_protocol`, `list_papers`,
 `read_paper_pages`, `search_paper_text` (embedding or BM25 over pages), `search_database`,
-`fetch_references`, `fetch_citations`, `record_decision`, `record_answer`, `write_draft`.
+`fetch_references` and `fetch_citations` (taken out with the search steps, #973), `record_decision`, `record_answer`, `write_draft`.
 `record_*` and `write_draft` write *drafts* only; nothing an agent writes is final until approved.
 
 ### 3.6 Connectors
@@ -152,6 +152,9 @@ numbers: output is a page map, `[{page: 1, text: …}, …]`. Metadata extractio
 | gather.upload | — | Human adds PDFs | papers + page text |
 | gather.search | Taken out (#973): closed as skipped when `gather.upload` is approved | — | (old projects: `searches/*.json`, papers) |
 | gather.snowball | Taken out (#973): closed as skipped when `gather.upload` is approved | — | (old projects: papers tagged `found_via`) |
+| filter | Calibration on N papers against human labels, then include/exclude/unsure per paper with criterion, reason, confidence | Confirm or overturn per the bundle's `human_checks` | `decisions.jsonl`, calibration result |
+| review | Calibration on a few papers, then an answer per paper × question with quote + page; quote check runs automatically | Verify or edit answers; failed quote checks always shown first | `answers.jsonl` |
+| synthesis | Themes, gaps and contradictions per question; draft report with citations | Edit and sign off | `reports/*`, PRISMA counts, BibTeX, CSV |
 
 **Search steps taken out (#973, the owner's request of 2026-12-28):** the query agent, the searches
 and citation searching (`gather.search`, `gather.snowball`) and the `LITERATE_SEARCH` switch for
@@ -159,14 +162,13 @@ them are gone. Query help (below) writes each database's query; the person runs 
 database's own site and imports its export at `gather.upload`. The two checkpoint names stay in the
 stage machine so old projects' events replay: approving `gather.upload` always closes both as
 skipped (a `gather.skipped` event with the reason) and goes on to `filter`, and an empty library is
-refused at that approval. Running either step is refused with the reason (CLI and API, 409). Every
+refused at that approval. Running either step is refused with the reason (CLI and API, 409).
+An old project left awaiting review at either step can still be approved, which adds its stored
+results to the library; approving `gather.search` then closes `gather.snowball` as skipped. Every
 record a project stored while searching ran (query plans, runs, results, snowball drafts) stays
 readable, with the PRISMA counts and the search strategy built from them. The status and
 `GET /config` keep a `search` key, always `false`, until the web drops it (#974 takes the
 connectors out).
-| filter | Calibration on N papers against human labels, then include/exclude/unsure per paper with criterion, reason, confidence | Confirm or overturn per the bundle's `human_checks` | `decisions.jsonl`, calibration result |
-| review | Calibration on a few papers, then an answer per paper × question with quote + page; quote check runs automatically | Verify or edit answers; failed quote checks always shown first | `answers.jsonl` |
-| synthesis | Themes, gaps and contradictions per question; draft report with citations | Edit and sign off | `reports/*`, PRISMA counts, BibTeX, CSV |
 
 **Query help (#958, the owner's request of 2026-12-28):** beside Upload, with searching on or off and
 never as a checkpoint, the query agent drafts from the adopted protocol the concept blocks (keywords

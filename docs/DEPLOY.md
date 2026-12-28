@@ -119,7 +119,7 @@ LITERATE_IMAGE=literate:prod
 LITERATE_ENV_FILE=.env.prod
 LITERATE_WEB_WORKERS=2
 LITERATE_WORKER_CONCURRENCY=2
-# Database search in the Gather stage (the web and the worker both read it); off: upload only
+# Only lets Scoping's Explore pilot counts reach the databases (Gather no longer searches, #973)
 LITERATE_SEARCH=on
 
 POSTGRES_DB=literate
@@ -149,7 +149,7 @@ LITERATE_IMAGE=literate:staging
 LITERATE_ENV_FILE=.env.staging
 LITERATE_WEB_WORKERS=2
 LITERATE_WORKER_CONCURRENCY=2
-# Database search in the Gather stage (the web and the worker both read it); off: upload only
+# Only lets Scoping's Explore pilot counts reach the databases (Gather no longer searches, #973)
 LITERATE_SEARCH=on
 
 POSTGRES_DB=literate

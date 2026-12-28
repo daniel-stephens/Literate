@@ -329,10 +329,14 @@ class ProjectFlow:
         version = self._approve_checkpoint(checkpoint, by, summary)
         if checkpoint == UPLOAD_CHECKPOINT:
             self._skip_searching(by)
+        elif checkpoint == SEARCH_CHECKPOINT:  # an old project's results: snowball cannot run
+            self._skip_searching(by, (SNOWBALL_CHECKPOINT,))
         return version
 
-    def _skip_searching(self, by: str) -> None:
-        """Close ``gather.search`` and ``gather.snowball`` as skipped (#973, H2-16a).
+    def _skip_searching(
+        self, by: str, checkpoints: Sequence[str] = (SEARCH_CHECKPOINT, SNOWBALL_CHECKPOINT)
+    ) -> None:
+        """Close ``checkpoints`` (both search steps) as skipped (#973, H2-16a).
 
         The person's approval of the library is the decision that ends Gather, so the skips are
         made in their name through the stage machine (design rule 1 holds: nothing moves on
@@ -340,9 +344,10 @@ class ProjectFlow:
 
         A failure part-way is recorded as a ``gather.skip_failed`` event, never raised: the
         upload approval already stands. Going back to ``gather.upload`` and approving it again
-        skips once more.
+        skips once more. In a project stored while searching ran, approving ``gather.search``'s
+        results closes ``gather.snowball`` alone this way, as it can no longer run.
         """
-        for checkpoint in (SEARCH_CHECKPOINT, SNOWBALL_CHECKPOINT):
+        for checkpoint in checkpoints:
             try:
                 self._machine.start_drafting(checkpoint, by=by)
                 self._machine.submit(checkpoint, summary=SEARCH_REMOVED, by=by)

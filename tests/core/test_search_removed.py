@@ -245,3 +245,89 @@ def test_explore_proposes_directions_without_pilots(flow: ProjectFlow) -> None:
         assert direction.pilot is not None
         assert direction.pilot.total is None
         assert direction.pilot.reason == SEARCH_OFF
+
+
+# ---- an old project left awaiting review at a search step (review of #976, R1-2) -----------------
+
+
+def _merged(flow: ProjectFlow, stage: str) -> list[dict[str, object]]:
+    return [
+        e.data for e in flow.store.read("events") if e.kind == "papers.merged" and e.stage == stage
+    ]
+
+
+def test_approving_an_old_projects_search_results_adds_them(tmp_path: Path) -> None:
+    flow = load_searched(tmp_path, awaiting="gather.search")
+    assert (flow.machine.current_checkpoint, flow.machine.status) == (
+        "gather.search",
+        "awaiting_review",
+    )
+    assert len(flow.store.list_papers()) == 3  # the seeds; the results are not merged yet
+    flow.approve("gather.search", by=HUMAN)
+    (merged,) = _merged(flow, "gather.search")
+    assert (merged["added"], merged["duplicates"], merged["plan_version"]) == (4, 2, 1)
+    assert len(flow.store.list_papers()) == 7
+    # citation searching cannot run any more: it is closed as skipped, and screening is next
+    assert (flow.machine.current_checkpoint, flow.machine.status) == ("filter", "not_started")
+    skipped = [e for e in flow.store.read("events") if e.kind == GATHER_SKIPPED]
+    assert [e.stage for e in skipped] == ["gather.snowball"]
+
+
+def test_approving_an_old_projects_snowball_adds_its_selection(tmp_path: Path) -> None:
+    flow = load_searched(tmp_path, awaiting="gather.snowball")
+    assert "openalex-W2257979135" not in flow.store.list_papers()
+    flow.approve("gather.snowball", by=HUMAN)
+    (merged,) = _merged(flow, "gather.snowball")
+    assert (merged["added"], merged["snowball_version"]) == (1, 1)
+    paper = flow.store.read_paper("openalex-W2257979135")
+    assert paper.found_via == "snowball"
+    assert flow.machine.current_checkpoint == "filter"
+
+
+def test_a_plan_never_approved_cannot_be_approved(tmp_path: Path) -> None:
+    flow = load_searched(tmp_path, awaiting="gather.search")
+    plan = flow.store.read_latest("query_plan")
+    assert plan is not None
+    flow.store.write_version("query_plan", plan[1])  # v2: its queries were never approved
+    with pytest.raises(TransitionError, match="never approved.*go back to gather.upload"):
+        flow.approve("gather.search", by=HUMAN)
+    assert len(flow.store.list_papers()) == 3
+
+
+def test_a_plan_that_never_ran_cannot_be_approved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from literate.core import flow as flow_module
+
+    flow = load_searched(tmp_path, awaiting="gather.search")
+    monkeypatch.setattr(flow_module, "full_runs", lambda *_: [])
+    with pytest.raises(TransitionError, match="never ran.*go back to gather.upload"):
+        flow.approve("gather.search", by=HUMAN)
+
+
+def test_a_failed_merge_is_recorded_and_a_retry_counts_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flow = load_searched(tmp_path, awaiting="gather.search")
+    store = flow.store
+    real = type(store).write_paper
+    seeds = set(store.list_papers())
+    calls = {"new": 0}
+
+    def flaky(self: object, paper: object) -> None:
+        if getattr(paper, "id", None) not in seeds:
+            calls["new"] += 1
+            if calls["new"] == 3:  # two new papers written, then the third fails
+                raise OSError("disk full")
+        real(self, paper)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(type(store), "write_paper", flaky)
+    flow.approve("gather.search", by=HUMAN)  # the approval stands
+    (failed,) = [e for e in store.read("events") if e.kind == "papers.failed"]
+    assert "disk full" in failed.data["error"] and len(failed.data["written"]) == 2
+    assert flow.pending_merges() == [("plan_version", 1)]
+    monkeypatch.setattr(type(store), "write_paper", real)
+    assert flow.retry_merges(HUMAN) == [("plan_version", 1, True)]
+    (merged,) = _merged(flow, "gather.search")
+    assert (merged["added"], merged["duplicates"]) == (4, 2)  # the two written count as new
+    assert len(store.list_papers()) == 7
