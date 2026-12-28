@@ -163,14 +163,13 @@ DJANGO_ALLOWED_HOSTS=staging.<domain>
 OPENAI_API_KEY=<key>
 ```
 
-`LITERATE_SEARCH=on` lets researchers search the literature databases from the Gather stage, beside
-uploading their own PDFs: the query agent drafts the queries and keywords, a person edits and
-approves them, and the worker runs them. OpenAlex, arXiv, PubMed, Semantic Scholar and Crossref
-need no key (the optional keys and `OPENALEX_EMAIL` above raise their rate limits); IEEE and Scopus
-run only with their keys. The server sends the queries, and no paper, to those databases; the
-"Where your papers go" page lists them. Leave the line out, or set it to `off`, for a server
-where papers come in by upload only: the search steps are then closed as skipped when the library
-is approved. Change it in the `.env` file and restart the web and worker services together.
+`LITERATE_SEARCH=on` now only lets Scoping's Explore run a one-query pilot count on the
+databases: Gather's search and citation-searching steps were taken out on 2026-12-28 (#973), and
+researchers import the export of each search they run themselves (query help drafts the queries).
+The pilots send a query, and no paper, to OpenAlex, arXiv, PubMed, Semantic Scholar or Crossref
+(the optional keys and `OPENALEX_EMAIL` above raise their rate limits); the "Where your papers go"
+page lists them. The connectors and this switch go in #974. Change it in the `.env` file and
+restart the web and worker services together.
 
 ### `deploy/caddy/.env`
 ```bash
