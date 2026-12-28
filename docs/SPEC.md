@@ -128,8 +128,9 @@ call that would exceed the budget.
 ### 3.5 Tools
 Registered in one `ToolRegistry`; each tool has a name, JSON schema, a pure-ish function, and tests.
 Each stage declares its allowlist. Initial tools: `read_brief`, `read_protocol`, `list_papers`,
-`read_paper_pages`, `search_paper_text` (embedding or BM25 over pages), `search_database`,
-`fetch_references` and `fetch_citations` (taken out with the search steps, #973), `record_decision`, `record_answer`, `write_draft`.
+`read_paper_pages`, `search_paper_text` (embedding or BM25 over pages), `record_decision`,
+`record_answer`, `write_draft`. `search_database`, `fetch_references` and `fetch_citations` were
+taken out with the search steps (#973).
 `record_*` and `write_draft` write *drafts* only; nothing an agent writes is final until approved.
 
 ### 3.6 Connectors
