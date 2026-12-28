@@ -1477,7 +1477,8 @@ database takes none, plain words where it reads no operators, Google Scholar wit
 characters), and the plan is written as the next `query_help` version (`searches/help.vNNN.yaml`),
 apart from `gather.search`'s plan, keeping the person's queries by #595's rules. A run, ok or
 failed, records a `query_help.drafted` or `query_help.failed` event and never moves the stage
-machine; it is taken at `gather.upload` only.
+machine. `POST /projects/{slug}/query-help/run` starts it as a job (`gather.query_help`), at
+`gather.upload` only.
 
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 

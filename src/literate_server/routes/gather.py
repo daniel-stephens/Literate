@@ -11,10 +11,11 @@ from typing import Any
 from django.http import HttpRequest
 from ninja import NinjaAPI, Status
 
-from literate.api import gather
+from literate.api import gather, query_help
 from literate.api.context import ApiContext
 from literate.api.gather import AbstractIn, GapDecisionIn, ImportIn, PlanEdit
 from literate.api.projects import HumanAction, RunAgent
+from literate.api.query_help import DraftQueries
 from literate_server.streaming import FileStream
 
 UPLOAD_READ_BYTES = 64 * 1024
@@ -40,6 +41,13 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     def edit_plan(request: HttpRequest, slug: str, body: PlanEdit) -> Status[dict[str, Any]]:
         """Put the person's queries into the plan awaiting review, as a background job."""
         return Status(202, gather.edit_plan(ctx, slug, body))
+
+    @api.post("/projects/{slug}/query-help/run", response={202: dict[str, Any]})
+    def run_query_help(
+        request: HttpRequest, slug: str, body: DraftQueries
+    ) -> Status[dict[str, Any]]:
+        """Draft, or revise, the query-help plan for the picked databases, as a job (#960)."""
+        return Status(202, query_help.run_job(ctx, slug, body))
 
     @api.put("/projects/{slug}/files/{name}")
     def upload(

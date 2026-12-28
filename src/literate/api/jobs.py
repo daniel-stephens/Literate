@@ -29,6 +29,7 @@ from literate.stages.gaps import run_gap_analysis
 from literate.stages.guide_agent import draft_guide
 from literate.stages.learning import start_next_round
 from literate.stages.model_check import check_model
+from literate.stages.query_help import run_query_help
 from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
 from literate.stages.search import PlanChanges, edit_query_plan, run_query_agent, run_searches
@@ -50,6 +51,7 @@ MODEL_CHECK = "screening.model_check"
 FULLTEXT_RUN = "fulltext.run"
 APPRAISAL_RUN = "appraisal.run"
 PLAN_RUN = "synthesis_plan.run"
+QUERY_HELP_RUN = "gather.query_help"
 CERTAINTY_RUN = "certainty.run"
 
 DRAFTS = frozenset({SCOPING_RUN, CHECKPOINT_RUN, SEARCHES_RUN, FULLTEXT_RUN, APPRAISAL_RUN})
@@ -248,6 +250,21 @@ def appraisal_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
         request=args["request"],
         model=model,
         max_studies=args.get("max_studies"),
+    ).model_dump()
+
+
+@job_kind(QUERY_HELP_RUN)
+def query_help_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Draft or revise the query-help plan (#960). Args: ``databases``, ``request``,
+    ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return run_query_help(
+        ProjectFlow(env.store),
+        runtime,
+        tracker,
+        args["databases"],
+        request=args["request"],
+        model=model,
     ).model_dump()
 
 

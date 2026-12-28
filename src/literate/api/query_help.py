@@ -31,8 +31,12 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from literate.api import jobs
+from literate.api.context import ApiContext, InputError
 from literate.api.gather import PlanEdit
+from literate.api.projects import start_job
 from literate.core.databases import DATABASES, DatabaseInfo
+from literate.stages.query_help import CHECKPOINT, check_writable, picked
 
 NOT_RUN_HERE = (
     "No query is run here: run each one in its database yourself, then bring the results in as "
@@ -93,3 +97,21 @@ class QueryHelpView(BaseModel):
     not_run_here: str = NOT_RUN_HERE
     can_write: bool
     """Whether drafting and saving are taken now (the project is at ``gather.upload``)."""
+
+
+def run_job(ctx: ApiContext, slug: str, body: DraftQueries) -> dict[str, Any]:
+    """``POST /query-help/run`` (202): draft, or revise, the query-help plan with the agent, as
+    a job. Refusals come before the job: not at ``gather.upload`` or no adopted protocol (409),
+    an unknown database or runtime (422), a job already running (409)."""
+    with ctx.writing(slug):
+        flow = ctx.flow(slug)
+        check_writable(flow)
+        try:
+            databases = picked(body.databases)
+        except ValueError as exc:
+            raise InputError(str(exc)) from exc
+        ctx.runtime_for(flow.store, body.runtime, body.model)  # 422 before the job
+        args = jobs.choice(body.runtime, body.model, request=body.request, databases=databases)
+        return start_job(
+            ctx, flow.store, "draft queries", jobs.QUERY_HELP_RUN, args, stage=CHECKPOINT
+        )

@@ -296,3 +296,19 @@ def test_a_failed_write_is_recorded(flow: ProjectFlow, monkeypatch: pytest.Monke
     assert outcome.reason is not None and "disk full" in outcome.reason
     (failed,) = _events(flow, FAILED)
     assert "disk full" in failed.data["reason"]
+
+
+def test_the_e2e_script_answers_a_draft_and_a_revision() -> None:
+    """The browser tests' fake runtime (web/e2e/script.json) answers query help when Scopus and
+    PubMed are picked: a revision rule first, then a draft rule, each within the rules."""
+    import json
+
+    script = Path(__file__).parents[2] / "web" / "e2e" / "script.json"
+    rules = [r for r in json.loads(script.read_text()) if r.get("stage") == "gather.upload"]
+    assert [r["contains"][0] for r in rules[:2]] == [
+        "Revise the queries for this review.",
+        "Draft the queries for this review.",
+    ]
+    for rule in rules[:2]:
+        jsonschema.validate(rule["output"], output_schema(["scopus", "pubmed"]))
+        jsonschema.validate(rule["output"], output_rules(["scopus", "pubmed"]))
