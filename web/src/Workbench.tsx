@@ -2,6 +2,13 @@
 // approve" box, the chips that narrow a list, and the guard that keeps keyboard shortcuts out of
 // fields the person is typing in.
 
+import { createContext, useContext, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+/** Where the decision bar shows what still blocks approval, on the stages that say it there (#964);
+ * null elsewhere, where the page shows it itself. */
+export const DecisionSlot = createContext<HTMLElement | null>(null);
+
 export interface Step {
   title: string;
   body: string;
@@ -27,9 +34,11 @@ export function Steps({ steps }: { steps: Step[] }) {
   );
 }
 
-/** What still blocks approval (one line each), or that nothing does. */
+/** What still blocks approval (one line each), or that nothing does: beside Approve when the
+ * decision bar has room for it, else on the page. */
 export function Blockers({ blockers, ready }: { blockers: string[]; ready: string }) {
-  return (
+  const slot = useContext(DecisionSlot);
+  const box = (
     <section className={`readiness${blockers.length === 0 ? " ok" : ""}`} aria-label="Before you approve">
       {blockers.length === 0 ? (
         <p>
@@ -48,6 +57,17 @@ export function Blockers({ blockers, ready }: { blockers: string[]; ready: strin
         </>
       )}
     </section>
+  );
+  return slot ? createPortal(box, slot) : box;
+}
+
+/** Counts that explain a stage's progress, folded under one line (#964). */
+export function MoreCounts({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="more-counts">
+      <summary>{label}</summary>
+      {children}
+    </details>
   );
 }
 

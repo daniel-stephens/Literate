@@ -1,7 +1,7 @@
 // The review's registration, funding and competing interests (H8-13): PRISMA 2020 items 24a, 25
 // and 26 read them from project.yaml, and this form records them by name. Shown on a systematic
 // review's Synthesis page, next to the exports that report them.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type ReportingDetails as Details } from "../../api";
 import "./ReportingDetails.css";
 import { useCanAct, cannot } from "../../access";
@@ -11,6 +11,8 @@ interface Props {
   person: string;
   /** After sign-off: while nothing is on record, show one line that opens the form. */
   folded?: boolean;
+  /** Called once the details have loaded, or could not be: there is something to draw. */
+  onSettled?: () => void;
 }
 
 interface Form {
@@ -40,13 +42,18 @@ function toForm(d: Details): Form {
   };
 }
 
-export default function ReportingDetails({ slug, person, folded = false }: Props) {
+export default function ReportingDetails({ slug, person, folded = false, onSettled }: Props) {
   const [form, setForm] = useState<Form | null>(null);
   const [onRecord, setOnRecord] = useState(false); // something is recorded on the server
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const named = useCanAct(person);
+
+  const settled = useRef(onSettled);
+  useEffect(() => {
+    settled.current = onSettled;
+  });
 
   useEffect(() => {
     let live = true;
@@ -57,7 +64,8 @@ export default function ReportingDetails({ slug, person, folded = false }: Props
         setForm(toForm(loaded));
         setOnRecord(recorded(toForm(loaded)));
       })
-      .catch((err: Error) => live && setError(err.message));
+      .catch((err: Error) => live && setError(err.message))
+      .finally(() => live && settled.current?.());
     return () => {
       live = false;
     };

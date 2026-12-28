@@ -24,11 +24,12 @@ import {
 import { NEEDS_CHECK, TabEdge, useFocusBackAcross, useTabInside } from "../../components/focus";
 import PaperSource from "../../PaperSource";
 import { Working } from "../../PaperUpload";
+import LoadingWork from "../../components/LoadingWork";
 import { CHECK_HELP, CHECK_WORDS, type AnswerFact } from "../../reviewView";
 import { CostEstimate } from "../../CostEstimate";
 import { useLoad } from "../../data/useLoad";
 import { useJob } from "../../useJob";
-import { Blockers, Steps, count, typing } from "../../Workbench";
+import { Blockers, MoreCounts, Steps, count, typing } from "../../Workbench";
 
 interface Props {
   slug: string;
@@ -248,7 +249,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
         {error}
       </p>
     ) : (
-      <p className="quiet">Loading the appraisal…</p>
+      <LoadingWork text="Loading the appraisal…" />
     );
   }
 
@@ -276,6 +277,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
             },
           ]}
         />
+        <MoreCounts label="Judgements and the tool">
         <div className="screen-totals" aria-label="Judgements">
           <span className="tally exclude">{all.filter((r) => isOpen(r) && failed(r)).length} failed quote checks</span>
           <span className="tally exclude">{all.filter(isGap).length} the agent could not judge</span>
@@ -285,6 +287,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
         <p className="hint">
           Tool: {view.tool.name}. Each criterion is reported on its own; no overall score is computed.
         </p>
+        </MoreCounts>
       </section>
       {notice && (
         <p className="notice" role="status">
