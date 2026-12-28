@@ -67,6 +67,11 @@ def test_read_and_save_the_plan(
     assert [d["id"] for d in first["databases"]][:2] == ["scopus", "web_of_science"]
     assert first["databases"][5]["label"] == "Google Scholar"
     assert first["not_run_here"].startswith("No query is run here")
+    early = client.put(
+        "/projects/qh/query-help",
+        json={"by": HUMAN, "base_version": 1, "queries": [{"database": "scopus", "query": "x"}]},
+    )
+    assert early.status_code == 409 and "gather.upload" in early.json()["detail"]
     flow.approve("project", by=HUMAN)
     flow.start_drafting("scoping", by="scoping-agent")
     flow.store.write_version("protocol", protocol_to_yaml(_protocol()))
