@@ -143,6 +143,25 @@ def test_a_revision_starts_from_the_saved_keywords_and_keeps_the_persons_queries
         ("scopus", HUMAN),
     ]
     assert plan.databases == ("web_of_science",)
+    assert _events(flow, DRAFTED)[-1].data["left_out"] == []
+
+
+def test_a_database_the_persons_queries_fill_is_said_to_be_left_out(flow: ProjectFlow) -> None:
+    """Review of #969, R1-4: five queries of the person's own on Web of Science leave no room
+    for the agent's; the event says so, so the page can."""
+    mine = tuple(
+        PlannedQuery(database="web_of_science", query=f"TS=(sleep* AND memor{n}*)", by=HUMAN)
+        for n in range(5)
+    )
+    saved = _plan().model_copy(update={"queries": mine, "databases": ("web_of_science",)})
+    flow.store.write_version(KIND, plan_to_yaml(saved))
+    tracker = CostTracker(flow.store, budget_usd=5)
+    wos_only = _output(queries=[_output()["queries"][0]])
+    runtime = FakeRuntime([FakeTurn.final(wos_only)], tracker)
+    assert run_query_help(flow, runtime, tracker, ["web_of_science"]).ok
+    plan = latest_help(flow.store)[1]  # type: ignore[index]
+    assert [q.query for q in plan.queries] == [q.query for q in mine]
+    assert _events(flow, DRAFTED)[-1].data["left_out"] == ["web_of_science"]
 
 
 def _plan() -> Any:
@@ -201,3 +220,79 @@ def test_drafting_is_refused_outside_gather_upload_and_for_unknown_databases(
     tracker = CostTracker(early.store, budget_usd=5)
     with pytest.raises(TransitionError, match="gather.upload"):
         run_query_help(early, FakeRuntime([], tracker), tracker, ["scopus"])
+
+
+def _wildcard_in_openalex() -> dict[str, Any]:
+    queries = _output()["queries"]
+    queries[2] = {**queries[2], "query": "(sleep* OR insomnia) AND memor*"}
+    return _output(queries=queries)
+
+
+def _two_for_wos() -> dict[str, Any]:
+    queries = _output()["queries"]
+    # as many queries as picks (the schema's cap), but two on Web of Science
+    return _output(queries=[*queries[:2], {**queries[0], "query": "TS=(sleep* AND recall)"}])
+
+
+@pytest.mark.parametrize(
+    ("bad", "why"),
+    [
+        (_wildcard_in_openalex, "the query for openalex"),
+        (_two_for_wos, "has two queries for web_of_science"),
+    ],
+)
+def test_a_breaking_query_is_sent_back_in_the_run(flow: ProjectFlow, bad: Any, why: str) -> None:
+    """Review of #969, R1-1: the run gives the agent the rules; a breaking submission is rejected
+    with its reason, and only the corrected plan is saved."""
+    tracker = CostTracker(flow.store, budget_usd=5)
+    turns = [FakeTurn.final(bad()), FakeTurn.final(_output())]
+    seen: list[list[Any]] = []
+
+    def script(messages: list[Any]) -> FakeTurn:
+        seen.append(list(messages))
+        return turns[len(seen) - 1]
+
+    outcome = run_query_help(flow, FakeRuntime(script, tracker), tracker, PICKS)
+    assert outcome.ok and outcome.version == 1
+    rejected = [m.tool_result for m in seen[1] if m.tool_result is not None]
+    assert len(rejected) == 1 and why in (rejected[0].error or "")
+    saved = latest_help(flow.store)
+    assert saved is not None
+    assert [q.query for q in saved[1].queries] == [q["query"] for q in _output()["queries"]]
+
+
+def test_a_query_never_corrected_fails_and_writes_nothing(flow: ProjectFlow) -> None:
+    before = _state(flow)
+    tracker = CostTracker(flow.store, budget_usd=5)
+    runtime = FakeRuntime([FakeTurn.final(_wildcard_in_openalex())], tracker)
+    outcome = run_query_help(flow, runtime, tracker, PICKS)
+    assert not outcome.ok and outcome.stop_reason == "invalid_output"
+    assert outcome.reason is not None and "the query for openalex" in outcome.reason
+    assert latest_help(flow.store) is None and len(_events(flow, FAILED)) == 1
+    assert _state(flow) == before
+
+
+def test_drafting_is_refused_without_an_adopted_protocol(flow: ProjectFlow) -> None:
+    """Review of #969, R1-2: at gather.upload with no adopted protocol, nothing runs."""
+    flow.store.update_meta(protocol_version=0)
+    tracker = CostTracker(flow.store, budget_usd=5)
+    runtime = FakeRuntime([], tracker)
+    with pytest.raises(TransitionError, match="no adopted protocol"):
+        run_query_help(flow, runtime, tracker, PICKS)
+    assert runtime.tasks == [] and latest_help(flow.store) is None
+
+
+def test_a_failed_write_is_recorded(flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review of #969, R1-5: the run is paid for, so a failed write is a failure event."""
+    tracker = CostTracker(flow.store, budget_usd=5)
+    runtime = FakeRuntime([FakeTurn.final(_output())], tracker)
+
+    def broken(*_: Any) -> int:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(flow.store, "write_version", broken)
+    outcome = run_query_help(flow, runtime, tracker, PICKS)
+    assert not outcome.ok and outcome.stop_reason == "error"
+    assert outcome.reason is not None and "disk full" in outcome.reason
+    (failed,) = _events(flow, FAILED)
+    assert "disk full" in failed.data["reason"]

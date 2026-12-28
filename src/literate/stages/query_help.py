@@ -16,6 +16,7 @@ nothing is written in place of a plan.
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Sequence
 from typing import Any, Final
 
@@ -35,6 +36,7 @@ from literate.core.queryplan import (
     own_queries,
     plan_from_yaml,
     plan_to_yaml,
+    query_key,
 )
 from literate.core.store_api import Store
 from literate.runtime.base import AgentResult, AgentRuntime, Message
@@ -51,6 +53,7 @@ DRAFTED = "query_help.drafted"
 FAILED = "query_help.failed"
 OPERATORS = r"\b(?:AND|OR|NOT)\b|[()]"
 """An operator or bracket, which a plain-words database reads as words to match."""
+_log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """You are the query agent of LITERATE, a literature review assistant.
 
@@ -300,6 +303,7 @@ def run_query_help(
         registry=ToolRegistry(),  # no tools: no database is called
         model=model,
         max_turns=4,
+        max_output_tokens=8192,  # up to ten queries with rationales, concepts and perspectives
         seed=seed,
         by=AGENT_ID,
         send_back_notes=False,  # the library's send-back notes are not about the queries
@@ -313,7 +317,16 @@ def run_query_help(
         plan = keep_own_queries(draft, saved[1] if saved else None)
     except QueryPlanError as exc:
         return _failed(store, "invalid_output", f"invalid_output: {exc}", result)
-    version = store.write_version(KIND, plan_to_yaml(plan))
+    kept = {query_key(q.database, q.query) for q in plan.queries}
+    left_out = sorted(  # the person's own queries fill these databases (#595)
+        {q.database for q in draft.queries if query_key(q.database, q.query) not in kept}
+    )
+    try:
+        version = store.write_version(KIND, plan_to_yaml(plan))
+    except Exception as exc:  # the run is paid for; its failure must be recorded, not lost
+        _log.exception("writing the query-help plan failed")
+        reason = f"error: writing the plan failed: {type(exc).__name__}: {exc}"
+        return _failed(store, "error", reason, result)
     store.append(
         "events",
         Event(
@@ -323,6 +336,7 @@ def run_query_help(
             data={
                 "version": version,
                 "databases": chosen,
+                "left_out": left_out,
                 "revised": saved[0] if saved else None,
                 "cost_usd": result.cost_usd,
             },
