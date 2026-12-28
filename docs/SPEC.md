@@ -216,7 +216,8 @@ the human labels come from `eval/labels/*.yaml`.
   Each count is worked out by its stage's own code, and `left_to_check` and `left_to_confirm` are
   the approval gates' own lists (`review_open`, `appraisal_open`), so the strip and Approve cannot
   disagree. As in `core/progress.py`, a count that would give away a verdict hidden in blind
-  screening is null, never smaller: the exclusions while any verdict at their step is hidden, and
+  screening is null, never smaller: the exclusions while a hidden verdict is on a paper still
+  undecided at their step, and
   `included`, `review` and `appraisal` until screening is approved.
 
 ### 3.10 Server (H10 onwards)

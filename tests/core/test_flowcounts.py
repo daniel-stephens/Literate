@@ -143,7 +143,11 @@ def test_screening_open_again_after_a_go_back_hides_the_final_set(tmp_path: Path
     link_reports(store, ["inc", "uns"], "inc", HUMAN)
     decide_fulltext(store, "inc", "include", "manual", "fits", HUMAN)
     flow.approve("filter.fulltext", by=HUMAN)
-    assert _ids(review_flow(store).included) == ["inc", "uns"]  # both reports of the study
+    assert "uns" in hidden_verdicts(store, "filter.fulltext")  # never decided: its study settled it
+    found = review_flow(store)
+    assert _ids(found.included) == ["inc", "uns"]  # both reports of the study
+    # review of #971, R1-2: verdicts on reports settled otherwise give nothing away
+    assert found.full_text is not None and found.full_text.excluded == []
     flow.go_back("filter", by=HUMAN, note="look again")
     assert review_flow(store).included is None
 
@@ -163,3 +167,48 @@ def test_the_logs_are_read_once(library: ProjectStore) -> None:  # noqa: F811
     first = once.read("events")
     first.append("x")
     assert "x" not in once.read("events")  # each caller gets its own list
+
+
+def test_a_hidden_verdict_on_a_report_not_retrieved_is_counted_once(tmp_path: Path) -> None:
+    """Review of #971, R1-1: the agent screened ``nopdf``, then a person marked it not
+    retrieved without deciding it; it is not retrieved, not read, and the lists add up."""
+    flow = to_fulltext(tmp_path)
+    store = flow.store
+    agents = _decision("nopdf", "filter.fulltext", "include", "fulltext-agent")
+    version = store.meta.protocol_version
+    store.append("decisions", agents.model_copy(update={"protocol_version": version}))
+    record_retrieval(store, "nopdf", "not_retrieved", "no copy found", HUMAN)
+    assert "nopdf" in hidden_verdicts(store, "filter.fulltext")
+    ft = review_flow(store).full_text
+    assert ft is not None
+    lists = [_ids(ft.not_retrieved), _ids(ft.read), _ids(ft.left)]
+    assert lists == [["nopdf"], [], ["inc", "uns"]]
+    assert sorted(p for ids in lists for p in ids or []) == sorted(_ids(ft.sought) or [])
+    assert ft.excluded == []  # its verdict cannot change the exclusions
+
+
+def _reads(store: ProjectStore) -> list[str]:
+    reads: list[str] = []
+    original = store.read
+
+    def counting(name: Any) -> Any:
+        reads.append(name)
+        return original(name)
+
+    store.read = counting  # type: ignore[method-assign]
+    return reads
+
+
+def test_the_logs_are_read_once_at_review_and_appraisal(tmp_path: Path) -> None:
+    """Review of #971, R1-3: with review and appraisal counted, each log is still read once."""
+    flow = test_appraisal.at_appraisal(tmp_path / "appraisal")
+    reads = _reads(flow.store)
+    assert review_flow(flow.store).appraisal is not None
+    assert {"appraisals", "studies"} <= set(reads) and len(reads) == len(set(reads))
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    test_review._to_review(flow, blank=False)
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    test_review._answer(flow, tracker, FakeTurn.final(test_review._output()))
+    reads = _reads(flow.store)
+    assert review_flow(flow.store).review is not None
+    assert "answers" in reads and len(reads) == len(set(reads))

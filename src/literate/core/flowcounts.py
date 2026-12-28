@@ -18,9 +18,9 @@ cannot disagree:
 No count gives away a verdict the person may not see yet (blind screening), by the rules of
 :mod:`literate.core.progress`: a count that would is ``None``, never a smaller number. A paper with
 a hidden title/abstract verdict is screened but neither excluded nor sought; the exclusions are
-``None`` while any verdict at their checkpoint is hidden; the included set, review and appraisal are
-``None`` until screening is approved (while the project is at or before its last screening
-checkpoint).
+``None`` while a hidden verdict is on a paper still undecided there; the included set, review
+and appraisal are ``None`` until screening is approved (while the project is at or before its
+last screening checkpoint).
 
 The logs are read once for the whole answer (:class:`ReadOnce`), not once per count.
 """
@@ -102,9 +102,10 @@ class FullText(BaseModel):
     not_retrieved: Ids
     read: Ids
     """Reports assessed (decided, or of an included study), plus those whose verdict is
-    hidden: read, whatever the verdict."""
+    hidden: read, whatever the verdict. A report not retrieved is never read."""
     excluded: list[Exclusion] | None
-    """By reason, in protocol order; ``None`` while any full-text verdict is hidden."""
+    """By reason, in protocol order; ``None`` while a hidden verdict is on a report still
+    undecided (one on a report its study settled, or not retrieved, gives nothing away)."""
     left: Ids
     """Reports sought, retrieved or awaiting retrieval, with no decision yet."""
 
@@ -241,9 +242,11 @@ def _full_text(store: Store, hidden_at_ta: set[str], protocol: Protocol | None) 
     listed = [p for p in fulltext_candidates(store) if p not in hidden_at_ta]  # #447
     shown = shown_final_decisions(store, FULLTEXT)
     _, state, _ = report_states(store, shown, listed)
-    withheld = hidden_verdicts(store, FULLTEXT)
+    # a hidden verdict on a report settled otherwise (by its study, or not retrieved) cannot
+    # change the exclusions: only one still undecided would be given away (#971 R1-2)
+    withheld = {p for p in hidden_verdicts(store, FULLTEXT) if state.get(p) != "not_retrieved"}
     excluded: list[Exclusion] | None = None
-    if not withheld:
+    if not any(state[p] == "undecided" for p in listed if p in withheld):
         texts = (
             {}
             if protocol is None
@@ -307,7 +310,7 @@ def _appraisal(store: Store) -> Appraisal:
         judged=_ids(list(blocked.appraised)),
         confirmed=_ids([s for s in blocked.appraised if s not in left]),
         left_to_confirm=_ids(left),
-        not_judged=_ids([*blocked.textless, *blocked.waiting]),
+        not_judged=_ids([s for s in blocked.included if s not in blocked.appraised]),
     )
 
 
