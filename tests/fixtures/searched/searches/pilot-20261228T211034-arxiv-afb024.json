@@ -1,0 +1,30 @@
+{
+  "by": "query-agent",
+  "database": "arxiv",
+  "file": null,
+  "file_sha256": null,
+  "filters": null,
+  "hits": 3,
+  "kind": "pilot",
+  "limit": 100,
+  "limits": null,
+  "plan_version": null,
+  "platform": null,
+  "protocol_version": 1,
+  "query": "all:\"long context\" AND all:reasoning",
+  "raw_ids": [
+    "arxiv-2507_06415",
+    "arxiv-2604_05114",
+    "arxiv-2505_09561"
+  ],
+  "reason": null,
+  "records": [],
+  "records_in_file": null,
+  "run_id": "pilot-20261228T211034-arxiv-afb024",
+  "searched_on": null,
+  "seed_paper": null,
+  "source_type": null,
+  "status": "ok",
+  "time": "2026-12-28T21:10:34.756315Z",
+  "total": 982
+}

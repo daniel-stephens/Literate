@@ -1,0 +1,33 @@
+{
+  "abstract": "Large language models (LLMs) have demonstrated remarkable progress in understanding long-context inputs. However, benchmarks for evaluating the long-context reasoning abilities of LLMs fall behind the pace. Existing benchmarks often focus on a narrow range of tasks or those that do not demand complex reasoning. To address this gap and enable a more comprehensive evaluation of the long-context reasoning capabilities of current LLMs, we propose a new synthetic benchmark, LongReason, which is constructed by synthesizing long-context reasoning questions from a varied set of short-context reasoning questions through context expansion. LongReason consists of 794 multiple-choice reasoning questions with diverse reasoning patterns across three task categories: reading comprehension, logical inference, and mathematical word problems. We evaluate 21 LLMs on LongReason, revealing that most models experience significant performance drops as context length increases. Our further analysis shows that even state-of-the-art LLMs still have significant room for improvement in providing robust reasoning across different tasks. We have open-sourced LongReason under https://huggingface.co/datasets/lz1bytedance/LongReason to support the comprehensive evaluation of LLMs' long-context reasoning capabilities.",
+  "added": "2026-12-28T21:10:34.705326Z",
+  "authors": [
+    "Zhan Ling",
+    "Kang Liu",
+    "Yan, Kai",
+    "Yifan Yang",
+    "Weijian Lin",
+    "Ting-Han Fan",
+    "Lingfeng Shen",
+    "Zhengyin Du",
+    "Jiecao Chen"
+  ],
+  "doi": "10.48550/ARXIV.2501.15089",
+  "external_ids": {
+    "arxiv": "2501.15089",
+    "openalex": "W4406880071"
+  },
+  "file": null,
+  "found_via": "upload",
+  "id": "p-doi",
+  "ocr_pages": [],
+  "page_count": null,
+  "pdf_url": "https://arxiv.org/pdf/2501.15089",
+  "source": "upload",
+  "text_path": null,
+  "text_problems": [],
+  "title": "Something else entirely",
+  "url": "http://arxiv.org/abs/2501.15089",
+  "venue": "arXiv (Cornell University)",
+  "year": 2025
+}

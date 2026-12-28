@@ -1,0 +1,115 @@
+{
+  "by": "snowball-agent",
+  "database": "semantic_scholar",
+  "file": null,
+  "file_sha256": null,
+  "filters": null,
+  "hits": 3,
+  "kind": "citations",
+  "limit": 3,
+  "limits": null,
+  "plan_version": null,
+  "platform": null,
+  "protocol_version": 1,
+  "query": "DOI:10.48550/arxiv.2502.06279",
+  "raw_ids": [
+    "semantic_scholar-fb1b5bc9aaad20ca80aaabdfb68347e834dcfb88",
+    "semantic_scholar-1769ef08c647d2b712707b3a6b93b219e79d5a4e",
+    "semantic_scholar-4dd1b8ea7d787667e8ef329c985a8bc588f77970"
+  ],
+  "reason": null,
+  "records": [
+    {
+      "abstract": "Long-context capability has become essential for large language models (LLMs) to handle complex tasks, yet continuously expanding the context window does not remove the computational, storage, and information-selection pressures incurred at inference time. Existing work on prompt compression, KV-cache management, efficient serving, retrieval augmentation, and agent memory is usually discussed in isolation, leaving the flow of information between storage and computation insufficiently understood. This survey reframes long-context compression as a memory-management problem for allocating inference-time resources. We distinguish compute-active memory, which directly participates in model computation, from compute-inactive memory, which lies outside the computation path but can be stored, retrieved, updated, or forgotten, and we characterize offloaded KV caches, persistent prefix caches, and precomputed KV states as intermediate states on the activation path. On this basis, we formulate writing, offloading, recall, retrieval-and-injection, materialization, eviction, consolidation, and forgetting as state transitions within an information lifecycle, and introduce a budgeted cost model that places these operations in a single cost account. The resulting framework unifies short-term context compression, long-term memory management, and the transitions between them, and shows that the central challenge is not merely reducing information volume but deciding which information should participate in costly inference, when, and in what form. We further summarize evaluation dimensions, benchmark gaps, and open challenges, and argue that future research should move from static, pointwise compression toward dynamic, governable, lifecycle-aware memory management.",
+      "added": "2026-12-28T21:10:37.804788Z",
+      "authors": [
+        "Chao-Gui Gou"
+      ],
+      "doi": null,
+      "external_ids": {
+        "arxiv": "2610.21165",
+        "s2": "fb1b5bc9aaad20ca80aaabdfb68347e834dcfb88",
+        "s2_corpus": "292981875"
+      },
+      "file": null,
+      "found_via": "search",
+      "id": "semantic_scholar-fb1b5bc9aaad20ca80aaabdfb68347e834dcfb88",
+      "ocr_pages": [],
+      "page_count": null,
+      "pdf_url": null,
+      "source": "semantic_scholar",
+      "text_path": null,
+      "text_problems": [],
+      "title": "From Long Context to Selective Memory:A Survey of Memory-Centric Compression for Large Language Models",
+      "url": "https://www.semanticscholar.org/paper/fb1b5bc9aaad20ca80aaabdfb68347e834dcfb88",
+      "venue": null,
+      "year": 2026
+    },
+    {
+      "abstract": "Augmenting softmax attention with forget gates typically relies on summing decay contributions along the key--query path. Because such accumulation is monotonic, these mechanisms cannot selectively erase intermediate context while preserving older, structurally relevant tokens. We propose First Passage Attention (FPA), which shifts from path summation to path extrema by lowering a key's logit proportionally to the deepest dip of a learned scalar field below that key's level over the intervening span. FPA encompasses the Forgetting Transformer (FoX) as a special case, and when the field and levels follow a shared learned walk, the alive keys with unpenalised logits naturally form a stack. We show that a constant-dimension FPA head realises any subset of keys left alive by subsequent dips, whereas softmax heads with positional biases or token-level forget gates require a head dimension linear in the number of keys. In synthetic experiments, one-layer FPA heads converge to these target sets while comparable softmax and FoX baselines fail on every seed. Scaling to a 110M-parameter language model, FPA matches FoX in perplexity and uniquely achieves perfect passkey retrieval at $8\\times$ the training length, even with its key--value cache compressed to about $25\\%$.",
+      "added": "2026-12-28T21:10:37.804802Z",
+      "authors": [
+        "Yuxuan Liu"
+      ],
+      "doi": null,
+      "external_ids": {
+        "arxiv": "2610.22714",
+        "s2": "1769ef08c647d2b712707b3a6b93b219e79d5a4e",
+        "s2_corpus": "293452871"
+      },
+      "file": null,
+      "found_via": "search",
+      "id": "semantic_scholar-1769ef08c647d2b712707b3a6b93b219e79d5a4e",
+      "ocr_pages": [],
+      "page_count": null,
+      "pdf_url": null,
+      "source": "semantic_scholar",
+      "text_path": null,
+      "text_problems": [],
+      "title": "First Passage Attention",
+      "url": "https://www.semanticscholar.org/paper/1769ef08c647d2b712707b3a6b93b219e79d5a4e",
+      "venue": null,
+      "year": 2026
+    },
+    {
+      "abstract": "Long-context language models support ever longer context windows, and evaluations typically treat context length as the main indicator of difficulty. However, context length alone cannot explain why models fail on long-context tasks that require reasoning over complex information. Contexts of equal length can pose very different challenges: a task may be solvable from a single local passage, or it may require integrating evidence distributed across the full context. We quantitatively characterise this difficulty through three properties: evidence scope, how much necessary information must be found; evidence dispersion, how widely that information is scattered within the context; and reasoning depth, how many dependent steps are needed to derive an answer from it. We construct LURCH, a multi-domain question-answering benchmark of 6,550 instances with supporting evidence and reasoning graphs, enabling all three properties to be quantified. Evaluations of proprietary and open-weight models show that: (1) at fixed context length, all our three properties are strongly negatively correlated with model performance; (2) as context length increases, performance degrades sharply on samples with dispersed evidence, whereas it remains relatively stable on samples with localised evidence; and (3) difficulty compounds across properties, as questions with moderately high values on all three are harder than those with an extreme value on just one. These findings establish evidence scope, dispersion and reasoning depth as measures of long-context reasoning difficulty that complement context length.",
+      "added": "2026-12-28T21:10:37.804817Z",
+      "authors": [
+        "Shi-Wen Qin",
+        "C. Barker",
+        "Henry Gouk",
+        "Elliot Crowley",
+        "Shay B. Cohen",
+        "Mirella Lapata",
+        "Miao Li"
+      ],
+      "doi": null,
+      "external_ids": {
+        "arxiv": "2610.22067",
+        "s2": "4dd1b8ea7d787667e8ef329c985a8bc588f77970",
+        "s2_corpus": "293003953"
+      },
+      "file": null,
+      "found_via": "search",
+      "id": "semantic_scholar-4dd1b8ea7d787667e8ef329c985a8bc588f77970",
+      "ocr_pages": [],
+      "page_count": null,
+      "pdf_url": null,
+      "source": "semantic_scholar",
+      "text_path": null,
+      "text_problems": [],
+      "title": "Beyond Context Length: Characterising the Difficulty of Long-Context Reasoning",
+      "url": "https://www.semanticscholar.org/paper/4dd1b8ea7d787667e8ef329c985a8bc588f77970",
+      "venue": null,
+      "year": 2026
+    }
+  ],
+  "records_in_file": null,
+  "run_id": "citations-20261228T211037-semantic_scholar-50b59a",
+  "searched_on": null,
+  "seed_paper": "openalex-W4407358781",
+  "source_type": null,
+  "status": "ok",
+  "time": "2026-12-28T21:10:37.804559Z",
+  "total": null
+}

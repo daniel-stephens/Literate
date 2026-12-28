@@ -1,0 +1,62 @@
+protocol_version: 1
+concepts:
+- name: large language models
+  terms:
+  - large language model
+  - LLM
+- name: long-context reasoning
+  terms:
+  - long context
+  - multi-step reasoning
+queries:
+- database: openalex
+  query: ("large language model" OR LLM) AND "long context"
+  rationale: Full-text search across fields.
+  check:
+    run_id: pilot-20261228T211034-openalex-182025
+    status: ok
+    reason: null
+    total: 287135
+    returned: 3
+    found_seeds:
+    - p-doi
+    missed_seeds:
+    - p-missed
+    - p-title
+  by: null
+- database: arxiv
+  query: all:"long context" AND all:reasoning
+  rationale: Preprints dominate this field.
+  check:
+    run_id: pilot-20261228T211034-arxiv-afb024
+    status: ok
+    reason: null
+    total: 982
+    returned: 3
+    found_seeds:
+    - p-title
+    missed_seeds:
+    - p-doi
+    - p-missed
+  by: null
+notes: 'PubMed left out: little clinical work on this question.'
+perspectives:
+- kind: field
+  name: Cognitive science
+  why: Studies the same limits as working memory in people.
+  terms:
+  - working memory
+  - discourse comprehension
+- kind: opposing
+  name: Critiques of benchmarks
+  why: May not say 'reasoning'.
+  terms: []
+seeds:
+- p-doi
+- p-missed
+- p-title
+recall: 0.6666666666666666
+missed_seeds:
+- p-missed
+databases: []
+by: null

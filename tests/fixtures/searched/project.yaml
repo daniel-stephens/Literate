@@ -1,0 +1,12 @@
+slug: demo
+name: Demo review
+review_type: scoping
+settings_bundle: scoping
+protocol_version: 1
+created: '2026-12-28T21:10:34.713151Z'
+current_stage: filter
+stage_status: not_started
+registration: null
+not_registered: false
+funding: null
+competing_interests: null

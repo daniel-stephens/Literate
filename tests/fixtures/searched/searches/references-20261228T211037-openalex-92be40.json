@@ -1,0 +1,102 @@
+{
+  "by": "snowball-agent",
+  "database": "openalex",
+  "file": null,
+  "file_sha256": null,
+  "filters": null,
+  "hits": 3,
+  "kind": "references",
+  "limit": 3,
+  "limits": null,
+  "plan_version": null,
+  "platform": null,
+  "protocol_version": 1,
+  "query": "doi:10.48550/arXiv.2505.09561",
+  "raw_ids": [
+    "openalex-W146900863",
+    "openalex-W407547601",
+    "openalex-W170811313"
+  ],
+  "reason": null,
+  "records": [
+    {
+      "abstract": null,
+      "added": "2026-12-28T21:10:37.788985Z",
+      "authors": [],
+      "doi": "10.7551/mitpress/11474.003.0014",
+      "external_ids": {
+        "openalex": "W146900863"
+      },
+      "file": null,
+      "found_via": "search",
+      "id": "openalex-W146900863",
+      "ocr_pages": [],
+      "page_count": null,
+      "pdf_url": null,
+      "source": "openalex",
+      "text_path": null,
+      "text_problems": [],
+      "title": "Neural Information Processing Systems",
+      "url": "https://doi.org/10.7551/mitpress/11474.003.0014",
+      "venue": "The MIT Press eBooks",
+      "year": 2018
+    },
+    {
+      "abstract": null,
+      "added": "2026-12-28T21:10:37.788997Z",
+      "authors": [
+        "Kunihiko Fukushima",
+        "Sei Miyake"
+      ],
+      "doi": "10.1016/0031-3203(82)90024-3",
+      "external_ids": {
+        "openalex": "W407547601"
+      },
+      "file": null,
+      "found_via": "search",
+      "id": "openalex-W407547601",
+      "ocr_pages": [],
+      "page_count": null,
+      "pdf_url": null,
+      "source": "openalex",
+      "text_path": null,
+      "text_problems": [],
+      "title": "Neocognitron: A new algorithm for pattern recognition tolerant of deformations and shifts in position",
+      "url": "https://doi.org/10.1016/0031-3203(82)90024-3",
+      "venue": "Pattern Recognition",
+      "year": 1982
+    },
+    {
+      "abstract": null,
+      "added": "2026-12-28T21:10:37.789002Z",
+      "authors": [
+        "Bernd Neumann"
+      ],
+      "doi": null,
+      "external_ids": {
+        "openalex": "W170811313"
+      },
+      "file": null,
+      "found_via": "search",
+      "id": "openalex-W170811313",
+      "ocr_pages": [],
+      "page_count": null,
+      "pdf_url": null,
+      "source": "openalex",
+      "text_path": null,
+      "text_problems": [],
+      "title": "17th International Joint Conference on Artificial Intelligence 2001.",
+      "url": "https://dblp.uni-trier.de/db/journals/ki/ki15.html#Neumann01",
+      "venue": "K&uuml;nstliche Intell.",
+      "year": 2001
+    }
+  ],
+  "records_in_file": null,
+  "run_id": "references-20261228T211037-openalex-92be40",
+  "searched_on": null,
+  "seed_paper": "arxiv-2505_09561",
+  "source_type": null,
+  "status": "ok",
+  "time": "2026-12-28T21:10:37.787936Z",
+  "total": 53
+}
