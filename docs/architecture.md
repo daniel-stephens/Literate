@@ -1464,6 +1464,21 @@ file cannot be read), and `POST
 search-strategy appendix has a "Gap analysis" section: each gap, its terms and what was decided,
 or that the file could not be read.
 
+## Query help (`literate.core.databases`, `literate.stages.query_help`, #958, #960)
+
+Beside Upload, with searching on or off and never as a checkpoint, the query agent drafts queries a
+person runs in each database themselves (the owner's request of 2026-12-28). The databases on offer,
+each with its label, syntax notes, field tags, export notes and query rules (`wildcard`,
+`plain_words`, `max_query`), are `literate.core.databases.DATABASES`. `run_query_help` gives the
+agent the adopted protocol, the picked databases with their notes and, for a revision, the saved
+plan's concepts and the person's own queries. The agent has no tool and calls no database. Its
+output is checked against the picked databases' rules (a query for each, one each, no `*` where a
+database takes none, plain words where it reads no operators, Google Scholar within 256
+characters), and the plan is written as the next `query_help` version (`searches/help.vNNN.yaml`),
+apart from `gather.search`'s plan, keeping the person's queries by #595's rules. A run, ok or
+failed, records a `query_help.drafted` or `query_help.failed` event and never moves the stage
+machine; it is taken at `gather.upload` only.
+
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 
 `papers_to_bibtex(papers)` and `papers_to_csv(papers)` turn paper records into text, in the order
