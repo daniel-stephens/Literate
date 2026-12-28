@@ -525,6 +525,24 @@ describe("Review page", () => {
     expect(screen.queryByRole("region", { name: "Next step" })).toBeNull();
   });
 
+  it("keeps the work's room, and says so, while the answers load (#964)", async () => {
+    server("awaiting_review", ANSWERED);
+    const sent = vi.mocked(fetch).getMockImplementation()!;
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => (arrive = resolve));
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/papers")) await held;
+      return sent(url, init);
+    });
+    render(<StageView slug="demo" person="dana" />);
+    const loading = await screen.findByText("Loading the answers…");
+    expect(loading.closest(".loading-work")).not.toBeNull();
+    expect(screen.getByRole("group", { name: "Your decision" })).toBeInTheDocument(); // the bar is there already
+    arrive();
+    expect(await screen.findByRole("region", { name: "Answers" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading the answers…")).toBeNull();
+  });
+
   it("before there is something to check, says what to do next", async () => {
     server("not_started", { ...ANSWERED, answers: [], checks_due: [], calibration: null });
     await open();

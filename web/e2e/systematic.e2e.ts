@@ -216,6 +216,12 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(page.getByText("Alpha evaluates GPT-4 on long detective stories.")).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("button", { name: /^Q1 / })).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("group", { name: "Your decision" })).toContainText("2 answers need your check");
+  // what comes in fades in, except for a person who asked their system for less motion
+  const animation = () => page.locator(".dock-left .readiness").evaluate((el) => getComputedStyle(el).animationName);
+  expect(await animation()).toBe("settle");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(await animation()).toBe("none");
+  await page.emulateMedia({ reducedMotion: null });
   await expect(progress).toContainText(/1 exact\s*0 close match\s*0 wrong page\s*0 not found\s*1 not reported\s*0 checked/);
   for (const id of ["Q1", "Q2"]) {
     const question = page
