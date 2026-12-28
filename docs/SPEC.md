@@ -197,6 +197,28 @@ the human labels come from `eval/labels/*.yaml`.
   and its versions (H13-7), `/data-use` where the papers go. An old link
   (`/#<slug>`) opens its review. Any other path says the page was not found. `/api`, `/admin` and
   `/static` are the server's.
+- **Review progress (#965):** `GET /projects/{slug}/flow` answers the review from library to report
+  in one read (`literate.core.flowcounts.ReviewFlow`). Each count is `{count, ids}`:
+  - `library`, `duplicates_removed` (a count only);
+  - `title_abstract`: `screened`, `excluded`, `left`;
+  - `full_text` (null without that step): `sought`, `not_retrieved`, `read`, `left`, and `excluded`
+    as `[{reason, text, count, ids}]` in protocol order;
+  - `included`, the final set;
+  - `review`: `papers`, `answered` (by the agent), `checked` (every answer a person's),
+    `left_to_answer`, `left_to_check`, and `checks: "all" | "spot"`. Under `spot`, a person checks
+    the calibration sample and failed quotes only, so checked and left to check do not add up to
+    the total;
+  - `appraisal` (study ids; null without appraisal): `studies`, `judged`, `confirmed`,
+    `left_to_confirm`, `not_judged`;
+  - `report`: `{version, state}` with state `not_started`, `drafting`, `awaiting_review`, `failed`
+    or `signed_off`.
+
+  Each count is worked out by its stage's own code, and `left_to_check` and `left_to_confirm` are
+  the approval gates' own lists (`review_open`, `appraisal_open`), so the strip and Approve cannot
+  disagree. As in `core/progress.py`, a count that would give away a verdict hidden in blind
+  screening is null, never smaller: the exclusions while a hidden verdict is on a paper still
+  undecided at their step, and
+  `included`, `review` and `appraisal` until screening is approved.
 
 ### 3.10 Server (H10 onwards)
 ```

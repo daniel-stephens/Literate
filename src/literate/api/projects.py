@@ -376,3 +376,12 @@ async def event_stream(
             yield PING
         await asyncio.sleep(POLL_SECONDS)
         quiet += POLL_SECONDS
+
+
+def flow(ctx: ApiContext, slug: str) -> dict[str, Any]:
+    """``GET /projects/{slug}/flow``: the review's progress from library to report, each count
+    with its ids (:func:`~literate.core.flowcounts.review_flow`)."""
+    from literate.core.flowcounts import review_flow
+
+    with ctx.locked(slug):
+        return review_flow(ctx.store(slug)).model_dump(mode="json")
