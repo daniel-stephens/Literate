@@ -15,6 +15,7 @@ import Tabs, { panelId, TabPanel, tabId } from "./components/Tabs";
 import CriteriaTrial from "./features/scoping/CriteriaTrial";
 import DirectionCards from "./features/scoping/DirectionCards";
 import StageProgress from "./StageProgress";
+import { DecisionSlot } from "./Workbench";
 import { linkProps } from "./routes";
 import Understanding from "./features/scoping/Understanding";
 import type { QueryEdits } from "./features/gather/GatherPage";
@@ -135,6 +136,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const [unsavedQueries, setUnsavedQueries] = useState<QueryEdits>(false);
   const [reviewUnsaved, setReviewUnsaved] = useState(false); // unsaved work on the Review page (#316)
   const [note, setNote] = useState("");
+  const [decisionSlot, setDecisionSlot] = useState<HTMLElement | null>(null); // where a page says what is left
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0); // bump to reload after an action
@@ -363,6 +365,12 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const queriesPending =
     checkpoint === "gather.search" && awaiting && draft?.checkpoint === checkpoint && !draft.queries_approved_by;
 
+  // the stages where the work comes first (#964): the title and the progress are one line, and the
+  // decision bar says what is left
+  const workFirst = WORK_FIRST.has(viewing);
+  const progress = (
+    <StageProgress slug={slug} stage={viewing} checkpoint={checkpoint} checkpoints={status.checkpoints} revision={revision} />
+  );
   const page = (
     <div className="stage">
       {/* the line of facts: a band under the header, on every stage (H14-1c1) */}
@@ -399,21 +407,16 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
         onSelect={setView}
       />
       <div className="stage-column">
-        <header className="stage-head">
+        <header className={workFirst ? "stage-head one-line" : "stage-head"}>
           <div>
             {/* what it is an attempt of is in the header, by name (#634) */}
-            <p className="eyebrow">{status.name}</p>
+            {!workFirst && <p className="eyebrow">{status.name}</p>}
             <h1>{stageTitle(viewing)}</h1>
           </div>
+          {workFirst && progress}
         </header>
         <div className="stage-scroll">
-          <StageProgress
-            slug={slug}
-            stage={viewing}
-            checkpoint={checkpoint}
-            checkpoints={status.checkpoints}
-            revision={revision}
-          />
+          {!workFirst && progress}
           {showMembers && <Members slug={slug} onChanged={() => setRevision((n) => n + 1)} />}
           {readOnly && (
             <p className="notice read-only-note">
@@ -456,7 +459,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           {checking ? (
             <CheckTheDraft what={step.body} />
           ) : showingCurrent ? (
-            <NextStepNote step={step} />
+            // with something to check, the work itself and the decision bar say what to do
+            !(workFirst && awaiting) && <NextStepNote step={step} />
           ) : (
             <AboutNote {...aboutStage(viewing, checkpoint, searchOn(status))} />
           )}
@@ -779,7 +783,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           {/* the library's own Next approves it (and starts the searches where they are on); no
               agent writes it, so there is nothing to send back: no second bar */}
           {showingCurrent && awaiting && checkpoint !== "gather.upload" && (
-            <div className={checking ? "dock slim" : "dock"} role="group" aria-label="Your decision">
+            <div className={checking ? "dock slim" : workFirst ? "dock work" : "dock"} role="group" aria-label="Your decision">
               {working && (
                 <p className="hint dock-wide" role="status">
                   {working} You can decide once it has finished.
@@ -849,6 +853,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                       : "Your approval is recorded with your name."}
                 </p>
               </div>
+              {/* the page puts what is left here (Blockers); its room is kept until it does */}
+              {workFirst && viewing !== "synthesis" && <div className="dock-left" ref={setDecisionSlot} />}
               {/* no agent writes the project settings, so there is nothing to send back */}
               {checkpoint !== "project" && (
                 <div className="return">
@@ -856,7 +862,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                     <span className={checking ? "visually-hidden" : undefined}>Note for the agent</span>
                     <input
                       aria-label="Note for the agent"
-                      placeholder={checking ? "Not right yet? Write a note for the agent" : "Not quite right? Say what should change"}
+                      placeholder={checking ? "Not right yet? Write a note for the agent" : workFirst ? "Not right? Say what to change" : "Not quite right? Say what should change"}
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
                     />
@@ -886,23 +892,41 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     </div>
   );
   return (
-    <Shell canWrite={!readOnly} held={checkpoint === "scoping" ? working : null} refused={recheck}>
+    <Shell canWrite={!readOnly} held={checkpoint === "scoping" ? working : null} refused={recheck} slot={decisionSlot}>
       {page}
     </Shell>
   );
 }
 
 /** What every part of the page may ask for: whether the person may write, why a write waits, and
- * whom to tell of a refused one. */
-function Shell({ canWrite, held, refused, children }: { canWrite: boolean; held: string | null; refused: (err: unknown) => void; children: ReactNode }) {
+ * whom to tell of a refused one, and where to say what is left. The page is in it from the start,
+ * while the review loads too: a wrapper added later would draw the stages anew, losing a click on one. */
+function Shell({
+  canWrite,
+  held,
+  refused,
+  slot = null,
+  children,
+}: {
+  canWrite: boolean;
+  held: string | null;
+  refused: (err: unknown) => void;
+  slot?: HTMLElement | null;
+  children: ReactNode;
+}) {
   return (
     <CanWrite.Provider value={canWrite}>
       <Held.Provider value={held}>
-        <Refused.Provider value={refused}>{children}</Refused.Provider>
+        <Refused.Provider value={refused}>
+          <DecisionSlot.Provider value={slot}>{children}</DecisionSlot.Provider>
+        </Refused.Provider>
       </Held.Provider>
     </CanWrite.Provider>
   );
 }
+
+/** Stages whose page opens on the work, with what is left said in the decision bar. */
+const WORK_FIRST = new Set(["review", "appraisal", "synthesis"]);
 
 /** Stages whose page draws its own draft, so the generic draft panel stays out. */
 const OWN_PAGES = new Set(["gather", "filter", "review", "appraisal", "synthesis"]);

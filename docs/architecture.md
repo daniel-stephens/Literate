@@ -1253,8 +1253,17 @@ next-step box gives way to one line on what to do and a trail of scoping's three
 through, Check the draft, Approve); **Edit protocol** is in the head of the protocol it edits
 (`ProtocolDocument`'s `actions` slot); and the decision bar is one line, `.dock.slim`: Approve
 scoping, the note for the agent, Send back, with "Your approval is recorded with your name." under
-it. Every other state and stage keeps the next-step box and the two-row bar. The styles are in
-`StageView.css`.
+it. The other states and stages keep the next-step box and the two-row bar, except the three below.
+The styles are in `StageView.css`.
+
+### Review, Appraisal and Synthesis: the work first (#964)
+
+These three stages (`WORK_FIRST` in `StageView.tsx`) open on the paper, the judgements or the report.
+The title and the stage's progress are one line, the page's steps are a line of text with their counts
+folded (`MoreCounts`), and the next-step box is left out once there is something to check. What still
+blocks approval is said in the decision bar (`.dock.work`), beside Approve: the page draws `Blockers`
+as before, and `DecisionSlot` (`Workbench.tsx`) says where; without a slot it is drawn on the page, as
+on Filter. While the page loads, `LoadingWork` keeps its room.
 
 ### The agent panel with a draft to check (H14-1f, #836)
 

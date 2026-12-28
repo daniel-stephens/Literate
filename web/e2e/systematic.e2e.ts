@@ -211,6 +211,11 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await page.getByRole("button", { name: "Run the review agent" }).click();
   await expectPlace(page, "Review papers", "review · awaiting review", "protocol v1", "6 papers");
   await expect(progress).toContainText("1 of 1 included paper answered");
+  // the work is on the first screen (#964): the paper, its first answer and what is left, unscrolled
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByText("Alpha evaluates GPT-4 on long detective stories.")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: /^Q1 / })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("group", { name: "Your decision" })).toContainText("2 answers need your check");
   await expect(progress).toContainText(/1 exact\s*0 close match\s*0 wrong page\s*0 not found\s*1 not reported\s*0 checked/);
   for (const id of ["Q1", "Q2"]) {
     const question = page

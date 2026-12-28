@@ -516,6 +516,22 @@ describe("Review page", () => {
     expect(screen.getByRole("button", { name: "Approve the review" })).toBeInTheDocument();
   });
 
+  it("says what is left beside Approve, not in boxes over the work (#964)", async () => {
+    server("awaiting_review", ANSWERED);
+    await open();
+    const decision = screen.getByRole("group", { name: "Your decision" });
+    expect(within(decision).getByRole("region", { name: "Before you approve" })).toHaveTextContent("2 answers need your check");
+    expect(screen.getAllByRole("region", { name: "Before you approve" })).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Next step" })).toBeNull();
+  });
+
+  it("before there is something to check, says what to do next", async () => {
+    server("not_started", { ...ANSWERED, answers: [], checks_due: [], calibration: null });
+    await open();
+    expect(screen.getByRole("region", { name: "Next step" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Your decision" })).toBeNull();
+  });
+
   it("runs the agent, says to check the calibration answers when it stops for them, and resumes", async () => {
     const calls = server("not_started", { ...ANSWERED, answers: [], checks_due: [], calibration: null }, {
       "POST /projects/demo/checkpoints/review/run": { job_id: "job-1" },
