@@ -296,3 +296,125 @@ def test_a_failed_write_is_recorded(flow: ProjectFlow, monkeypatch: pytest.Monke
     assert outcome.reason is not None and "disk full" in outcome.reason
     (failed,) = _events(flow, FAILED)
     assert "disk full" in failed.data["reason"]
+
+
+def test_the_e2e_script_answers_a_draft_and_a_revision(flow: ProjectFlow) -> None:
+    """The browser tests' fake runtime (web/e2e/script.json) answers query help when Scopus and
+    PubMed are picked: a revision rule first, then a draft rule, each within the rules, and each
+    matching the message the agent is really sent (review of #972, R1-4)."""
+    import json
+
+    from literate.stages.query_help import request_message
+
+    script = Path(__file__).parents[2] / "web" / "e2e" / "script.json"
+    rules = [r for r in json.loads(script.read_text()) if r.get("stage") == "gather.upload"]
+    assert [r["contains"][0] for r in rules[:2]] == [
+        "Revise the queries for this review.",
+        "Draft the queries for this review.",
+    ]
+    for rule in rules[:2]:
+        jsonschema.validate(rule["output"], output_schema(["scopus", "pubmed"]))
+        jsonschema.validate(rule["output"], output_rules(["scopus", "pubmed"]))
+    picks = ["scopus", "pubmed"]
+    draft = request_message(flow.store, 1, picks, "")
+    _saved(flow)
+    revision = request_message(flow.store, 1, picks, "")
+    for rule, message in zip(rules[:2], (revision, draft), strict=True):
+        assert all(text in message for text in rule["contains"]), rule["contains"]
+    assert rules[0]["contains"][0] not in draft  # the revision rule never answers a draft
+
+
+def _saved(flow: ProjectFlow) -> int:
+    return flow.store.write_version(KIND, plan_to_yaml(_plan()))
+
+
+def test_a_save_writes_the_persons_edits_as_the_next_version(flow: ProjectFlow) -> None:
+    from literate.stages.query_help import EDITED, save_query_help
+
+    _saved(flow)
+    before = _state(flow)
+    version, plan = save_query_help(
+        flow,
+        1,
+        HUMAN,
+        queries=[
+            ("openalex", "sleep AND (memory OR recall)", None, False),  # its one query, replaced
+            ("web_of_science", "TS=(sleep* AND memor*)", None, False),  # none there: added
+            ("scopus", "TITLE-ABS-KEY(sleep* AND memor*)", None, True),  # a second Scopus query
+        ],
+        remove=[("google_scholar", '"sleep loss" memory')],
+        concepts=[("sleep loss", ["sleep*", "insomnia"]), ("memory", ["memor*"])],
+    )
+    assert version == 2 and _state(flow) == before
+    assert [(q.database, q.by) for q in plan.queries] == [
+        ("openalex", HUMAN),
+        ("scopus", HUMAN),
+        ("scopus", HUMAN),
+        ("web_of_science", HUMAN),
+    ]
+    assert [c.name for c in plan.concepts] == ["sleep loss", "memory"]
+    assert plan.by == HUMAN and plan.databases == ("google_scholar", "openalex")  # picks stay
+    assert latest_help(flow.store)[0] == 2  # type: ignore[index]
+    assert [e.data for e in _events(flow, EDITED)] == [{"version": 2, "from": 1}]
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        ({}, "no queries to change"),
+        ({"queries": [("nowhere", "x", None, False)]}, "unknown database"),
+        ({"queries": [("scopus", "  ", None, False)]}, "is empty"),
+        ({"queries": [("scopus", "x", "TITLE-ABS-KEY(sleep*)", True)]}, "either added or"),
+        ({"queries": [("scopus", "x", "not there", False)]}, "no such query on scopus"),
+        ({"remove": [("arxiv", "nothing")]}, "no such query on arxiv"),
+        ({"queries": [("scopus", "x" * 1001, None, True)]}, "the query for scopus"),
+        ({"concepts": [("sleep", [])]}, "concepts"),
+        (  # review of #972, R1-2: the first would be lost without a word
+            {"queries": [("scopus", "A", None, False), ("scopus", "B", None, False)]},
+            "scopus named twice without was or add",
+        ),
+    ],
+)
+def test_a_save_the_plan_refuses_writes_nothing(
+    flow: ProjectFlow, edit: dict[str, Any], message: str
+) -> None:
+    from literate.core.queryplan import QueryPlanError
+    from literate.stages.query_help import save_query_help
+
+    _saved(flow)
+    with pytest.raises(QueryPlanError, match=message):
+        save_query_help(flow, 1, HUMAN, **edit)
+    assert flow.store.list_versions(KIND) == [1]
+
+
+def test_a_save_on_an_older_version_or_by_no_person_is_refused(flow: ProjectFlow) -> None:
+    from literate.core.machine import ApprovalError
+    from literate.stages.query_help import QueryHelpConflictError, save_query_help
+
+    with pytest.raises(TransitionError, match="no query plan yet"):
+        save_query_help(flow, 1, HUMAN, remove=[("scopus", "x")])
+    _saved(flow)
+    _saved(flow)
+    with pytest.raises(QueryHelpConflictError, match="v2 is the latest"):
+        save_query_help(flow, 1, HUMAN, remove=[("scopus", "TITLE-ABS-KEY(sleep*)")])
+    with pytest.raises(ApprovalError):
+        save_query_help(flow, 2, "agent", remove=[("scopus", "TITLE-ABS-KEY(sleep*)")])
+    assert flow.store.list_versions(KIND) == [1, 2]
+
+
+def test_an_add_then_an_unmarked_query_reads_the_saved_plan(flow: ProjectFlow) -> None:
+    """Review of #972, R1-2: an unmarked query replaces the database's one query as saved, even
+    after an added one in the same save, as gather.search's plan edit reads it."""
+    from literate.stages.query_help import save_query_help
+
+    _saved(flow)  # Scopus has one query, the person's
+    _, plan = save_query_help(
+        flow,
+        1,
+        HUMAN,
+        queries=[("scopus", "TITLE(sleep)", None, True), ("scopus", "ABS(sleep)", None, False)],
+    )
+    assert sorted(q.query for q in plan.queries if q.database == "scopus") == [
+        "ABS(sleep)",
+        "TITLE(sleep)",
+    ]

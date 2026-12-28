@@ -112,6 +112,9 @@ API tests run on Django only (`tests/api/backends.py`).
 | GET | `/projects/{slug}/gaps` | `gather.get_gaps` | H10-4c | no | no |
 | POST | `/projects/{slug}/gaps/decide` | `gather.decide_gap` | H10-4c | write | no |
 | POST | `/projects/{slug}/gaps/run` | `gather.run_gaps` | H10-4c | write | no |
+| GET | `/projects/{slug}/query-help` | `gather.query_help_view` | H10-4c | read | no |
+| PUT | `/projects/{slug}/query-help` | `gather.save_query_help` | H10-4c | write | no |
+| POST | `/projects/{slug}/query-help/run` | `gather.run_query_help` | H10-4c | write | no |
 | GET | `/projects/{slug}/imports` | `gather.list_imports` | H10-4c | read | no |
 | POST | `/projects/{slug}/imports` | `gather.create_import` | H10-4c | write | no |
 | GET | `/projects/{slug}/dual` | `dual.dual_state` | H10-4d | read | no |

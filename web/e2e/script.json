@@ -1,5 +1,41 @@
 [
   {
+    "stage": "gather.upload",
+    "contains": ["Revise the queries for this review.", "- scopus (Scopus)", "- pubmed (PubMed)"],
+    "output": {
+      "concepts": [
+        {"name": "large language models", "terms": ["LLM*", "language model*", "foundation model*"]},
+        {"name": "long documents", "terms": ["long document*", "long context*"]}
+      ],
+      "queries": [
+        {"database": "scopus", "query": "TITLE-ABS-KEY((LLM* OR \"language model*\" OR \"foundation model*\") AND (\"long document*\" OR \"long context*\"))", "rationale": "Title, abstract and keywords."},
+        {"database": "pubmed", "query": "(LLM*[tiab] OR \"language model*\"[tiab]) AND (\"long document*\"[tiab] OR \"long context*\"[tiab])", "rationale": "Title and abstract."}
+      ],
+      "perspectives": [
+        {"kind": "field", "name": "Information retrieval", "why": "Studies long-document reading as retrieval.", "terms": ["passage retrieval"]}
+      ],
+      "notes": "Revised as asked."
+    }
+  },
+  {
+    "stage": "gather.upload",
+    "contains": ["Draft the queries for this review.", "- scopus (Scopus)", "- pubmed (PubMed)"],
+    "output": {
+      "concepts": [
+        {"name": "large language models", "terms": ["LLM*", "language model*"]},
+        {"name": "long documents", "terms": ["long document*", "long context*"]}
+      ],
+      "queries": [
+        {"database": "scopus", "query": "TITLE-ABS-KEY((LLM* OR \"language model*\") AND (\"long document*\" OR \"long context*\"))", "rationale": "Title, abstract and keywords."},
+        {"database": "pubmed", "query": "(LLM*[tiab] OR \"language model*\"[tiab]) AND (\"long document*\"[tiab] OR \"long context*\"[tiab])", "rationale": "Title and abstract."}
+      ],
+      "perspectives": [
+        {"kind": "field", "name": "Information retrieval", "why": "Studies long-document reading as retrieval.", "terms": ["passage retrieval"]}
+      ],
+      "notes": "A first draft."
+    }
+  },
+  {
     "stage": "scoping",
     "contains": ["Draft the protocol for this review.", "How accurately do LLMs read long documents?"],
     "output": {
