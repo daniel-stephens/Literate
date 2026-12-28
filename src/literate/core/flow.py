@@ -1047,7 +1047,7 @@ class ProjectFlow:
                 f"review cannot be approved: {_count(open_, 'paper')} without an answer to every "
                 f"question ({_first(open_)}); run review again or answer them"
             )
-        if blocked.calibration:  # only when some final answer is the agent's
+        if blocked.calibration_incomplete:  # only when some final answer is the agent's
             raise TransitionError(
                 f"review cannot be approved: the calibration is incomplete "
                 f"({_first(list(blocked.calibration))} need every answer checked or given again "

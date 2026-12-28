@@ -885,7 +885,11 @@ class AppraisalOpen:
 
 
 def appraisal_open(store: Store) -> AppraisalOpen:
-    """The lists ``appraisal``'s approval gate refuses on."""
+    """The lists ``appraisal``'s approval gate refuses on.
+
+    Raises:
+        AppraisalError: the review type has no appraisal tool (the gate never asks then).
+    """
     tool = project_tool(store)
     latest, now = _state(store, tool)
     studies = included_studies(store)
