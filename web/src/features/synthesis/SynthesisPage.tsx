@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { api, type Citation, type ProjectStatus } from "../../api";
 import { useLoad } from "../../data/useLoad";
+import LoadingWork from "../../components/LoadingWork";
 import CertaintyPanel from "./CertaintyPanel";
 import ReportDocument from "./ReportDocument";
 import ReportingDetails from "./ReportingDetails";
@@ -37,6 +38,7 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
   const [jobId, setJobId] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null); // a run that did not start or stopped
   const error = failed ?? report.error;
+  const [detailsFor, setDetailsFor] = useState<string | null>(null); // the review whose reporting details have loaded
 
   const current = status.checkpoint === "synthesis";
   const named = useCanAct(person);
@@ -66,77 +68,88 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
   const systematic = plan?.quality_scoring === true;
   const blocked = systematic ? plan.blocked : null;
 
+  // Everything above the report is drawn together with it, or it would push down what the person is
+  // reading (#964). A load that failed counts too: its error is shown, and the rest of the page.
+  const ready =
+    (draft !== null || report.error !== null) &&
+    (plan !== null || planError !== null) &&
+    (!systematic || detailsFor === slug);
+
   return (
-    <div className="synthesis-page">
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {current && status.status === "failed" && status.failure_reason && !error && (
-        <p className="error" role="alert">
-          The last run stopped: {status.failure_reason}
-        </p>
-      )}
+    <>
+      {!ready && <LoadingWork text="Loading the synthesis…" />}
+      {/* hidden, not left out, so that its parts load meanwhile */}
+      <div className="synthesis-page" hidden={!ready}>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        {current && status.status === "failed" && status.failure_reason && !error && (
+          <p className="error" role="alert">
+            The last run stopped: {status.failure_reason}
+          </p>
+        )}
 
-      {planError && status.review_type !== "scoping" && (
-        <p className="error" role="alert">
-          Could not load the synthesis plan: {planError}
-        </p>
-      )}
-      {systematic && (
-        <>
-          <SynthesisPlanPanel slug={slug} person={person} view={plan} closed={status.done} onChanged={onChanged} />
-          <CertaintyPanel slug={slug} person={person} view={plan} closed={status.done} onChanged={onChanged} />
-          <ReportingDetails slug={slug} person={person} folded={status.done} />
-        </>
-      )}
+        {planError && status.review_type !== "scoping" && (
+          <p className="error" role="alert">
+            Could not load the synthesis plan: {planError}
+          </p>
+        )}
+        {systematic && (
+          <>
+            <SynthesisPlanPanel slug={slug} person={person} view={plan} closed={status.done} onChanged={onChanged} />
+            <CertaintyPanel slug={slug} person={person} view={plan} closed={status.done} onChanged={onChanged} />
+            <ReportingDetails slug={slug} person={person} folded={status.done} onSettled={() => setDetailsFor(slug)} />
+          </>
+        )}
 
-      {showRun && (
-        <section className="screen-controls" aria-label="Writing the report">
-          <div className="actions">
-            <button type="button" disabled={!named || running || blocked !== null} onClick={() => void run()}>
-              {running
-                ? "Writing the report…"
-                : status.status === "sent_back"
-                  ? "Run again with your notes"
-                  : status.status === "failed"
-                    ? "Run again"
-                    : version === null
-                      ? "Write the report"
-                      : "Write a new report"}
-            </button>
+        {showRun && (
+          <section className="screen-controls" aria-label="Writing the report">
+            <div className="actions">
+              <button type="button" disabled={!named || running || blocked !== null} onClick={() => void run()}>
+                {running
+                  ? "Writing the report…"
+                  : status.status === "sent_back"
+                    ? "Run again with your notes"
+                    : status.status === "failed"
+                      ? "Run again"
+                      : version === null
+                        ? "Write the report"
+                        : "Write a new report"}
+              </button>
+            </div>
+            {!named && <p className="hint">{READ_ONLY}</p>}
+            {blocked !== null && !running && (
+              <p className="hint" data-testid="synthesis-blocked">
+                The report waits for the synthesis plan: {blocked}.
+              </p>
+            )}
+          </section>
+        )}
+        {showRun && <CostEstimate slug={slug} run="synthesis" running={running} />}
+
+        {running && (
+          <div className="skeleton tall" aria-label="The agent is writing the report">
+            <span />
+            <span />
+            <span />
+            <span />
           </div>
-          {!named && <p className="hint">{READ_ONLY}</p>}
-          {blocked !== null && !running && (
-            <p className="hint" data-testid="synthesis-blocked">
-              The report waits for the synthesis plan: {blocked}.
-            </p>
-          )}
-        </section>
-      )}
-      {showRun && <CostEstimate slug={slug} run="synthesis" running={running} />}
+        )}
 
-      {running && (
-        <div className="skeleton tall" aria-label="The agent is writing the report">
-          <span />
-          <span />
-          <span />
-          <span />
-        </div>
-      )}
-
-      {version !== null && text !== null && !running && (
-        <>
-          {current && status.status !== "awaiting_review" && (
-            <p className="doc-note earlier" data-testid="earlier-report">
-              {earlierNote(status.status, version)}
-            </p>
-          )}
-          <ReportDocument slug={slug} version={version} text={text} citations={citations} />
-        </>
-      )}
-    </div>
+        {version !== null && text !== null && !running && (
+          <>
+            {current && status.status !== "awaiting_review" && (
+              <p className="doc-note earlier" data-testid="earlier-report">
+                {earlierNote(status.status, version)}
+              </p>
+            )}
+            <ReportDocument slug={slug} version={version} text={text} citations={citations} />
+          </>
+        )}
+      </div>
+    </>
   );
 }
 

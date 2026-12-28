@@ -80,7 +80,46 @@ async function open(person = "dana") {
   return screen.findByRole("heading", { level: 1, name: "Synthesis" });
 }
 
+/** Holds the answers to the paths ending in `end` back until the returned function is called. */
+function hold(end: string): () => void {
+  const sent = vi.mocked(fetch).getMockImplementation()!;
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (String(url).endsWith(end)) await held;
+    return sent(url, init);
+  });
+  return arrive;
+}
+
 describe("Synthesis page", () => {
+  it.each(["/synthesis-plan", "/reporting"])("draws the report together with what stands above it, not before %s has answered (#964)", async (path) => {
+    systematicPlan = true;
+    const calls = server(status("awaiting_review", { review_type: "systematic" }), REPORT);
+    const arrive = hold(path);
+    await open();
+    expect(await screen.findByText("Loading the synthesis…")).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.path === "/projects/demo/checkpoints/synthesis")).toBe(true));
+    await screen.findByRole("link", { name: "report.md" }); // the downloads, asked for after the report, are in
+    expect(screen.queryByRole("article", { name: "Report v2" })).toBeNull();
+    arrive();
+    expect(await screen.findByRole("article", { name: "Report v2" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Registration, funding and competing interests" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading the synthesis…")).toBeNull();
+  });
+
+  it("opens, with the error, when the reporting details cannot be loaded", async () => {
+    systematicPlan = true;
+    server(status("awaiting_review", { review_type: "systematic" }), REPORT);
+    const sent = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      String(url).endsWith("/reporting") ? new Response(JSON.stringify({ detail: "away" }), { status: 503 }) : sent(url, init),
+    );
+    await open();
+    expect(await screen.findByRole("article", { name: "Report v2" })).toBeInTheDocument();
+    expect(screen.getByText(/Could not load the registration and funding/)).toBeInTheDocument();
+  });
+
   it("runs the agent from the page, with no terminal commands", async () => {
     const calls = server(status("not_started"), NO_REPORT, status("drafting"));
     await open();

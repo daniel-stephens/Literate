@@ -193,7 +193,9 @@ describe("Appraisal page", () => {
     expect(within(grid).getByRole("button", { name: "1 for Done study" })).toHaveTextContent("✓ dana");
     // a criterion the study was not judged on (another category) is an empty cell, not a button
     expect(within(grid).queryByRole("button", { name: /^5 for Done study/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Before you approve" })).toHaveTextContent("5 judgements not confirmed or overridden by you");
+    // said in the decision bar, beside Approve, not over the work (#964)
+    const decision = screen.getByRole("group", { name: "Your decision" });
+    expect(within(decision).getByRole("region", { name: "Before you approve" })).toHaveTextContent("5 judgements not confirmed or overridden by you");
   });
 
   it("keeps the grid on screen when a reload fails, says why, and clears it on the next one", async () => {

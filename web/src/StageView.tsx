@@ -859,7 +859,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               {checkpoint !== "project" && (
                 <div className="return">
                   <label className="send-back">
-                    <span className={checking ? "visually-hidden" : undefined}>Note for the agent</span>
+                    <span className={checking || workFirst ? "visually-hidden" : undefined}>Note for the agent</span>
                     <input
                       aria-label="Note for the agent"
                       placeholder={checking ? "Not right yet? Write a note for the agent" : workFirst ? "Not right? Say what to change" : "Not quite right? Say what should change"}

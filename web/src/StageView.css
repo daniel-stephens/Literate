@@ -28,10 +28,11 @@
 
 /* ---- Review, Appraisal and Synthesis: the work first (#964) ---- */
 
-/* the title and the progress on one line; the line keeps its height while the progress loads */
-.stage-head.one-line { align-items: center; flex-wrap: nowrap; min-height: 3.5rem; padding-block: 0.6rem; }
+/* the title and the progress on one line, or on two where the column is too narrow for both; the
+   line keeps its height while the progress loads */
+.stage-head.one-line { align-items: center; flex-wrap: wrap; min-height: 3.5rem; padding-block: 0.6rem; }
 .stage-head.one-line h1 { font-size: 1.3rem; white-space: nowrap; }
-.stage-head.one-line .stage-progress { flex: 0 1 24rem; flex-direction: row; align-items: center; gap: 0.75rem; min-width: 0; margin: 0; animation: settle 180ms ease; }
+.stage-head.one-line .stage-progress { flex: 0 1 22rem; flex-direction: row; align-items: center; gap: 0.75rem; min-width: min-content; margin: 0; animation: settle 180ms ease; }
 .stage-head.one-line .stage-progress-line { flex: none; }
 .stage-head.one-line .stage-progress-bar { flex: 1; min-width: 2rem; height: 0.35rem; }
 .stage-column:has(> .stage-head.one-line) > .stage-scroll { padding-top: 0.9rem; }
@@ -68,7 +69,7 @@
 .dock.work .dock-left { flex: 1 1 14rem; min-width: 0; }
 /* beside the docked chat there is less room: the note takes a row of its own */
 .dock.work .return { flex: 1 1 18rem; min-width: 0; max-width: none; align-items: center; }
-.dock.work .send-back { font-size: 0; gap: 0; }
+.dock.work .send-back { gap: 0; }
 .dock.work .send-back input { font-size: 0.8125rem; }
 .dock-left .readiness { padding: 0; border: 0; background: none; gap: 0; font-size: 0.8125rem; line-height: 1.35; animation: settle 180ms ease; }
 .dock-left .readiness.ok { color: var(--ok); }
@@ -77,5 +78,3 @@
 .loading-work { min-height: calc(100vh - 20rem); padding-top: 0.5rem; }
 
 @keyframes settle { from { opacity: 0; } }
-
-@media (max-width: 56rem) { .stage-head.one-line { flex-wrap: wrap; } }

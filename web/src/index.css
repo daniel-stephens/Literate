@@ -1284,6 +1284,7 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 
 /* Synthesis page (H5-13): the run, then the report the dock signs off */
 .synthesis-page { display: flex; flex-direction: column; gap: 0.9rem; }
+.synthesis-page[hidden] { display: none; }
 .synthesis-page .earlier { padding: 0.6rem 0.9rem; border-left: 3px solid var(--line); background: var(--paper); border-radius: 0 0.4rem 0.4rem 0; }
 
 /* The report as a document (H5-14): text column, evidence panel beside it */

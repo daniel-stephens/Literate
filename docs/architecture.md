@@ -1263,7 +1263,8 @@ The title and the stage's progress are one line, the page's steps are a line of 
 folded (`MoreCounts`), and the next-step box is left out once there is something to check. What still
 blocks approval is said in the decision bar (`.dock.work`), beside Approve: the page draws `Blockers`
 as before, and `DecisionSlot` (`Workbench.tsx`) says where; without a slot it is drawn on the page, as
-on Filter. While the page loads, `LoadingWork` keeps its room.
+on Filter. While the page loads, `LoadingWork` keeps its room; Synthesis draws the report together with the plan,
+the certainty and the reporting details above it, once each has loaded or failed to.
 
 ### The agent panel with a draft to check (H14-1f, #836)
 
