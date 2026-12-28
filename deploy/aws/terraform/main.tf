@@ -74,10 +74,11 @@ resource "aws_lightsail_instance" "server" {
   }
 
   # Docker Engine with the Compose plugin, 2 GiB of swap (the plan has 2 GiB of memory), the proxy
-  # network, and the folder the deploy script copies into.
+  # network, and the folder the deploy script copies into. Lightsail runs user_data with sh inside
+  # its own script, whatever the first line says, so the commands stay POSIX (no pipefail).
   user_data = <<-EOF
-    #!/bin/bash
-    set -euo pipefail
+    set -eu
+    export DEBIAN_FRONTEND=noninteractive
     fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
     echo '/swapfile none swap sw 0 0' >> /etc/fstab
     apt-get update
