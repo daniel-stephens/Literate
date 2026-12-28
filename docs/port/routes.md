@@ -52,8 +52,6 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/projects/{slug}/checkpoints/scoping/criteria-trial` | `scoping.criteria_trial_job` | H10-4b | write | no |
 | GET | `/projects/{slug}/checkpoints/scoping/criteria-trial` | `scoping.criteria_trial` | H10-4b | no | no |
 | POST | `/projects/{slug}/checkpoints/scoping/suggestions/{suggestion}/accept` | `scoping.accept_suggestion_route` | H10-4b | write | no |
-| POST | `/projects/{slug}/checkpoints/gather.search/approve-queries` | `gather.approve_queries` | H10-4c | write | no |
-| PUT | `/projects/{slug}/checkpoints/gather.search/plan` | `gather.edit_plan` | H10-4c | write | no |
 | POST | `/projects/{slug}/checkpoints/{checkpoint}/run` | `projects.run_agent_job` | H10-4a | write | no |
 | PUT | `/projects/{slug}/files/{name}` | `gather.upload` | H10-4c | write | no |
 | GET | `/projects/{slug}/attachments` | `scoping.attachments` | H10-4b | no | no |

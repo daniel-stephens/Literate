@@ -204,7 +204,7 @@ def test_status_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
         "model_changes": [],
         "send_back_notes": [],
         "failure_reason": None,
-        "search": True,  # the tests switch searching on (tests/conftest.py)
+        "search": False,  # searching was taken out (#973)
         "failed_merges": [],
     }
 
@@ -909,176 +909,66 @@ def test_go_back(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert StageMachine(store).history()[-1].data["note"] == "change the LLM"
 
 
-# ---- gather.search (H2-4c) -----------------------------------------------------------------------
+# ---- gather.search and gather.snowball: taken out (#973), their records still read -----------
 
 
-def _at_gather_search(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> ProjectStore:
-    from tests.stages.test_search import Provider, _to_gather_search
+@pytest.mark.parametrize("checkpoint", ["gather.search", "gather.snowball"])
+def test_run_a_search_step_is_refused_with_the_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], checkpoint: str
+) -> None:
+    from literate.core.flow import SEARCH_REMOVED
+    from tests.stages.gather_helpers import to_upload_review
 
     flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
-    _to_gather_search(flow, [])
-    monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: Provider()(name))
-    return flow.store
+    to_upload_review(flow, [])
+    flow.machine.approve("gather.upload", by="dana")  # an old project, left at gather.search
+    if checkpoint == "gather.snowball":
+        flow.machine.start_drafting("gather.search", by="dana")
+        flow.machine.submit("gather.search", by="dana")
+        flow.machine.approve("gather.search", by="dana")
+    assert flow.machine.current_checkpoint == checkpoint
+    before = flow.store.read("events")
+    code, _, err = run(tmp_path, "run", "demo", checkpoint, capsys=capsys)
+    assert code == EXIT_USER_ERROR
+    assert f"cannot run {checkpoint}: {SEARCH_REMOVED}" in err
+    assert ProjectStore.open(tmp_path, "demo").read("events") == before
 
 
-def test_gather_search_from_plan_to_results(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+def test_approve_queries_is_no_longer_a_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tests.stages.test_search import _output
+    new(tmp_path, capsys)
+    with pytest.raises(SystemExit) as stopped:
+        run(tmp_path, "approve-queries", "demo", capsys=capsys)
+    assert stopped.value.code == EXIT_USER_ERROR
 
-    _at_gather_search(tmp_path, capsys, monkeypatch)
-    _fake(monkeypatch, FakeTurn.final(_output()))
-    code, out, err = run(
-        tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys
-    )
+
+def test_a_searched_project_shows_and_exports_its_searches(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tests.fixtures.searched_project import load_searched
+
+    load_searched(tmp_path)
+    code, out, err = run(tmp_path, "show", "demo", "gather.search", capsys=capsys)
     assert code == EXIT_OK, err
-    assert "plan_version: 1" in out and "approve-queries" in out
-    code, out, _ = run(tmp_path, "show", "demo", "gather.search", capsys=capsys)
-    assert "document: query_plan" in out and "queries: not approved" in out
-    assert "total: 287135" in out
-    # the checkpoint cannot be approved on the plan alone
-    code, _, err = run(tmp_path, "approve", "demo", "gather.search", capsys=capsys)
-    assert code == EXIT_USER_ERROR and "approve the queries first" in err
-    code, out, err = run(tmp_path, "approve-queries", "demo", capsys=capsys)
-    assert code == EXIT_OK, err
-    assert "approved_plan: 1" in out and "status: drafting" in out
-    code, out, err = run(tmp_path, "--json", "run", "demo", "gather.search", capsys=capsys)
-    assert code == EXIT_OK, err
-    data = json.loads(out)
-    assert data["status"] == "awaiting_review" and data["plan_version"] == 1
-    assert [(r["database"], r["status"], r["total"]) for r in data["runs"]] == [
-        ("openalex", "ok", 287135),
-        ("arxiv", "ok", 982),
-    ]
-    code, out, _ = run(tmp_path, "--json", "show", "demo", "gather.search", capsys=capsys)
-    shown = json.loads(out)
-    assert shown["queries_approved_by"] == "dana" and len(shown["runs"]) == 2
-    code, out, err = run(tmp_path, "approve", "demo", "gather.search", capsys=capsys)
-    assert code == EXIT_OK, err
-    assert "checkpoint: gather.snowball" in out
-    code, out, _ = run(tmp_path, "show", "demo", "gather.search", capsys=capsys)
+    assert "document: query_plan" in out and "queries approved by: rosa" in out
     assert (
-        "identified: 6 from databases, 0 uploaded; 0 duplicates removed; 6 after duplicates removed"
+        "identified: 6 from databases, 1 uploaded; 2 duplicates removed; 5 after duplicates removed"
         in out
     )
-
-
-def test_gather_search_cli_errors(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from tests.stages.test_search import _output
-
-    _at_gather_search(tmp_path, capsys, monkeypatch)
-    code, _, err = run(tmp_path, "approve-queries", "demo", capsys=capsys)
-    assert code == EXIT_USER_ERROR and "awaits review" in err
-    code, out, _ = run(tmp_path, "show", "demo", "gather.search", capsys=capsys)
-    assert code == EXIT_OK and "no query plan yet" in out
-    code, _, err = run(
-        tmp_path, "run", "demo", "gather.search", "--questions", "q.txt", capsys=capsys
-    )
-    assert code == EXIT_USER_ERROR and "scoping only" in err
-    _fake(monkeypatch, FakeTurn.final({"concepts": []}))
-    code, out, err = run(
-        tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys
-    )
-    assert code == EXIT_FAILED and "invalid_output" in err and "ok: false" in out
-    _fake(monkeypatch, FakeTurn.final(_output()))
-    assert run(tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys)[0] == 0
-    code, _, err = run(tmp_path, "approve-queries", "demo", "--by", "agent", capsys=capsys)
-    assert code == EXIT_USER_ERROR and "human id" in err
-    code, _, err = run(tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys)
-    assert code == EXIT_USER_ERROR and "awaiting_review" in err
-
-
-def test_gather_search_after_a_send_back_runs_the_agent(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from tests.stages.test_search import _output
-
-    _at_gather_search(tmp_path, capsys, monkeypatch)
-    _fake(monkeypatch, FakeTurn.final(_output()), FakeTurn.final(_output()))
-    assert run(tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys)[0] == 0
-    assert run(tmp_path, "approve-queries", "demo", capsys=capsys)[0] == 0
-    code, _, err = run(tmp_path, "run", "demo", "gather.search", "--request", "x", capsys=capsys)
-    assert code == EXIT_USER_ERROR and "without a model" in err  # agent flags refused here
-    assert run(tmp_path, "run", "demo", "gather.search", capsys=capsys)[0] == 0
-    run(tmp_path, "send-back", "demo", "gather.search", "--note", "add PubMed", capsys=capsys)
-    ProjectFlow.open(tmp_path, "demo").start_drafting("gather.search")  # an agent run that died
-    _fake(monkeypatch, FakeTurn.final(_output()))
-    code, out, err = run(
-        tmp_path, "run", "demo", "gather.search", "--runtime", "fake", capsys=capsys
-    )
-    assert code == EXIT_OK, err
-    assert "plan_version: 2" in out  # the agent drafted a new plan; v1 results were not resent
-
-
-# ---- gather.snowball (H2-6c) ---------------------------------------------------------------------
-
-
-def _at_gather_snowball(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ProjectStore:
-    from tests.stages.test_snowball import _to_snowball, provider
-
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo", "scoping")
-    _to_snowball(flow)
-    monkeypatch.setattr("literate.core.review_config.connector_for", provider)
-    return flow.store
-
-
-def test_gather_snowball_run_show_approve(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from tests.stages.test_snowball import GO, _selection
-
-    store = _at_gather_snowball(tmp_path, monkeypatch)
+    code, out, _ = run(tmp_path, "--json", "show", "demo", "gather.search", capsys=capsys)
+    shown = json.loads(out)
+    assert shown["queries_approved_by"] == "rosa" and len(shown["runs"]) == 2
     code, out, _ = run(tmp_path, "show", "demo", "gather.snowball", capsys=capsys)
-    assert code == EXIT_OK and "no snowball draft yet" in out
-    _fake(monkeypatch, FakeTurn.final(_selection(GO)))
-    code, out, err = run(
-        tmp_path, "--json", "run", "demo", "gather.snowball", "--runtime", "fake", capsys=capsys
-    )
-    assert code == EXIT_OK, err
-    data = json.loads(out)
-    assert data["status"] == "awaiting_review" and data["draft_version"] == 1
-    assert data["candidates"] == 12 and data["selected"] == 1 and data["cost_usd"] == 0.0
-    code, out, _ = run(tmp_path, "show", "demo", "gather.snowball", capsys=capsys)
-    assert "document: snowball" in out and "version: 1" in out and f"id: {GO}" in out
-    assert "added by citation searching" not in out
-    code, _, err = run(tmp_path, "run", "demo", "gather.snowball", capsys=capsys)
-    assert code == EXIT_USER_ERROR and "awaiting_review" in err
-    code, out, err = run(tmp_path, "approve", "demo", "gather.snowball", capsys=capsys)
-    assert code == EXIT_OK, err
-    assert "checkpoint: filter" in out
-    assert store.read_paper(GO).found_via == "snowball"
-    code, out, _ = run(tmp_path, "show", "demo", "gather.snowball", capsys=capsys)
+    assert code == EXIT_OK and "document: snowball" in out
     assert "added by citation searching: 1" in out
-
-
-def test_gather_snowball_cli_failures(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _at_gather_snowball(tmp_path, monkeypatch)
-    code, _, err = run(
-        tmp_path, "run", "demo", "gather.snowball", "--questions", "q.txt", capsys=capsys
-    )
-    assert code == EXIT_USER_ERROR and "scoping only" in err
-    code, _, err = run(
-        tmp_path, "run", "demo", "gather.snowball", "--runtime", "nope", capsys=capsys
-    )
-    assert code == EXIT_USER_ERROR and "nope" in err
-    _fake(monkeypatch, FakeTurn.final({"selected": [{"id": "openalex-W0", "reason": "x"}]}))
-    code, out, err = run(
-        tmp_path, "run", "demo", "gather.snowball", "--runtime", "fake", capsys=capsys
-    )
-    assert code == EXIT_FAILED and "invalid_output" in err
-    assert "ok: false" in out and "status: failed" in out
-    asked = _fake(monkeypatch, FakeTurn.final({"selected": []}))
-    code, out, err = run(
-        tmp_path, "run", "demo", "gather.snowball", "--request", "only 2024", capsys=capsys
-    )
+    code, out, _ = run(tmp_path, "status", "demo", capsys=capsys)
+    assert "checkpoint: filter" in out and "papers: 8" in out
+    code, out, err = run(tmp_path, "--json", "export", "demo", capsys=capsys)
     assert code == EXIT_OK, err
-    assert asked == ["openai"] and "selected: 0" in out
+    identified = json.loads(out)["prisma"]["identification"]
+    assert identified["records_from_databases"] == 6
+    assert identified["records_from_citation_searching"] == 1
 
 
 # ---- filter (H3-1b) ------------------------------------------------------------------------------
@@ -1667,26 +1557,24 @@ def test_export_writes_reports(tmp_path: Path, capsys: pytest.CaptureFixture[str
 
 
 def test_merge_retries_a_failed_merge_and_status_shows_it(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tests.stages import test_search as search
+    from literate.core.flow import PAPERS_FAILED
+    from literate.core.models import Event
+    from tests.fixtures.searched_project import load_searched
 
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    search._to_gather_search(flow, search.SEEDS)
-    search._planned(flow, CostTracker(flow.store, budget_usd=5.0))
-    flow.approve_queries(by="dana")
-    search.run_searches(flow, search.Provider())
-
-    def full_disk(record: PaperRecord) -> None:
-        raise OSError("no space left on device")
-
-    monkeypatch.setattr(ProjectStore, "write_paper", lambda self, record: full_disk(record))
-    flow.approve("gather.search", by="dana")
-    code, out, _ = run(tmp_path, "merge", "demo", "--by", "dana", capsys=capsys)
-    assert code == EXIT_FAILED and "plan version 1: failed again" in out
+    flow = load_searched(tmp_path)  # a project from before #973, whose results merge failed
+    flow.store.append(
+        "events",
+        Event(
+            kind=PAPERS_FAILED,
+            stage="gather.search",
+            by="dana",
+            data={"plan_version": 1, "error": "OSError: no space left on device", "written": []},
+        ),
+    )
     code, out, _ = run(tmp_path, "status", "demo", capsys=capsys)
     assert "failed_merges: plan_version 1 (retry with `literate merge`)" in out
-    monkeypatch.undo()
     code, out, err = run(tmp_path, "merge", "demo", "--by", "dana", capsys=capsys)
     assert code == EXIT_OK and "plan version 1: merged" in out, err
     code, out, _ = run(tmp_path, "status", "demo", capsys=capsys)
@@ -1746,40 +1634,6 @@ def test_amend_the_adopted_protocol(tmp_path: Path, capsys: pytest.CaptureFixtur
         capsys=capsys,
     )
     assert code == EXIT_USER_ERROR and "edit the draft instead" in err
-
-
-# ---- searching switched off (H2-16a) ---------------------------------------------------------
-
-
-@pytest.mark.search_off
-@pytest.mark.parametrize("checkpoint", ["gather.search", "gather.snowball"])
-def test_run_a_search_step_is_refused_while_searching_is_off(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], checkpoint: str
-) -> None:
-    store = new(tmp_path, capsys)
-    before = store.read("events")
-    code, _, err = run(tmp_path, "run", "demo", checkpoint, capsys=capsys)
-    assert code == EXIT_USER_ERROR
-    assert "searching is switched off" in err
-    assert ProjectStore.open(tmp_path, "demo").read("events") == before
-
-
-@pytest.mark.search_off
-def test_approve_queries_is_refused_while_searching_is_off(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    new(tmp_path, capsys)
-    code, _, err = run(tmp_path, "approve-queries", "demo", capsys=capsys)
-    assert code == EXIT_USER_ERROR
-    assert "switched off" in err
-
-
-@pytest.mark.search_off
-def test_status_says_searching_is_off(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    new(tmp_path, capsys)
-    code, out, _ = run(tmp_path, "status", "demo", capsys=capsys)
-    assert code == EXIT_OK
-    assert "search: off (papers are added by upload)" in out.splitlines()
 
 
 # ---- try-criteria (H7-2a) -------------------------------------------------------------------

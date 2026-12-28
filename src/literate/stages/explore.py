@@ -45,9 +45,19 @@ from literate.runtime.base import AgentRuntime, Message
 from literate.runtime.cost import CostTracker
 from literate.stages.base import build_task, record_agent_run, run_agent
 from literate.stages.interview import conversation_text
-from literate.stages.search import NO_TRUNCATION, OPERATORS, PLAIN_WORDS
 
 _log = logging.getLogger(__name__)
+
+NO_TRUNCATION = ("openalex", "semantic_scholar", "crossref")
+"""The databases whose queries may not hold a ``*`` (#678): OpenAlex's ``search=`` refuses a
+wildcard; Semantic Scholar's relevance search and Crossref's ``query=`` read free text, where
+``predict*`` is a literal token. (From ``stages/search.py``, taken out in #973.)"""
+PLAIN_WORDS = ("semantic_scholar", "crossref")
+"""The databases whose search reads no operators (#704): Semantic Scholar's relevance search
+("No special query syntax is supported", its API reference) and Crossref's ``query=``, which has
+no boolean operators and ranks by how many of the words match (Crossref's support forum)."""
+OPERATORS = r"\b(?:AND|OR|NOT)\b|[()]"
+"""An operator or bracket, which a :data:`PLAIN_WORDS` database reads as words to match."""
 
 CHECKPOINT = "scoping"
 AGENT_ID = "scoping-agent"
@@ -86,13 +96,13 @@ submit_output."""
 
 def _query_words(database: str | None) -> str:
     """How the pilot query is written for ``database`` (#756): plain words where it reads no
-    operators (:data:`~literate.stages.search.PLAIN_WORDS`), else words, phrases, AND and OR."""
+    operators (:data:`PLAIN_WORDS`), else words, phrases, AND and OR."""
     if database in PLAIN_WORDS:
         words = (
             "Write plain words only, the few that best name the topic: no AND, OR, NOT, brackets "
             "or *, which this database would read as words to match."
         )
-        if database == "semantic_scholar":  # as the search agent is told (TRUNCATION)
+        if database == "semantic_scholar":  # as the query agent was told (#678)
             words += " Write a hyphenated word with a space (fault proneness)."
         return words
     words = "Use plain words and quoted phrases; AND and OR are allowed"

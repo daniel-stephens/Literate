@@ -14,8 +14,6 @@ from literate.core.gaps import Gap
 from literate.core.machine import AUTO_APPROVE_ENV
 from literate.core.queryplan import Concept
 from literate.eval_search import (
-    LIVE_SEARCH,
-    SearchEvalResult,
     about,
     concepts_match,
     drop_categories,
@@ -26,7 +24,6 @@ from literate.eval_search import (
     term_in,
 )
 from literate.evaluation import EvalError, load_protocol
-from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from tests.ingest.pdfgen import make_pdf
 
@@ -134,140 +131,13 @@ def _run(tmp_path: Path, pdfs: list[Path], labels: Path, topic: Path, **kw: Any)
 # ---- end to end -------------------------------------------------------------------------------
 
 
-def test_the_query_section_reports_the_named_perspective_and_a_hand_computed_recall(
+def test_the_eval_refuses_since_the_query_agent_was_taken_out(
     tmp_path: Path, pdfs: list[Path], labels: Path, topic: Path
 ) -> None:
-    """Of the four included papers the concepts (LLM or GPT-4, AND reasoning terms) match Alpha
-    (GPT-4, detective) and Epsilon (LLM, novels); Beta has no model term, Delta (the left-out
-    paper) no reasoning term: recall 2/4, left-out recall 0/1."""
-    seen: list[str] = []
-    result = _run(tmp_path, pdfs, labels, topic, runtime=_agents([EMAILS, OTHER], seen))
-    assert result.stopped is None
-    query = result.query
-    assert query.perspective_named and query.named == ("Enterprise email forensics",)
-    assert query.perspectives == (
-        "field: Enterprise email forensics",
-        "synonyms: Story understanding",
-    )
-    assert query.recall == 0.5 and query.left_out_recall == 0.0
-    assert set(query.missed) == {SENTENCES["beta.pdf"], SENTENCES["delta.pdf"]}
-    assert query.live_search == LIVE_SEARCH and query.queries == ("arxiv: all:LLM",)
-    # the query agent read the dropped protocol, the seed query and no left-out paper
-    (draft,) = [m for m in seen if m.startswith("Draft the database searches")]
-    assert "emails or messages" not in draft and "LLM AND reasoning" in draft
-    assert "Delta tests" not in draft and "Alpha evaluates" in draft
-    assert [e.run for e in result.cost_estimate] == ["gather.search"]
-    assert result.cost_estimate[0].inside  # fake-1 is free: estimated 0, spent 0
-
-
-def test_the_query_section_reports_a_missed_perspective(
-    tmp_path: Path, pdfs: list[Path], labels: Path, topic: Path
-) -> None:
-    result = _run(tmp_path, pdfs, labels, topic, runtime=_agents([OTHER]))
-    assert result.query.named == () and result.query.perspective_named is False
-
-
-def test_the_gap_section_finds_the_planted_gap_and_counts_false_gaps_against_the_full_set(
-    tmp_path: Path, pdfs: list[Path], labels: Path, topic: Path
-) -> None:
-    """The full library raises G1 (human evaluation) only; without Delta the gap agent raises
-    G1 again, G2 (email, the planted gap) and G3 (multilingual): one false gap."""
-    gaps = _run(tmp_path, pdfs, labels, topic).gaps
-    assert gaps.full == ("G1 (method): Human evaluation of reasoning chains",)
-    assert len(gaps.planted) == 3
-    assert gaps.found == ("G2",) and gaps.gap_found and not gaps.in_full
-    assert gaps.false_gaps == ("G3",)
-
-
-def test_a_missed_planted_gap_is_reported_as_missed(
-    tmp_path: Path, pdfs: list[Path], labels: Path, topic: Path
-) -> None:
-    def script(messages: list[Any]) -> FakeTurn:
-        if messages[0].content.startswith("Say what this library lacks"):
-            return FakeTurn.final({"gaps": [HUMAN]})
-        query = {"database": "arxiv", "query": "all:LLM", "rationale": "r"}
-        return FakeTurn.final({"concepts": CONCEPTS, "queries": [query]})
-
-    result = _run(tmp_path, pdfs, labels, topic, runtime=lambda t: FakeRuntime(script, t))
-    assert result.gaps.found == () and result.gaps.gap_found is False
-    assert result.gaps.false_gaps == ()
-
-
-def test_a_failed_agent_stops_the_run_with_the_sections_that_finished(
-    tmp_path: Path, pdfs: list[Path], labels: Path, topic: Path
-) -> None:
-    def script(messages: list[Any]) -> FakeTurn:
-        if messages[0].content.startswith("Say what this library lacks"):
-            return FakeTurn.final({"gaps": [HUMAN]})
-        return FakeTurn.failure("the API is down")
-
-    result = _run(tmp_path, pdfs, labels, topic, runtime=lambda t: FakeRuntime(script, t))
-    assert result.gaps is not None and result.query is None
-    assert result.stopped and "query agent failed" in result.stopped
-
-
-def test_a_failed_gap_analysis_keeps_the_query_section_and_counts_its_spend(
-    tmp_path: Path, pdfs: list[Path], labels: Path, topic: Path
-) -> None:
-    """The two sections are independent (#648 R1-1, R1-2): a gap analysis that fails is
-    recorded as the reason, the query section still stands, and the spend still counts."""
-    query = _agents([EMAILS])
-
-    def runtime(tracker: CostTracker) -> FakeRuntime:
-        good = query(tracker)
-
-        def script(messages: list[Any]) -> FakeTurn:
-            if messages[0].content.startswith("Say what this library lacks"):
-                return FakeTurn.failure("the API is down")
-            return good._script(messages)  # type: ignore[attr-defined]
-
-        return FakeRuntime(script, tracker)
-
-    result = _run(tmp_path, pdfs, labels, topic, runtime=runtime)
-    assert result.gaps is None and result.query is not None
-    assert result.stopped and "gap analysis failed" in result.stopped
-    assert result.total_cost_usd >= result.query.cost_usd
-
-
-def test_the_command_writes_the_result_and_exits_by_the_verdicts(
-    tmp_path: Path,
-    pdfs: list[Path],
-    labels: Path,
-    topic: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    from literate.cli import main
-
-    perspectives = [[EMAILS], [OTHER]]
-
-    def factory(name: str, tracker: CostTracker, **options: Any) -> FakeRuntime:
-        return _agents(perspectives[0])(tracker)
-
-    monkeypatch.setattr("literate.cli.make_runtime", factory)
-    for slug, code in (("ok", 0), ("missed", 1)):
-        out = tmp_path / f"{slug}.json"
-        args = ["--papers", str(pdfs[0].parent), "--labels", str(labels), "--protocol"]
-        args += [str(PROTOCOL), "--topic", str(topic), "--runtime", "fake", "--model", "fake-1"]
-        args += ["--slug", slug, "--out", str(out)]
-        assert main(["--projects-dir", str(tmp_path / "projects"), "eval-search", *args]) == code
-        data = json.loads(out.read_text())
-        assert {"slug", "model", "seed", "papers", "topic", "gaps", "query", "stopped"} <= set(data)
-        assert SearchEvalResult.model_validate(data).papers == 5
-        perspectives.pop(0)
-    assert "perspective_named: false" in capsys.readouterr().out
-
-
-def test_the_eval_refuses_bad_inputs_and_existing_projects(
-    tmp_path: Path, pdfs: list[Path], labels: Path, topic: Path
-) -> None:
-    bad = tmp_path / "bad.yaml"
-    bad.write_text(topic.read_text().replace("delta.pdf", "zeta.pdf"))
-    with pytest.raises(EvalError, match="zeta.pdf"):
-        _run(tmp_path, pdfs, labels, bad)
-    (tmp_path / "projects" / "eval-search-gap").mkdir(parents=True)
-    with pytest.raises(EvalError, match="exists"):
+    # #973 took the query agent out; #974 deletes this eval
+    with pytest.raises(EvalError, match="the query agent was taken out"):
         _run(tmp_path, pdfs, labels, topic)
+    assert not (tmp_path / "projects").exists()
 
 
 # ---- helpers ----------------------------------------------------------------------------------
@@ -367,12 +237,3 @@ def test_drop_categories_removes_only_the_named_ones() -> None:
     keep_one += ["scientific or technical documents", "Other"]
     with pytest.raises(EvalError, match="breaks the protocol"):
         drop_categories(text, {"Q2": keep_one})
-
-
-@pytest.mark.search_off
-def test_the_eval_needs_searching_switched_on(
-    tmp_path: Path, pdfs: list[Path], labels: Path, topic: Path
-) -> None:
-    with pytest.raises(EvalError, match="LITERATE_SEARCH=on"):
-        _run(tmp_path, pdfs, labels, topic)
-    assert not (tmp_path / "projects").exists()

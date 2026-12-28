@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
-from typing import Any
 
-from literate.connectors.base import ConnectorError, ConnectorUnavailableError
 from literate.core.amend import amend_protocol
 from literate.core.flow import ProjectFlow, plan_runs
 from literate.core.snowball import draft_from_yaml
@@ -21,15 +19,12 @@ from literate.export.checklist import (
     prisma_scr_checklist,
 )
 from literate.export.report import export_all
-from literate.runtime.cost import CostTracker
-from literate.stages.search import run_searches
 from tests.core.test_amend import _text
-from tests.export.test_strategy import APPROVER, _searched
+from tests.export.test_strategy import _no_s2, _rewrite, _searched
 from tests.export.test_tables import HUMAN as PERSON
 from tests.export.test_tables import _answer, _decide, _flow, _screened
+from tests.stages.gather_helpers import HUMAN
 from tests.stages.test_review import _to_review
-from tests.stages.test_search import HUMAN, SEEDS, Provider, _Flaky, _planned, _to_gather_search
-from tests.stages.test_snowball import provider
 
 
 def _items(flow: ProjectFlow) -> dict[int, ChecklistItem]:
@@ -94,38 +89,31 @@ def test_amendments_are_listed_with_their_reasons(tmp_path: Path) -> None:
 
 
 def test_failed_skipped_and_unrun_searches_are_limitations(tmp_path: Path) -> None:
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, SEEDS)
-    tracker = CostTracker(flow.store, budget_usd=5.0)
-    queries = [
-        {"database": "openalex", "query": "llm", "rationale": "Broad."},
-        {"database": "scopus", "query": "TITLE-ABS-KEY(llm)", "rationale": "Indexed venues."},
-        {"database": "arxiv", "query": "all:llm", "rationale": "Preprints."},
-    ]
-    _planned(flow, tracker, queries=queries)
-    flow.approve_queries(by=APPROVER)
-    run_searches(flow, Provider())  # scopus has no key: skipped
-    flow.approve("gather.search", by=HUMAN)
-    arxiv = next(r for r in plan_runs(flow.store, 1) if r.database == "arxiv")
-    (tmp_path / "demo" / "searches" / f"{arxiv.run_id}.json").unlink()  # never ran, as recorded
-
+    flow = _searched(tmp_path)
+    _rewrite(  # as a run without its key was recorded
+        flow,
+        lambda run: run.kind == "full" and run.database == "arxiv",
+        status="skipped",
+        reason="ARXIV_API_KEY is not set",
+        hits=0,
+        records=[],
+    )
     items = _items(flow)
     limits = items[20]
     assert limits.status == "partly"
-    assert "scopus search skipped: " in limits.recorded and "SCOPUS_API_KEY" in limits.recorded
-    assert "arxiv search not run" in limits.recorded
+    assert "arxiv search skipped: " in limits.recorded and "ARXIV_API_KEY" in limits.recorded
     assert items[8].status == "partly" and "(1 ran)" in items[8].recorded
     assert "openalex (" in items[7].recorded  # only searches that returned records
-    assert "scopus" not in items[7].recorded and "arxiv" not in items[7].recorded
+    assert "arxiv" not in items[7].recorded
+
+    arxiv = next(r for r in plan_runs(flow.store, 1) if r.database == "arxiv")
+    (tmp_path / "demo" / "searches" / f"{arxiv.run_id}.json").unlink()  # never ran, as recorded
+    assert "arxiv search not run" in _items(flow)[20].recorded
 
 
 def test_skipped_citation_lookups_are_limitations(tmp_path: Path) -> None:
-    def no_s2(name: str) -> Any:
-        if name == "semantic_scholar":
-            raise ConnectorUnavailableError("SEMANTIC_SCHOLAR_API_KEY is not set")
-        return provider(name)
-
-    flow = _searched(tmp_path, snowball_provider=no_s2)
+    flow = _searched(tmp_path)
+    _no_s2(flow)
     recorded = _items(flow)[20].recorded
     assert "semantic_scholar citations lookups in snowball v1: 0 failed," in recorded
 
@@ -252,23 +240,25 @@ def test_an_unlabelled_calibration_sample_says_so(tmp_path: Path) -> None:
 
 
 def test_a_failed_search_and_failed_lookups_are_limitations(tmp_path: Path) -> None:
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, SEEDS)
-    tracker = CostTracker(flow.store, budget_usd=5.0)
-    _planned(flow, tracker)
-    flow.approve_queries(by=APPROVER)
-    run_searches(flow, _Flaky())
-    flow.approve("gather.search", by=HUMAN)
+    flow = _searched(tmp_path)
+    _rewrite(
+        flow,
+        lambda run: run.kind == "full" and run.database == "arxiv",
+        status="failed",
+        reason="arxiv: HTTP 404 Not Found",
+        hits=0,
+        records=[],
+    )
+    _rewrite(
+        flow,
+        lambda run: run.kind in ("references", "citations") and run.database == "semantic_scholar",
+        status="failed",
+        reason="semantic_scholar: HTTP 429 Too Many Requests",
+        hits=0,
+        records=[],
+    )
     limits = _items(flow)[20].recorded
     assert "arxiv search failed: " in limits and "HTTP 404" in limits
-
-    def s2_down(name: str) -> Any:
-        if name == "semantic_scholar":
-            raise ConnectorError("semantic_scholar: HTTP 429 Too Many Requests")
-        return provider(name)
-
-    flow = _searched(tmp_path / "second", snowball_provider=s2_down)
-    limits = _items(flow)[20].recorded
     assert "semantic_scholar citations lookups in snowball v1: 7 failed, 0 skipped (" in limits
     assert "HTTP 429 Too Many Requests (7)" in limits  # the reason, with how often
 
@@ -303,7 +293,7 @@ def test_a_backslash_before_a_pipe_cannot_split_a_cell() -> None:
 
 
 def test_a_merged_plan_with_no_file_and_no_runs_is_not_called_unsearched(tmp_path: Path) -> None:
-    flow = _searched(tmp_path, snowball=False)
+    flow = _searched(tmp_path)
     searches = tmp_path / "demo" / "searches"
     for path in searches.glob("full-*.json"):
         path.unlink()
@@ -345,7 +335,7 @@ def test_nothing_merged_yet_is_said_as_such(tmp_path: Path) -> None:
 def test_a_lost_plan_beside_one_that_ran_is_named_in_both_items(tmp_path: Path) -> None:
     from literate.export.checklist import _facts, _search, _sources
 
-    flow = _searched(tmp_path, snowball=False)
+    flow = _searched(tmp_path)
     facts = _facts(flow.store)
     (ran,) = facts.strategy.plans
     lost = ran.model_copy(

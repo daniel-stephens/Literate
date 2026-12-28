@@ -19,10 +19,9 @@ ALLOWLISTS: dict[str, frozenset[str]] = {
     "project": frozenset(),
     "scoping": READ_TOOLS | {"write_draft"},
     "gather.upload": frozenset({"read_brief", "list_papers"}),
-    "gather.search": frozenset({"read_brief", "read_protocol", "search_database", "write_draft"}),
-    "gather.snowball": frozenset(
-        {"read_brief", "list_papers", "fetch_references", "fetch_citations", "write_draft"}
-    ),
+    # the query and snowball agents were taken out with searching (#973): no tools
+    "gather.search": frozenset(),
+    "gather.snowball": frozenset(),
     # record_decision and write_draft are not registered in v0: the filter agent's decision comes
     # back through submit_output and code records it (DECISIONS 2026-10-20)
     "filter": READ_TOOLS | {"record_decision", "write_draft"},

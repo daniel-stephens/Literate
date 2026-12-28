@@ -11,13 +11,12 @@ from literate.tools.registry import (
     ToolError,
     ToolRegistry,
 )
-from literate.tools.search_tools import register_search_tools
-from literate.tools.snowball_tools import register_snowball_tools
 
 
 def default_registry() -> ToolRegistry:
-    """Every tool implemented so far: the read tools, ``search_database`` and the lookups."""
-    return register_snowball_tools(register_search_tools(register_read_tools(ToolRegistry())))
+    """Every tool implemented so far: the read tools (the search and citation tools were taken
+    out with searching, #973)."""
+    return register_read_tools(ToolRegistry())
 
 
 __all__ = [
@@ -32,6 +31,4 @@ __all__ = [
     "allowed_tools",
     "default_registry",
     "register_read_tools",
-    "register_search_tools",
-    "register_snowball_tools",
 ]

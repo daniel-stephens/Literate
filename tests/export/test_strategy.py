@@ -7,11 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
-
-from literate.connectors.base import ConnectorUnavailableError
 from literate.core.flow import ProjectFlow, plan_runs
-from literate.core.models import Event
 from literate.core.snowball import draft_from_yaml
 from literate.export.report import export_all
 from literate.export.strategy import (
@@ -24,49 +20,41 @@ from literate.export.strategy import (
     search_strategy_csv,
     search_strategy_md,
 )
-from literate.runtime.cost import CostTracker
-from literate.runtime.fake import FakeRuntime, FakeTurn
-from literate.stages.search import FULL_LIMIT, run_searches
-from literate.stages.snowball import run_snowball
-from tests.stages.test_search import HUMAN, SEEDS, Provider, _planned, _to_gather_search
-from tests.stages.test_snowball import GO, _selection, provider
+from tests.fixtures.searched_project import load_searched
+from tests.stages.gather_helpers import HUMAN
 
-APPROVER = "rosa"  # approves the queries; HUMAN approves the results and the snowball
+APPROVER = "rosa"  # approved the queries; HUMAN approved the results and the snowball
+FULL_LIMIT = 100  # the limit a full run asked for (stages/search.py, taken out in #973)
 
 
-def _searched(
-    tmp_path: Path, *, snowball: bool = True, snowball_provider: Any = provider
-) -> ProjectFlow:
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, SEEDS)
-    # one seed came in through an upload (the event ingest writes), so the upload count is not 0
-    flow.store.append(
-        "events",
-        Event(kind="ingest.done", stage="gather.upload", by=HUMAN, data={"paper_id": "p-doi"}),
+def _searched(tmp_path: Path) -> ProjectFlow:
+    """The project stored with searches and a snowball before #973 (tests/fixtures/searched)."""
+    return load_searched(tmp_path)
+
+
+def _rewrite(flow: ProjectFlow, keep: Any, **changes: Any) -> None:
+    """Rewrite the stored runs ``keep`` selects with ``changes`` (as a failed or skipped run)."""
+    for run_id in flow.store.list_search_runs():
+        run = flow.store.read_search_run(run_id)
+        if keep(run):
+            flow.store.write_search_run(run.model_copy(update=changes))
+
+
+def _no_s2(flow: ProjectFlow) -> None:
+    """Semantic Scholar's lookups as a round without its key recorded them: skipped."""
+    _rewrite(
+        flow,
+        lambda run: run.kind in ("references", "citations") and run.database == "semantic_scholar",
+        status="skipped",
+        reason="SEMANTIC_SCHOLAR_API_KEY is not set",
+        hits=0,
+        records=[],
     )
-    tracker = CostTracker(flow.store, budget_usd=5.0)
-    _planned(flow, tracker)
-    flow.approve_queries(by=APPROVER)
-    run_searches(flow, Provider())
-    flow.approve("gather.search", by=HUMAN)
-    if snowball:
-        runtime = FakeRuntime([FakeTurn.final(_selection(GO))], tracker)
-        assert run_snowball(flow, runtime, tracker, provider=snowball_provider, limit=3).ok
-        flow.approve("gather.snowball", by=HUMAN)
-    return flow
 
 
 def test_the_appendix_lists_the_perspectives_the_plan_names(tmp_path: Path) -> None:
     # H13-1a: what the search did not cover, as the query agent named it
-    from tests.stages.test_search import VIEWS
-
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, SEEDS)
-    tracker = CostTracker(flow.store, budget_usd=5.0)
-    _planned(flow, tracker, perspectives=VIEWS)
-    flow.approve_queries(by=APPROVER)
-    run_searches(flow, Provider())
-    flow.approve("gather.search", by=HUMAN)
+    flow = _searched(tmp_path)
     strategy = search_strategy(flow.store)
     assert [v.name for v in strategy.plans[0].perspectives] == [
         "Cognitive science",
@@ -82,39 +70,15 @@ def test_the_appendix_lists_the_perspectives_the_plan_names(tmp_path: Path) -> N
         "in people. Terms: `working memory`; `discourse comprehension`." in text
     )
     assert "- An opposing view: Critiques of benchmarks. May not say 'reasoning'." in text
-
-
-def test_two_queries_on_one_database_are_each_a_search_in_the_appendix(tmp_path: Path) -> None:
-    # H13-1b: a run belongs to its query, not to its database
-    from literate.stages.search import PlanChanges, QueryChange, edit_query_plan
-
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, SEEDS)
-    _planned(flow, CostTracker(flow.store, budget_usd=5.0))
-    own = PlanChanges(queries=(QueryChange(database="arxiv", query="ti:benchmark"),))
-    edit_query_plan(flow, own, by=HUMAN, provider=Provider())
-    flow.approve_queries(by=APPROVER)
-    run_searches(flow, Provider())
-    flow.approve("gather.search", by=HUMAN)
-    (plan,) = search_strategy(flow.store).plans
-    assert [(s.database, s.query, s.status) for s in plan.searches] == [
-        ("openalex", '("large language model" OR LLM) AND "long context"', "ok"),
-        ("arxiv", 'all:"long context" AND all:reasoning', "ok"),
-        ("arxiv", "ti:benchmark", "ok"),
-    ]
-    runs = {s.run_id for s in plan.searches}
-    assert len(runs) == 3  # each query has its own run
-    text = search_strategy_md(search_strategy(flow.store))
-    assert "ti:benchmark" in text and 'all:"long context" AND all:reasoning' in text
+    (plan,) = strategy.plans
+    bare = "\n".join(_plan_md(plan.model_copy(update={"perspectives": ()})))
+    assert "Perspectives the query agent" not in bare
 
 
 def test_every_planned_database_with_its_query_date_counts_and_approvers(tmp_path: Path) -> None:
     flow = _searched(tmp_path)
     strategy = search_strategy(flow.store)
     (plan,) = strategy.plans
-    assert plan.perspectives == () and "Perspectives the query agent" not in search_strategy_md(
-        strategy
-    )
     assert (plan.plan_version, plan.protocol_version) == (1, 1)
     assert (plan.queries_approved_by, plan.results_approved_by) == (APPROVER, HUMAN)
     assert [name for name, _ in plan.concepts] == [
@@ -140,43 +104,41 @@ def test_every_planned_database_with_its_query_date_counts_and_approvers(tmp_pat
 
 
 def test_failed_skipped_and_never_run_databases_are_listed_with_why(tmp_path: Path) -> None:
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, SEEDS)
-    tracker = CostTracker(flow.store, budget_usd=5.0)
-    queries = [
-        {"database": "openalex", "query": "llm", "rationale": "Broad."},
-        {"database": "scopus", "query": "TITLE-ABS-KEY(llm)", "rationale": "Indexed venues."},
-        {"database": "arxiv", "query": "all:llm", "rationale": "Preprints."},
-    ]
-    _planned(flow, tracker, queries=queries)
-    flow.approve_queries(by=APPROVER)
-    run_searches(flow, Provider())  # scopus has no key: a skipped run
-    flow.approve("gather.search", by=HUMAN)
+    flow = _searched(tmp_path)
+    _rewrite(  # as a run without its key was recorded
+        flow,
+        lambda run: run.kind == "full" and run.database == "openalex",
+        status="skipped",
+        reason="OPENALEX_EMAIL is not set",
+        hits=0,
+        records=[],
+    )
     arxiv = next(r for r in plan_runs(flow.store, 1) if r.database == "arxiv")
     (tmp_path / "demo" / "searches" / f"{arxiv.run_id}.json").unlink()  # its record is gone
 
     (plan,) = search_strategy(flow.store).plans
     by_db = {s.database: s for s in plan.searches}
-    assert list(by_db) == ["openalex", "scopus", "arxiv"]  # plan order, none left out
-    assert by_db["scopus"].status == "skipped" and "SCOPUS_API_KEY" in (
-        by_db["scopus"].reason or ""
+    assert list(by_db) == ["openalex", "arxiv"]  # plan order, none left out
+    assert by_db["openalex"].status == "skipped" and "OPENALEX_EMAIL" in (
+        by_db["openalex"].reason or ""
     )
-    assert by_db["arxiv"].status == NOT_RUN and by_db["arxiv"].query == "all:llm"
+    assert by_db["arxiv"].status == NOT_RUN
+    assert by_db["arxiv"].query == 'all:"long context" AND all:reasoning'
     md = search_strategy_md(search_strategy(flow.store))
-    assert "Skipped " in md and "SCOPUS_API_KEY is not set" in md
+    assert "Skipped " in md and "OPENALEX_EMAIL is not set" in md
     assert "#### arxiv\n\nNot run: no run of this query was recorded." in md
 
 
 def test_failed_run_reports_its_reason(tmp_path: Path) -> None:
-    from tests.stages.test_search import _Flaky
-
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, SEEDS)
-    tracker = CostTracker(flow.store, budget_usd=5.0)
-    _planned(flow, tracker)
-    flow.approve_queries(by=APPROVER)
-    run_searches(flow, _Flaky())
-    flow.approve("gather.search", by=HUMAN)
+    flow = _searched(tmp_path)
+    _rewrite(
+        flow,
+        lambda run: run.kind == "full" and run.database == "arxiv",
+        status="failed",
+        reason="HTTP 404 from arxiv",
+        hits=0,
+        records=[],
+    )
     (plan,) = search_strategy(flow.store).plans
     arxiv = next(s for s in plan.searches if s.database == "arxiv")
     assert arxiv.status == "failed" and "HTTP 404" in (arxiv.reason or "")
@@ -210,34 +172,9 @@ def test_citation_searching_and_uploads_are_reported(tmp_path: Path) -> None:
     assert "`large language model`; `LLM`" in md  # terms as code: wildcards survive
 
 
-def test_approvers_are_who_approved_not_who_retried_a_failed_merge(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, SEEDS)
-    tracker = CostTracker(flow.store, budget_usd=5.0)
-    _planned(flow, tracker)
-    flow.approve_queries(by=APPROVER)
-    run_searches(flow, Provider())
-
-    def full_disk(_: object) -> None:
-        raise OSError("no space left on device")
-
-    monkeypatch.setattr(flow.store, "write_paper", full_disk)
-    flow.approve("gather.search", by=HUMAN)  # approved; the merge fails
-    monkeypatch.undo()
-    assert flow.retry_merges(by="sam") == [("plan_version", 1, True)]
-    (plan,) = search_strategy(flow.store).plans
-    assert (plan.queries_approved_by, plan.results_approved_by) == (APPROVER, HUMAN)
-
-
 def test_why_lookups_were_skipped_is_reported(tmp_path: Path) -> None:
-    def no_s2(name: str) -> Any:
-        if name == "semantic_scholar":
-            raise ConnectorUnavailableError("SEMANTIC_SCHOLAR_API_KEY is not set")
-        return provider(name)
-
-    flow = _searched(tmp_path, snowball_provider=no_s2)
+    flow = _searched(tmp_path)
+    _no_s2(flow)
     (found,) = search_strategy(flow.store).citation_searches
     s2 = [lk for lk in found.lookups if lk.database == "semantic_scholar"]
     assert s2 and all(lk.ok == 0 and lk.skipped > 0 for lk in s2)
@@ -306,12 +243,7 @@ def test_counts_match_prisma_json(tmp_path: Path) -> None:
     assert f"| Uploaded by hand | {ident['records_from_uploads']} |" in md
 
 
-def test_without_snowballing_or_any_search_it_says_so(tmp_path: Path) -> None:
-    flow = _searched(tmp_path, snowball=False)
-    md = search_strategy_md(search_strategy(flow.store))
-    assert "No citation searching (snowballing) was added to the library." in md
-    assert "Citation searching is one round" not in md and "Citation searching ran" not in md
-
+def test_without_any_search_it_says_so(tmp_path: Path) -> None:
     fresh = ProjectFlow.create(tmp_path, "empty", "Empty", "scoping")
     strategy = search_strategy(fresh.store)
     assert strategy.plans == () and strategy.citation_searches == ()
@@ -320,7 +252,7 @@ def test_without_snowballing_or_any_search_it_says_so(tmp_path: Path) -> None:
 
 
 def test_a_run_written_before_limits_were_recorded_says_so(tmp_path: Path) -> None:
-    flow = _searched(tmp_path, snowball=False)
+    flow = _searched(tmp_path)
     for run in plan_runs(flow.store, 1):
         flow.store.write_search_run(run.model_copy(update={"limit": None}))
     md = search_strategy_md(search_strategy(flow.store))
@@ -338,7 +270,7 @@ def test_a_query_with_backticks_cannot_close_its_code_block() -> None:
 
 def test_a_missing_plan_file_still_lists_the_runs(tmp_path: Path) -> None:
     """Found on a real project: the runs and the merge were recorded but plan.v001.yaml is gone."""
-    flow = _searched(tmp_path, snowball=False)
+    flow = _searched(tmp_path)
     (tmp_path / "demo" / "searches" / "plan.v001.yaml").unlink()
     strategy = search_strategy(flow.store)
     assert strategy.identification.missing_plans == (1,)  # #304's counts from the merge event
@@ -361,7 +293,7 @@ def test_a_missing_plan_file_still_lists_the_runs(tmp_path: Path) -> None:
 
 
 def test_a_plan_with_no_file_and_no_runs_left_says_so(tmp_path: Path) -> None:
-    flow = _searched(tmp_path, snowball=False)
+    flow = _searched(tmp_path)
     searches = tmp_path / "demo" / "searches"
     for path in searches.glob("full-*.json"):
         path.unlink()
@@ -380,7 +312,7 @@ def test_a_plan_with_no_file_and_no_runs_left_says_so(tmp_path: Path) -> None:
 
 
 def test_a_plan_without_known_papers_says_no_seed_check_was_possible(tmp_path: Path) -> None:
-    flow = _searched(tmp_path, snowball=False)
+    flow = _searched(tmp_path)
     (plan,) = search_strategy(flow.store).plans
     md = "\n".join(_plan_md(plan.model_copy(update={"seeds": 0, "missed_seeds": ()})))
     assert "Seed check: no known papers were given." in md
@@ -416,38 +348,43 @@ def test_csv_has_a_row_per_database_search_with_its_query_time_and_counts(
 
 
 def test_csv_lists_a_query_that_never_ran_and_why_one_was_skipped(tmp_path: Path) -> None:
-    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, SEEDS)
-    tracker = CostTracker(flow.store, budget_usd=5.0)
-    queries = [
-        {"database": "openalex", "query": "llm", "rationale": "Broad."},
-        {"database": "scopus", "query": "TITLE-ABS-KEY(llm)", "rationale": "Indexed venues."},
-        {"database": "arxiv", "query": "=all:llm", "rationale": "Preprints."},
-    ]
-    _planned(flow, tracker, queries=queries)
-    flow.approve_queries(by=APPROVER)
-    run_searches(flow, Provider())
-    flow.approve("gather.search", by=HUMAN)
+    flow = _searched(tmp_path)
+    _rewrite(
+        flow,
+        lambda run: run.kind == "full" and run.database == "openalex",
+        status="skipped",
+        reason="OPENALEX_EMAIL is not set",
+        hits=0,
+        records=[],
+    )
     arxiv = next(r for r in plan_runs(flow.store, 1) if r.database == "arxiv")
     (tmp_path / "demo" / "searches" / f"{arxiv.run_id}.json").unlink()
 
     text = search_strategy_csv(search_strategy(flow.store))
     by_db = {r["database"]: r for r in _rows(text) if r["source"] == "database"}
-    assert list(by_db) == ["openalex", "scopus", "arxiv"]
-    assert by_db["scopus"]["status"] == "skipped"
-    assert "SCOPUS_API_KEY" in by_db["scopus"]["reason"]
+    assert list(by_db) == ["openalex", "arxiv"]
+    assert by_db["openalex"]["status"] == "skipped"
+    assert "OPENALEX_EMAIL" in by_db["openalex"]["reason"]
     not_run = by_db["arxiv"]
     assert (not_run["status"], not_run["searched_at"], not_run["records"]) == (NOT_RUN, "", "")
-    assert not_run["query"] == "'=all:llm"  # stored as text, not run as a formula
+
+
+def test_a_query_that_looks_like_a_formula_is_stored_as_text(tmp_path: Path) -> None:
+    flow = _searched(tmp_path)
+    arxiv_run = next(r for r in plan_runs(flow.store, 1) if r.database == "arxiv")
+    searches = tmp_path / "demo" / "searches"
+    (searches / f"{arxiv_run.run_id}.json").unlink()  # never ran: the row is the plan's query
+    plan = searches / "plan.v001.yaml"
+    query = 'all:"long context" AND all:reasoning'
+    plan.write_text(plan.read_text(encoding="utf-8").replace(query, "=all:llm"), encoding="utf-8")
+    text = search_strategy_csv(search_strategy(flow.store))
+    (arxiv,) = [r for r in _rows(text) if r["source"] == "database" and r["database"] == "arxiv"]
+    assert arxiv["query"] == "'=all:llm"  # stored as text, not run as a formula
 
 
 def test_csv_citation_rows_give_counts_reasons_and_limits_and_uploads(tmp_path: Path) -> None:
-    def no_s2(name: str) -> Any:
-        if name == "semantic_scholar":
-            raise ConnectorUnavailableError("SEMANTIC_SCHOLAR_API_KEY is not set")
-        return provider(name)
-
-    flow = _searched(tmp_path, snowball_provider=no_s2)
+    flow = _searched(tmp_path)
+    _no_s2(flow)
     strategy = search_strategy(flow.store)
     (found,) = strategy.citation_searches
     rows = _rows(search_strategy_csv(strategy))
@@ -478,7 +415,7 @@ def test_counts_of_one_read_in_the_singular(tmp_path: Path) -> None:
         "0 records",
         "3 known papers",
     )
-    flow = _searched(tmp_path, snowball=False)
+    flow = _searched(tmp_path)
     (plan,) = search_strategy(flow.store).plans
     md = "\n".join(_plan_md(plan.model_copy(update={"seeds": 1, "missed_seeds": ()})))
     assert "Seed check: 1 known paper," in md

@@ -16,6 +16,9 @@ once (:func:`fetch_review`) into ``eval/replication/<key>.jsonl``, which is git-
 
 The H13-5 estimate of every review's runs comes first, on throwaway copies of the projects: the
 run is refused, with nothing written, when the high end of the total is above ``max_usd``.
+
+The query agent was taken out with searching (#973): the eval refuses to run
+(:data:`~literate.eval_search.QUERY_AGENT_REMOVED`) until #974 deletes it.
 """
 
 from __future__ import annotations
@@ -36,7 +39,6 @@ from urllib.request import urlopen
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from literate.connectors.base import SEARCH_ENV, searching_enabled
 from literate.core.cost_estimate import estimate_run
 from literate.core.flow import ProjectFlow
 from literate.core.machine import auto_approve_enabled
@@ -45,10 +47,15 @@ from literate.core.paths import InvalidNameError, validate_slug
 from literate.core.protocol import ProtocolError, protocol_from_yaml, protocol_to_yaml
 from literate.core.queryplan import Concept, plan_from_yaml
 from literate.eval_features import DEFAULT_MODEL, EstimateCheck, _screen, inside
-from literate.eval_search import _offline, offline_recall
+from literate.eval_search import (
+    QUERY_AGENT_REMOVED,
+    _offline,
+    offline_recall,
+    query_agent_available,
+    run_query_agent,
+)
 from literate.evaluation import AUTO, STAND_IN, EvalError, RuntimeFactory, skip_step
 from literate.runtime.cost import CostTracker, budget_from_env
-from literate.stages.search import run_query_agent
 
 SYNERGY_FILES = (
     "https://dataverse.nl/api/datasets/:persistentId/versions/1.0?persistentId=doi:10.34894/HE6NAQ"
@@ -430,8 +437,8 @@ def run_replication(
     """
     if not auto_approve_enabled():
         raise EvalError("the eval approves as 'auto': set LITERATE_AUTO_APPROVE=1")
-    if not searching_enabled():  # its connectors are offline all the same (_offline)
-        raise EvalError(f"the query agent runs at gather.search: set {SEARCH_ENV}=on")
+    if not query_agent_available():
+        raise EvalError(QUERY_AGENT_REMOVED)
     if not keys:
         raise EvalError("no reviews to evaluate")
     if len(set(keys)) != len(keys):

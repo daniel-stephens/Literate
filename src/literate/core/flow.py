@@ -12,7 +12,6 @@ import logging
 from collections.abc import Callable, Sequence, Sized
 from pathlib import Path
 
-from literate.connectors.base import SEARCH_OFF, searching_enabled
 from literate.core.answers import (
     REVIEW,
     AnswerError,
@@ -56,7 +55,7 @@ from literate.core.machine import (
 )
 from literate.core.models import Answer, Decision, Event, PaperRecord, SearchRun
 from literate.core.protocol import Protocol, ProtocolError, protocol_from_yaml, protocol_to_yaml
-from literate.core.queryplan import QueryPlanError, plan_from_yaml, query_key
+from literate.core.queryplan import plan_from_yaml, query_key
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.stages import CHECKPOINTS
 from literate.core.store import ProjectStore
@@ -79,13 +78,20 @@ PROTOCOL_CHECKPOINT = "scoping"
 WRITABLE_STATUSES = ("not_started", "sent_back", "failed")
 """Scoping statuses at which a person may write the protocol without the agent (H1-12a)."""
 UPLOAD_CHECKPOINT = "gather.upload"
-"""Approving it while searching is switched off also skips search and snowball (H2-16a)."""
+"""Approving it also closes search and snowball as skipped (H2-16a; the only way since #973)."""
 GATHER_SKIPPED = "gather.skipped"
-"""A gather step closed without running because searching is switched off (H2-16a)."""
+"""A gather step closed without running: searching was taken out (#973; switched off, H2-16a)."""
 GATHER_SKIP_FAILED = "gather.skip_failed"
 """Closing a gather step as skipped failed; the upload approval stands (H2-16a)."""
 SEARCH_CHECKPOINT = "gather.search"
-"""Reviewed in two parts: the query plan (:meth:`ProjectFlow.approve_queries`), then the results."""
+"""Searching the databases (taken out in #973): the name stays so old projects' events replay. A
+project stored before then may hold its query plans, runs and approved results."""
+SEARCH_REMOVED = (
+    "searching the databases was taken out of Literate: write each database's query with query "
+    "help, run it on the database's own site, and import its export at gather.upload"
+)
+"""Why ``gather.search`` and ``gather.snowball`` never run and are closed as skipped (#973, the
+owner's request of 2026-12-28)."""
 NOTE_WRITTEN = "note.written"
 ABSTRACT_SET = "paper.abstract_set"
 """A person typed or changed a paper's abstract (one the database or the PDF did not give)."""
@@ -100,19 +106,21 @@ PAPERS_FAILED = "papers.failed"
 MAX_MERGES_LOGGED = 1000
 """Most ``[incoming, into]`` pairs a ``papers.merged`` event lists; its counts are always whole."""
 SNOWBALL_CHECKPOINT = "gather.snowball"
-"""Approving this checkpoint adds the latest snowball draft's selection to the library."""
+"""Citation searching (taken out in #973): the name stays so old projects' events replay.
+Approving it, in a project stored while it ran, adds the latest draft's selection to the library."""
 QUERIES_APPROVED = "queries_approved"
-"""Key of the approved plan version in the ``stage.reopen`` event that approves the queries."""
+"""Key of the approved plan version in the ``stage.reopen`` event that approved the queries (in
+projects stored before #973; the search strategy and the views still read it)."""
 
 
 def require_searching(checkpoint: str) -> None:
-    """Refuse running ``gather.search`` or ``gather.snowball`` while searching is switched off.
+    """Refuse running ``gather.search`` or ``gather.snowball``: searching was taken out (#973).
 
     Raises:
-        TransitionError: ``checkpoint`` is a search step and ``LITERATE_SEARCH`` is not ``on``.
+        TransitionError: ``checkpoint`` is one of the two, with :data:`SEARCH_REMOVED`.
     """
-    if checkpoint in (SEARCH_CHECKPOINT, SNOWBALL_CHECKPOINT) and not searching_enabled():
-        raise TransitionError(f"cannot run {checkpoint}: {SEARCH_OFF}")
+    if checkpoint in (SEARCH_CHECKPOINT, SNOWBALL_CHECKPOINT):
+        raise TransitionError(f"cannot run {checkpoint}: {SEARCH_REMOVED}")
 
 
 def queries_approval(store: Store) -> tuple[int, str] | None:
@@ -305,30 +313,26 @@ class ProjectFlow:
         ``protocol_version``, a ``protocol.adopted`` event is recorded, and the brief's
         ``Review question`` section shows it.
 
-        Approving ``gather.upload`` while searching is switched off (H2-16a) also closes
-        ``gather.search`` and ``gather.snowball`` as skipped (:meth:`_skip_searching`), so the
-        review goes on to ``filter`` with the uploaded library.
+        Approving ``gather.upload`` also closes ``gather.search`` and ``gather.snowball`` as
+        skipped (:meth:`_skip_searching`; searching was taken out in #973), so the review goes on
+        to ``filter`` with the uploaded library.
 
         Raises:
             TransitionError: the machine refused, ``scoping`` has no readable protocol to adopt, or
-                ``gather.upload`` is empty while searching is switched off; nothing is written.
+                ``gather.upload`` is empty (no search will add papers); nothing is written.
         """
-        if (
-            checkpoint == UPLOAD_CHECKPOINT
-            and not searching_enabled()
-            and not self.store.list_papers()
-        ):  # submitted empty while searching was on (H13-1d), and the switch was turned off since
+        if checkpoint == UPLOAD_CHECKPOINT and not self.store.list_papers():
             raise TransitionError(
-                "the library is empty and searching is switched off: upload papers before "
-                "approving it, or switch searching on"
+                "the library is empty: import or upload papers before approving it "
+                f"({SEARCH_REMOVED})"
             )
         version = self._approve_checkpoint(checkpoint, by, summary)
-        if checkpoint == UPLOAD_CHECKPOINT and not searching_enabled():
+        if checkpoint == UPLOAD_CHECKPOINT:
             self._skip_searching(by)
         return version
 
     def _skip_searching(self, by: str) -> None:
-        """Close ``gather.search`` and ``gather.snowball`` as skipped while searching is off.
+        """Close ``gather.search`` and ``gather.snowball`` as skipped (#973, H2-16a).
 
         The person's approval of the library is the decision that ends Gather, so the skips are
         made in their name through the stage machine (design rule 1 holds: nothing moves on
@@ -341,7 +345,7 @@ class ProjectFlow:
         for checkpoint in (SEARCH_CHECKPOINT, SNOWBALL_CHECKPOINT):
             try:
                 self._machine.start_drafting(checkpoint, by=by)
-                self._machine.submit(checkpoint, summary=SEARCH_OFF, by=by)
+                self._machine.submit(checkpoint, summary=SEARCH_REMOVED, by=by)
                 self._machine.approve(checkpoint, by=by)
             except Exception as exc:  # recorded, never silent; the upload approval stands
                 _log.exception("skipping %s failed", checkpoint)
@@ -360,7 +364,9 @@ class ProjectFlow:
                 return
             self._store.append(
                 "events",
-                Event(kind=GATHER_SKIPPED, stage=checkpoint, by=by, data={"reason": SEARCH_OFF}),
+                Event(
+                    kind=GATHER_SKIPPED, stage=checkpoint, by=by, data={"reason": SEARCH_REMOVED}
+                ),
             )
 
     def _approve_checkpoint(self, checkpoint: str, by: str, summary: str | None) -> int | None:
@@ -782,54 +788,6 @@ class ProjectFlow:
             )
         return machine
 
-    def approve_queries(self, by: str) -> int:
-        """Approve the latest query plan and reopen ``gather.search`` so its queries can run.
-
-        The first of the checkpoint's two reviews (SPEC §3.8): the person accepts the queries; the
-        checkpoint goes back to drafting for the searches
-        (:func:`literate.stages.search.run_searches`), and approving the checkpoint later approves
-        their results. The approval is recorded in the
-        one ``stage.reopen`` event (``queries_approved``: the plan version), so it cannot be split
-        from the transition.
-
-        Returns:
-            The approved plan version.
-
-        Raises:
-            ApprovalError: ``by`` is not a human id.
-            TransitionError: searching is switched off, ``gather.search`` is not awaiting review,
-                it has no readable plan, or the latest plan is already approved (its results are
-                what awaits review).
-        """
-        require_human(by, "approve queries", allow_auto=True)
-        require_searching(SEARCH_CHECKPOINT)
-        machine = self._machine
-        if machine.current_checkpoint != SEARCH_CHECKPOINT or machine.status != "awaiting_review":
-            raise TransitionError(
-                f"queries can be approved only while {SEARCH_CHECKPOINT} awaits review; "
-                f"the project is at {machine.current_checkpoint} ({machine.status})"
-            )
-        latest = self._store.read_latest("query_plan")
-        if latest is None:
-            raise TransitionError(f"{SEARCH_CHECKPOINT} has no query plan; run the query agent")
-        version, text = latest
-        approval = queries_approval(self._store)
-        if approval is not None and approval[0] == version:
-            raise TransitionError(
-                f"the queries of plan v{version} are already approved; their results await review"
-            )
-        try:
-            plan_from_yaml(text)
-        except QueryPlanError as exc:
-            raise TransitionError(f"plan v{version} cannot be approved: {exc}") from exc
-        machine.reopen(
-            SEARCH_CHECKPOINT,
-            note=f"queries of plan v{version} approved; run them",
-            by=by,
-            data={QUERIES_APPROVED: version},
-        )
-        return version
-
     def _export(self, by: str) -> None:
         """Write every export after the sign-off; a failure is recorded, never undoes it."""
         # deferred: the exports read the PRISMA counts, whose module imports this one
@@ -1160,12 +1118,13 @@ class ProjectFlow:
         approval = queries_approval(self._store)
         if not versions or approval is None or approval[0] != versions[-1]:
             raise TransitionError(
-                f"approve the queries first (literate approve-queries), then their results; "
-                f"{SEARCH_CHECKPOINT} awaits review of a query plan"
+                f"{SEARCH_CHECKPOINT} awaits review of a query plan whose queries were never "
+                f"approved, and {SEARCH_REMOVED}: go back to {UPLOAD_CHECKPOINT}"
             )
         if not full_runs(self._store, versions[-1]):
             raise TransitionError(
-                f"the queries of plan v{versions[-1]} have not run yet; run {SEARCH_CHECKPOINT}"
+                f"the queries of plan v{versions[-1]} never ran, and {SEARCH_REMOVED}: go back to "
+                f"{UPLOAD_CHECKPOINT}"
             )
         return versions[-1]
 

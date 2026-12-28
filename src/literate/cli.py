@@ -2,14 +2,13 @@
 
 ``new``, ``status``, ``approve``, ``send-back``, ``show`` and ``edit`` work on a project folder
 through :class:`~literate.core.flow.ProjectFlow`; ``run scoping`` runs the scoping agent on the
-selected runtime; ``run gather.search`` runs the query agent, or the approved queries after
-``approve-queries``; ``run gather.snowball`` looks up citations and runs the snowball agent;
-``run filter`` screens the library with the filter agent; ``run review`` answers the included
-papers; ``run synthesis`` drafts the report. The CLI never writes a file itself and never imports
-a vendor SDK (runtimes are built by :func:`~literate.runtime.select.make_runtime`). ``export``
-writes the PRISMA counts and diagram, BibTeX and CSV through the store; ``eval`` runs the
-evaluation on the benchmark papers (SPEC §6). Output is
-plain text, one fact per line, or one JSON object with ``--json``.
+selected runtime; ``run gather.search`` and ``run gather.snowball`` are refused with the reason
+(searching was taken out in #973); ``run filter`` screens the library with the filter agent;
+``run review`` answers the included papers; ``run synthesis`` drafts the report. The CLI never
+writes a file itself and never imports a vendor SDK (runtimes are built by
+:func:`~literate.runtime.select.make_runtime`). ``export`` writes the PRISMA counts and diagram,
+BibTeX and CSV through the store; ``eval`` runs the evaluation on the benchmark papers (SPEC §6).
+Output is plain text, one fact per line, or one JSON object with ``--json``.
 
 Exit codes: 0 success; 1 the agent ran and its checkpoint failed; 2 a usage or user error (unknown
 project, forbidden transition, bad name or file); 3 a command that is not implemented yet.
@@ -29,7 +28,6 @@ from typing import Any, TextIO, cast
 import yaml
 
 from literate import __version__
-from literate.connectors.base import searching_enabled
 from literate.core.amend import AmendError, amend_protocol
 from literate.core.answers import (
     AnswerError,
@@ -89,8 +87,6 @@ from literate.stages.guide_agent import check_draft, draft_guide
 from literate.stages.learning import check_round, start_next_round
 from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
-from literate.stages.search import queries_ready, run_query_agent, run_searches
-from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
 
 EXIT_OK = 0
@@ -238,8 +234,8 @@ def cmd_status(args: argparse.Namespace, out: Output) -> int:
     out.fact("send_back_notes", notes, f"send_back_notes: {len(notes)}")
     reason = machine.failure_reason()
     out.fact("failure_reason", reason, f"failure_reason: {reason or 'none'}")
-    search = searching_enabled()
-    out.fact("search", search, f"search: {'on' if search else 'off (papers are added by upload)'}")
+    # always off since searching was taken out (#973); the key stays, as in the API, until #974
+    out.fact("search", False, "search: off (papers are uploaded or imported)")
     pending = [f"{key} {version}" for key, version in ProjectFlow(store).pending_merges()]
     out.fact(
         "failed_merges",
@@ -303,28 +299,6 @@ def cmd_show(args: argparse.Namespace, out: Output) -> int:
     """Print the latest draft for a checkpoint (:func:`~literate.core.views.checkpoint_view`)."""
     out.extend(checkpoint_view(_open(args), _checkpoint(args.checkpoint)))
     return EXIT_OK
-
-
-def _run_snowball(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
-    """``run gather.snowball``: the citation lookups, then the snowball agent's selection."""
-    store = flow.store
-    tracker, runtime, model = _runtime(args, store)
-    outcome = run_snowball(flow, runtime, tracker, request=args.request or "", model=model)
-    out.fact("checkpoint", "gather.snowball")
-    out.fact("status", flow.machine.status)
-    out.fact("ok", outcome.ok)
-    out.fact("stop_reason", outcome.stop_reason)
-    out.fact("draft_version", outcome.draft_version)
-    out.fact("candidates", outcome.candidates)
-    out.fact("selected", outcome.selected)
-    out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
-    if outcome.ok:
-        out.fact("next", f"literate show {store.slug} gather.snowball, then approve or send-back")
-        return EXIT_OK
-    out.fact("reason", outcome.reason)
-    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
-    sys.stderr.write(f"literate: gather.snowball failed: {outcome.reason}\n")
-    return EXIT_FAILED
 
 
 def _run_synthesis(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
@@ -433,62 +407,9 @@ def _run_filter(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int
     return EXIT_FAILED
 
 
-def cmd_approve_queries(args: argparse.Namespace, out: Output) -> int:
-    """Approve the latest query plan so its queries can run (the first gather.search review)."""
-    flow = ProjectFlow(_open(args))
-    version = flow.approve_queries(by=_human(args))
-    out.fact("approved_plan", version)
-    out.fact("checkpoint", flow.machine.current_checkpoint)
-    out.fact("status", flow.machine.status)
-    out.fact("next", f"literate run {flow.store.slug} gather.search  (runs the approved queries)")
-    return EXIT_OK
-
-
-def _run_search(args: argparse.Namespace, out: Output, flow: ProjectFlow) -> int:
-    """``run gather.search``: the approved queries if their turn has come, else the query agent."""
-    store = flow.store
-    out.fact("checkpoint", "gather.search")
-    if queries_ready(flow):
-        if args.request or args.runtime or args.model:
-            raise CliError(
-                "the approved queries run without a model; --request, --runtime and --model "
-                "are for drafting a plan"
-            )
-        results = run_searches(flow)
-        out.fact("status", flow.machine.status)
-        out.fact("plan_version", results.plan_version)
-        out.fact(
-            "runs",
-            [
-                {"database": r.database, "status": r.status, "hits": r.hits, "total": r.total}
-                for r in results.runs
-            ],
-            results.summary,
-        )
-        out.fact("next", f"literate show {store.slug} gather.search, then approve or send-back")
-        return EXIT_OK
-    tracker, runtime, model = _runtime(args, store)
-    outcome = run_query_agent(flow, runtime, tracker, request=args.request or "", model=model)
-    out.fact("status", flow.machine.status)
-    out.fact("ok", outcome.ok)
-    out.fact("stop_reason", outcome.stop_reason)
-    out.fact("plan_version", outcome.plan_version)
-    out.fact("cost_usd", outcome.cost_usd, f"cost_usd: {outcome.cost_usd:.4f}")
-    if outcome.ok:
-        out.fact(
-            "next",
-            f"literate show {store.slug} gather.search, then approve-queries or send-back",
-        )
-        return EXIT_OK
-    out.fact("reason", outcome.reason)
-    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
-    sys.stderr.write(f"literate: gather.search failed: {outcome.reason}\n")
-    return EXIT_FAILED
-
-
 def cmd_run(args: argparse.Namespace, out: Output) -> int:
-    """Run the agent of a checkpoint (``scoping``, ``gather.search``, ``gather.snowball``,
-    ``filter``)."""
+    """Run the agent of a checkpoint (``scoping``, ``filter``, ``review``, ``synthesis``);
+    ``gather.search`` and ``gather.snowball`` are refused with the reason (#973)."""
     checkpoint = _checkpoint(args.checkpoint)
     runnable = ("scoping", "gather.search", "gather.snowball", "filter", "review", "synthesis")
     if checkpoint not in runnable:
@@ -512,10 +433,6 @@ def cmd_run(args: argparse.Namespace, out: Output) -> int:
         raise CliError("--max-papers is for filter and review only")
     if args.max_papers is not None and args.max_papers < 1:
         raise CliError("--max-papers must be at least 1")
-    if checkpoint == "gather.search":
-        return _run_search(args, out, flow)
-    if checkpoint == "gather.snowball":
-        return _run_snowball(args, out, flow)
     if checkpoint == "filter":
         return _run_filter(args, out, flow)
     if checkpoint == "review":
@@ -1592,13 +1509,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-papers", type=int, default=None, help="filter, review: try at most this many papers"
     )
     run_.set_defaults(func=cmd_run)
-
-    approve_queries = sub.add_parser(
-        "approve-queries", help="approve the query plan so its queries run (gather.search)"
-    )
-    approve_queries.add_argument("slug")
-    approve_queries.add_argument("--by", default=None, help="your id (default: $USER)")
-    approve_queries.set_defaults(func=cmd_approve_queries)
 
     decide = sub.add_parser("decide", help="record your screening decision on a paper (filter)")
     decide.add_argument("slug")

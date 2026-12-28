@@ -54,8 +54,6 @@ from literate.stages import (
     guide_agent,
     review,
     scoping,
-    search,
-    snowball,
     synthesis,
     synthesis_plan,
 )
@@ -606,10 +604,20 @@ def test_the_role_table_uses_the_agents_own_ids() -> None:
     assert AGENT_RUN_EVENT == AGENT_RUN
     assert criteria_trial.AGENT_ID == FILTER_AGENT and criteria_trial.CHECKPOINT == "scoping"
     ids = {
-        scoping.AGENT_ID, search.AGENT_ID, snowball.AGENT_ID, FILTER_AGENT, guide_agent.AGENT_ID,
-        FULLTEXT_AGENT, review.AGENT_ID, appraisal.AGENT_ID, synthesis_plan.PLAN_AGENT,
-        synthesis_plan.CERTAINTY_AGENT, synthesis.AGENT_ID, chat.AGENT_ID, MODEL_CHECK_AGENT,
-    }  # fmt: skip
+        scoping.AGENT_ID,
+        "query-agent",
+        "snowball-agent",
+        FILTER_AGENT,
+        guide_agent.AGENT_ID,
+        FULLTEXT_AGENT,
+        review.AGENT_ID,
+        appraisal.AGENT_ID,
+        synthesis_plan.PLAN_AGENT,
+        synthesis_plan.CERTAINTY_AGENT,
+        synthesis.AGENT_ID,
+        chat.AGENT_ID,
+        MODEL_CHECK_AGENT,
+    }  # fmt: skip  (the query and snowball agents' ids, taken out in #973, name old projects' runs)
     assert {role for role, _ in AGENT_ROLES} == ids | {"criteria-trial"}
 
 

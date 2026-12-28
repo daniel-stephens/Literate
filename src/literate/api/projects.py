@@ -17,7 +17,6 @@ from pydantic import BaseModel, Field
 
 from literate.api import jobs
 from literate.api.context import ApiContext, InputError
-from literate.connectors.base import searching_enabled
 from literate.core.flow import ProjectFlow, require_searching
 from literate.core.machine import ApprovalError, StageMachine, TransitionError
 from literate.core.model_changes import model_change_facts
@@ -29,7 +28,6 @@ from literate.core.store_api import Store
 from literate.core.synthesis_plan import require_plan
 from literate.core.views import checkpoint_view
 from literate.ingest.upload import UploadError, library_summary, submit_library
-from literate.stages.search import queries_ready
 
 API_ACTOR = "literate-api"
 """The ``by`` on the project-creation transitions the API makes itself (never approvals)."""
@@ -40,7 +38,9 @@ HEARTBEAT_SECONDS = 15.0
 PING = "event: ping\ndata: \n\n"
 """The heartbeat: a named event without an id, so the browser's ``Last-Event-ID`` is unchanged."""
 RUNNABLE = ("gather.search", "gather.snowball", "filter", "review", "synthesis")
-"""Checkpoints the generic run route runs; ``scoping`` has its own route (question files)."""
+"""Checkpoints the generic run route takes; ``scoping`` has its own route (question files). The
+two search steps are refused with the reason they were taken out (#973,
+:func:`~literate.core.flow.require_searching`), not as unknown."""
 
 
 class NewProject(BaseModel):
@@ -110,7 +110,8 @@ def status_view(store: Store) -> dict[str, Any]:
         "model_changes": model_change_facts(costs),
         "send_back_notes": machine.send_back_notes(machine.current_checkpoint),
         "failure_reason": machine.failure_reason(),
-        "search": searching_enabled(),
+        # always False since searching was taken out (#973); the web still reads it until #974
+        "search": False,
         "failed_merges": [
             f"{key} {version}" for key, version in ProjectFlow(store).pending_merges()
         ],
@@ -227,8 +228,9 @@ def start_job(
 
 
 def run_agent_job(ctx: ApiContext, slug: str, checkpoint: str, body: RunAgent) -> dict[str, Any]:
-    """``POST …/{checkpoint}/run`` (202): run a later checkpoint's agent (or the approved
-    queries) as a background job. Checks run under the write lock before anything is written."""
+    """``POST …/{checkpoint}/run`` (202): run a later checkpoint's agent as a background job.
+    Checks run under the write lock before anything is written; ``gather.search`` and
+    ``gather.snowball`` are always refused (409, #973)."""
     checkpoint = checkpoint_name(checkpoint)
     if checkpoint == "scoping":  # defensive: the scoping route is registered first
         raise InputError("run scoping with POST /projects/{slug}/checkpoints/scoping/run")
@@ -251,15 +253,6 @@ def run_agent_job(ctx: ApiContext, slug: str, checkpoint: str, body: RunAgent) -
             )
         if checkpoint == "synthesis":
             require_plan(project.store)  # H8-6: systematic reviews need an approved plan
-        if checkpoint == "gather.search" and queries_ready(project):
-            if body.request or body.runtime or body.model:
-                raise InputError(
-                    "the approved queries run without a model; request, runtime and model "
-                    "are for drafting a plan"
-                )
-            return start_job(
-                ctx, project.store, "run gather.search", jobs.SEARCHES_RUN, {}, stage=checkpoint
-            )
         ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
         args = jobs.choice(
             body.runtime,
