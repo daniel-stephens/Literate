@@ -1,0 +1,95 @@
+"""Query help in Gather (#958, SPEC §3.8): the query agent drafts one query per database for the
+person to run there themselves. No database is called here, with searching on or off.
+
+The contract, as SPEC §3.8 "Query help" gives it (the rows of ``docs/port/routes.md`` come
+with the handlers, #961):
+
+``GET /projects/{slug}/query-help`` (read, at any time)
+    :class:`QueryHelpView`: the databases on offer and the latest plan, or ``null``.
+``POST /projects/{slug}/query-help/run`` (write, 202 with the job)
+    :class:`DraftQueries`: draft a plan for the picked databases, or revise the latest one. A
+    revision starts from the saved plan's concepts and keywords and keeps every query a person
+    wrote (#595's rules, :func:`~literate.core.queryplan.keep_own_queries`).
+``PUT /projects/{slug}/query-help`` (write, 200)
+    :class:`QueryHelpEdit`: the person's edits, saved as the next version at once (no job, no
+    LLM). A 409 when ``base_version`` is not the latest version.
+
+Writes are taken at ``gather.upload`` only, as imports are, and are refused (409) while a job of
+the project is queued or running. A query-help plan is its own versioned file
+(``searches/help.vNNN.yaml``), never ``gather.search``'s plan.
+
+- A draft or revision never moves the stage machine, also when it fails: a library drafting or
+  awaiting review is the same after the job, so optional help cannot hold up its approval.
+- ``databases`` (the picks) are the databases the agent writes for. A revision with fewer picks
+  drops the agent's queries on the unpicked ones and keeps every query a person wrote, picked or
+  not. A ``PUT`` may add a query on any catalogue database; it does not change the picks.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from literate.api.gather import PlanEdit
+from literate.core.databases import DATABASES, DatabaseInfo
+
+NOT_RUN_HERE = (
+    "No query is run here: run each one in its database yourself, then bring the results in as "
+    "its export note says."
+)
+"""Said with every plan: query help writes queries; it never checks them in a database."""
+
+
+class DraftQueries(BaseModel):
+    """Body of ``POST …/query-help/run``: the databases to draft for and the person's
+    instructions (a revision's "what to change")."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    databases: list[str] = Field(min_length=1)
+    """Ids of :data:`~literate.core.databases.DATABASES`, stored in the plan as its picks; an
+    unknown or repeated id is refused (422) before any job."""
+    request: str = Field(default="", max_length=4000)
+    runtime: str | None = None
+    model: str | None = None
+
+    @field_validator("databases")
+    @classmethod
+    def _known_once(cls, value: list[str]) -> list[str]:
+        unknown = sorted(set(value) - DATABASES.keys())
+        if unknown:
+            raise ValueError(f"unknown database {', '.join(unknown)}")
+        if len(set(value)) != len(value):
+            raise ValueError("a database is picked twice")
+        return value
+
+
+class QueryHelpEdit(PlanEdit):
+    """Body of ``PUT …/query-help``: the plan edit of ``gather.search`` (queries changed, added
+    or removed, and the whole list of concepts when given) plus the version it was made on."""
+
+    base_version: int = Field(ge=1)
+
+
+class PlanVersion(BaseModel):
+    """The latest plan as :class:`QueryHelpView` gives it: the
+    :class:`~literate.core.queryplan.QueryPlan` fields (each query's ``check`` is ``null``),
+    with its version."""
+
+    version: int = Field(ge=1)
+    plan: dict[str, Any]
+    """A :class:`~literate.core.queryplan.QueryPlan` as JSON: ``concepts``, ``queries``,
+    ``perspectives``, ``notes``, ``databases`` (the picks) and ``by`` (who wrote the version)."""
+
+
+class QueryHelpView(BaseModel):
+    """Body of ``GET …/query-help``."""
+
+    databases: list[DatabaseInfo]
+    """Every database on offer, in order; labels and notes live only here."""
+    plan: PlanVersion | None
+    """The latest plan, or ``None`` before the first draft."""
+    not_run_here: str = NOT_RUN_HERE
+    can_write: bool
+    """Whether drafting and saving are taken now (the project is at ``gather.upload``)."""

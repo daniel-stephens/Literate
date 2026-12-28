@@ -11,11 +11,12 @@ import { NEEDS_CHECK } from "../../components/focus";
 import { api, type ProjectStatus } from "../../api";
 import EvidencePanel, { type AnswerInput } from "./EvidencePanel";
 import { Working } from "../../PaperUpload";
+import LoadingWork from "../../components/LoadingWork";
 import PaperReview from "./PaperReview";
 import { CostEstimate } from "../../CostEstimate";
 import { useLoad } from "../../data/useLoad";
 import { useJob } from "../../useJob";
-import { Blockers, Chips, Steps, count, typing } from "../../Workbench";
+import { Blockers, Chips, MoreCounts, Steps, count, typing } from "../../Workbench";
 import {
   CHECK_WORDS,
   REVIEW_CHIPS,
@@ -281,7 +282,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
         {error}
       </p>
     ) : (
-      <p className="quiet">Loading the answers…</p>
+      <LoadingWork text="Loading the answers…" />
     );
   }
 
@@ -488,14 +489,16 @@ function Progress({ rows, facts, ready }: { rows: ReviewRow[]; facts: ReviewFact
           },
         ]}
       />
-      <div className="screen-totals" aria-label="Quote checks">
-        <span className="tally include">{tally.exact} exact</span>
-        <span className="tally include">{tally.fuzzy} close match</span>
-        <span className="tally unsure">{tally.wrong_page} wrong page</span>
-        <span className="tally exclude">{tally.not_found} not found</span>
-        <span className="tally">{tally.none} not reported</span>
-        <span className="tally">{tally.people} checked by people</span>
-      </div>
+      <MoreCounts label="Quote checks">
+        <div className="screen-totals" aria-label="Quote checks">
+          <span className="tally include">{tally.exact} exact</span>
+          <span className="tally include">{tally.fuzzy} close match</span>
+          <span className="tally unsure">{tally.wrong_page} wrong page</span>
+          <span className="tally exclude">{tally.not_found} not found</span>
+          <span className="tally">{tally.none} not reported</span>
+          <span className="tally">{tally.people} checked by people</span>
+        </div>
+      </MoreCounts>
       {cal && cal.compared > 0 && (
         <div className="calibration" aria-label="Calibration result">
           <p>

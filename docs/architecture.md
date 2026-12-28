@@ -1253,8 +1253,18 @@ next-step box gives way to one line on what to do and a trail of scoping's three
 through, Check the draft, Approve); **Edit protocol** is in the head of the protocol it edits
 (`ProtocolDocument`'s `actions` slot); and the decision bar is one line, `.dock.slim`: Approve
 scoping, the note for the agent, Send back, with "Your approval is recorded with your name." under
-it. Every other state and stage keeps the next-step box and the two-row bar. The styles are in
-`StageView.css`.
+it. The other states and stages keep the next-step box and the two-row bar, except the three below.
+The styles are in `StageView.css`.
+
+### Review, Appraisal and Synthesis: the work first (#964)
+
+These three stages (`WORK_FIRST` in `StageView.tsx`) open on the paper, the judgements or the report.
+The title and the stage's progress are one line, the page's steps are a line of text with their counts
+folded (`MoreCounts`), and the next-step box is left out once there is something to check. What still
+blocks approval is said in the decision bar (`.dock.work`), beside Approve: the page draws `Blockers`
+as before, and `DecisionSlot` (`Workbench.tsx`) says where; without a slot it is drawn on the page, as
+on Filter. While the page loads, `LoadingWork` keeps its room; Synthesis draws the report together with the plan,
+the certainty and the reporting details above it, once each has loaded or failed to.
 
 ### The agent panel with a draft to check (H14-1f, #836)
 
@@ -1463,6 +1473,21 @@ file cannot be read), and `POST
 /projects/{slug}/gaps/decide` records a decision (`{by, version, gap, decision, note?}`). The
 search-strategy appendix has a "Gap analysis" section: each gap, its terms and what was decided,
 or that the file could not be read.
+
+## Query help (`literate.core.databases`, `literate.stages.query_help`, #958, #960)
+
+Beside Upload, with searching on or off and never as a checkpoint, the query agent drafts queries a
+person runs in each database themselves (the owner's request of 2026-12-28). The databases on offer,
+each with its label, syntax notes, field tags, export notes and query rules (`wildcard`,
+`plain_words`, `max_query`), are `literate.core.databases.DATABASES`. `run_query_help` gives the
+agent the adopted protocol, the picked databases with their notes and, for a revision, the saved
+plan's concepts and the person's own queries. The agent has no tool and calls no database. Its
+output is checked against the picked databases' rules (a query for each, one each, no `*` where a
+database takes none, plain words where it reads no operators, Google Scholar within 256
+characters), and the plan is written as the next `query_help` version (`searches/help.vNNN.yaml`),
+apart from `gather.search`'s plan, keeping the person's queries by #595's rules. A run, ok or
+failed, records a `query_help.drafted` or `query_help.failed` event and never moves the stage
+machine; it is taken at `gather.upload` only.
 
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 

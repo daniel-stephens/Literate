@@ -25,3 +25,56 @@
 /* the decision bar stays over what scrolls under it: the answer grids' sticky first column and
    head (z-index 1 to 3, index.css) were drawn over its Approve button (#855) */
 .stage-scroll > .dock { z-index: 4; }
+
+/* ---- Review, Appraisal and Synthesis: the work first (#964) ---- */
+
+/* the title and the progress on one line, or on two where the column is too narrow for both; the
+   line keeps its height while the progress loads */
+.stage-head.one-line { align-items: center; flex-wrap: wrap; min-height: 3.5rem; padding-block: 0.6rem; }
+.stage-head.one-line h1 { font-size: 1.3rem; white-space: nowrap; }
+.stage-head.one-line .stage-progress { flex: 0 1 22rem; flex-direction: row; align-items: center; gap: 0.75rem; min-width: min-content; margin: 0; animation: settle 180ms ease; }
+.stage-head.one-line .stage-progress-line { flex: none; }
+.stage-head.one-line .stage-progress-bar { flex: 1; min-width: 2rem; height: 0.35rem; }
+.stage-column:has(> .stage-head.one-line) > .stage-scroll { padding-top: 0.9rem; }
+
+/* the steps are a line of text, not a box; their counts open under it */
+.review-page, .appraisal-page { gap: 0.75rem; }
+.review-page .screen-progress, .appraisal-page .screen-progress { flex-flow: row wrap; align-items: center; gap: 0.3rem 1.25rem; padding: 0; border: 0; background: none; }
+.review-page .screen-steps, .appraisal-page .screen-steps { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; font-size: 0.875rem; }
+.review-page .screen-steps li, .appraisal-page .screen-steps li { align-items: center; gap: 0.4rem; }
+.review-page .screen-steps li > span:last-child, .appraisal-page .screen-steps li > span:last-child { flex-flow: row wrap; gap: 0 0.4rem; }
+.review-page .screen-steps .gather-n, .appraisal-page .screen-steps .gather-n { width: 1.3rem; height: 1.3rem; font-size: 0.6875rem; }
+.review-page .calibration { flex-basis: 100%; border: 0; padding: 0; font-size: 0.875rem; }
+.review-page .calibration p { margin: 0; }
+.more-counts { font-size: 0.8125rem; color: var(--ink-soft); }
+.more-counts[open] { flex-basis: 100%; }
+.more-counts > summary { cursor: pointer; font-weight: 600; }
+.more-counts > summary:hover { color: var(--accent); }
+.more-counts[open] > :not(summary) { margin: 0.4rem 0 0; animation: settle 180ms ease; }
+
+/* the answers and the judgements stand on the page itself, not in a box in it */
+.review-page > .grid-card:not(.full), .appraisal-page > .grid-card { padding: 0; border: 0; background: none; border-radius: 0; }
+.review-page .workspace-paper { height: calc(100vh - 25.5rem); min-height: 18rem; }
+
+/* the bar stays at the bottom also when the work above it is short, so it does not move with it */
+.stage-scroll:has(> .dock.work) { display: flex; flex-direction: column; }
+.stage-scroll:has(> .dock.work) > :not(.dock) { flex: none; width: 100%; }
+.stage-scroll > .dock.work { flex: none; margin-top: auto; }
+
+/* the decision bar: Approve where it was, what is left beside it, then the note */
+.dock.work { align-items: center; gap: 0.35rem 1.1rem; padding-block: 0.65rem; }
+.stage-scroll > :has(+ .dock.work) { padding-bottom: 1rem; }
+.dock.work .decide-col { flex: none; gap: 0.15rem; }
+.dock.work .dock-note { font-size: 0.75rem; max-width: 15rem; }
+.dock.work .dock-left { flex: 1 1 14rem; min-width: 0; }
+/* beside the docked chat there is less room: the note takes a row of its own */
+.dock.work .return { flex: 1 1 18rem; min-width: 0; max-width: none; align-items: center; }
+.dock.work .send-back { gap: 0; }
+.dock.work .send-back input { font-size: 0.8125rem; }
+.dock-left .readiness { padding: 0; border: 0; background: none; gap: 0; font-size: 0.8125rem; line-height: 1.35; animation: settle 180ms ease; }
+.dock-left .readiness.ok { color: var(--ok); }
+.dock-left .readiness ul { padding: 0; list-style: none; }
+
+.loading-work { min-height: calc(100vh - 20rem); padding-top: 0.5rem; }
+
+@keyframes settle { from { opacity: 0; } }

@@ -44,6 +44,12 @@ export function importSummary(report: ImportReport): string {
   );
 }
 
+/** A search to fill the import form in with: what the person ran, and where. */
+export interface SearchToImport {
+  source: string;
+  query: string;
+}
+
 interface Props {
   slug: string;
   person: string;
@@ -51,11 +57,13 @@ interface Props {
   canImport: boolean;
   /** Upload awaits review: an import reopens it (as an upload does), so say so first. */
   reopens?: boolean;
+  /** Fill the form in with this search and move to it; a new object fills it in again. */
+  search?: SearchToImport | null;
   /** The library changed on the server. */
   onChanged: () => void;
 }
 
-export default function ImportExport({ slug, person, canImport, reopens = false, onChanged }: Props) {
+export default function ImportExport({ slug, person, canImport, reopens = false, search = null, onChanged }: Props) {
   const [imports, setImports] = useState<ImportRun[] | null>(null);
   const [missing, setMissing] = useState<{ run_id: string; reason: string }[]>([]);
   const [reload, setReload] = useState(0);
@@ -71,6 +79,28 @@ export default function ImportExport({ slug, person, canImport, reopens = false,
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const fileField = useRef<HTMLInputElement>(null);
+  const [filled, setFilled] = useState<SearchToImport | null>(null);
+  // not while an import is sent: its end empties the form. What that import did, or why it was
+  // refused, stays on screen until the next one
+  if (search !== null && search !== filled && !busy) {
+    setFilled(search);
+    setSource(search.source);
+    setQuery(search.query);
+    setSourceType("database");
+    // what was said of another search, its file above all, does not go with this one; only the person
+    // knows its date
+    setFile(null);
+    setPlatform("");
+    setLimits("");
+    setFilters("");
+    setSearchedOn("");
+  }
+  useEffect(() => {
+    const field = fileField.current;
+    if (filled === null || field === null) return;
+    field.value = "";
+    field.focus(); // which also brings the form into view
+  }, [filled]);
   const named = useCanAct(person);
 
   useEffect(() => {

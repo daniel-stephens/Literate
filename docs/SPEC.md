@@ -155,6 +155,26 @@ numbers: output is a page map, `[{page: 1, text: …}, …]`. Metadata extractio
 | review | Calibration on a few papers, then an answer per paper × question with quote + page; quote check runs automatically | Verify or edit answers; failed quote checks always shown first | `answers.jsonl` |
 | synthesis | Themes, gaps and contradictions per question; draft report with citations | Edit and sign off | `reports/*`, PRISMA counts, BibTeX, CSV |
 
+**Query help (#958, the owner's request of 2026-12-28):** beside Upload, with searching on or off and
+never as a checkpoint, the query agent drafts from the adopted protocol the concept blocks (keywords
+and synonyms per concept), the perspectives the queries leave out, and one query per database the
+person picks, in that database's own syntax. No database is called and no query is checked here: the
+person runs each query, exports the results and adds the file with "Import a database export". The
+databases on offer, with each one's label, syntax notes, field tags and export notes, are
+`literate.core.databases.DATABASES`, including ones with no connector (Web of Science, Google Scholar).
+A plan is a `QueryPlan` (each query's `check` null) with `databases` (the picks) and `by`, kept as
+`searches/help.vNNN.yaml`, apart from `gather.search`'s plan. Routes (`literate.api.query_help`):
+`GET /projects/{slug}/query-help` (the databases, the latest plan or null, `not_run_here` and `can_write`, at any time);
+`POST /projects/{slug}/query-help/run` (202, a job: `{databases, request}`, drafting, or revising from
+the saved plan's keywords and keeping the person's own queries as in #595); `PUT
+/projects/{slug}/query-help` (the `gather.search` plan edit body plus `base_version`, saved as the next
+version at once; 409 when a newer version exists). Drafting and saving are taken at `gather.upload`
+only, and refused while a job of the project runs. A draft or revision never moves the stage
+machine, also when it fails, so it cannot hold up approving the library. A revision with fewer picks
+drops the agent's queries on the unpicked databases and keeps every query a person wrote; a save may
+add a query on any listed database without changing the picks. Some databases have no export of a
+result list; each one's export note says how to bring its papers in instead.
+
 **Quote check:** normalise whitespace, hyphenation and ligatures, then exact match on the cited page, then
 fuzzy match (ratio ≥ 0.9) on the cited page ±1. Result: `exact`, `fuzzy`, `wrong_page`, `not_found`.
 `not_found` answers can never be auto-approved.

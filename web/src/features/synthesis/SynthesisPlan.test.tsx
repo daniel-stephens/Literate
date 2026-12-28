@@ -120,7 +120,7 @@ describe("Synthesis plan (systematic)", () => {
     const calls = server(state);
     render(<Page />);
     expect(await screen.findByTestId("synthesis-blocked")).toHaveTextContent(`The report waits for the synthesis plan: ${BLOCKED}`);
-    expect(screen.getByRole("button", { name: "Write the report" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Write the report" })).toBeDisabled();
     expect(within(await plan()).getByText(/No plan yet/)).toBeInTheDocument();
     state.view = view({ latest: { version: 1, plan: PLAN } });
     await userEvent.click(screen.getByRole("button", { name: "Draft the plan with the agent" }));
@@ -202,8 +202,8 @@ describe("Synthesis plan (systematic)", () => {
     server({ view: view({ blocked: null, latest: { version: 1, plan: PLAN }, approved: APPROVED }) });
     render(<Page />);
     expect(await screen.findByText("Plan v1, approved by dana on 2026-12-13, after data extraction.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Write the report" })).toBeEnabled(); // the page is drawn
     expect(screen.queryByRole("button", { name: /Approve plan/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Write the report" })).toBeEnabled();
     expect(screen.queryByTestId("synthesis-blocked")).not.toBeInTheDocument();
   });
 
@@ -211,7 +211,7 @@ describe("Synthesis plan (systematic)", () => {
     server({ view: view({ blocked: null, latest: { version: 2, plan: PLAN }, approved: APPROVED }) });
     render(<Page />);
     expect(await screen.findByText("Plan v2 is not approved; v1 is the approved plan.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve plan v2" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Approve plan v2" })).toBeEnabled();
   });
 });
 
