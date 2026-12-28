@@ -284,6 +284,7 @@ def run_query_help(
         TransitionError: as :func:`check_writable`.
         ValueError: as :func:`picked`.
         QueryPlanError: the saved plan cannot be read, so the person's queries cannot be kept.
+        BriefMissingError: the project has no brief (from :func:`build_task`).
         Nothing is written in any of these cases.
     """
     protocol_version = check_writable(flow)
