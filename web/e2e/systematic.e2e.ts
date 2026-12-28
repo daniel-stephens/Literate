@@ -11,6 +11,28 @@ const SECOND = process.env.LITERATE_E2E_SECOND_USER ?? "lee";
 
 const QUESTION = "How accurately do LLMs read long documents?";
 
+/** The query help on Gather (#963): a query for each of two databases, revised on request, and one of
+ * them taken to the import form. Nothing is run here, and the library can go on without it. */
+async function searchQueries(page: Page, form: Locator): Promise<void> {
+  const help = page.getByRole("region", { name: "Search queries" });
+  await expect(help.getByRole("button", { name: "Draft the queries" })).toBeDisabled();
+  for (const database of ["Scopus", "PubMed"]) await help.getByRole("checkbox", { name: database, exact: true }).check();
+  await help.getByRole("button", { name: "Draft the queries" }).click();
+  await expect(help.getByText("No query is run here", { exact: false })).toBeVisible();
+  await expect(help.getByText('TITLE-ABS-KEY((LLM* OR "language model*") AND', { exact: false })).toBeVisible();
+  await expect(help.getByText('"language model*"[tiab]', { exact: false })).toBeVisible();
+  // a revision starts from the saved picks
+  await help.getByText("Change the databases or ask for a revision").click();
+  await expect(help.getByRole("checkbox", { name: "Scopus", exact: true })).toBeChecked();
+  await help.getByRole("textbox", { name: "What should change (optional)" }).fill("Add foundation models.");
+  await help.getByRole("button", { name: "Revise the queries" }).click();
+  await expect(help.getByText('"language model*" OR "foundation model*"', { exact: false })).toBeVisible();
+  await help.getByRole("button", { name: /^Import results of the .*Scopus/ }).click();
+  await expect(form.getByRole("textbox", { name: "Source" })).toHaveValue("Scopus");
+  await expect(form.getByRole("textbox", { name: "Query, exactly as run" })).toHaveValue(/foundation model/);
+  await expect(page.getByRole("button", { name: "Next: screen the papers" })).toBeEnabled();
+}
+
 /** A list of terms and their definitions as ``{term: definition}``. */
 async function terms(list: Locator): Promise<Record<string, string>> {
   const keys = await list.getByRole("term").allInnerTexts();
@@ -113,6 +135,7 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
     .setInputFiles(["alpha.pdf", "beta.pdf", "gamma.pdf"].map((name) => FIXTURES + name));
   await expect(library.getByText("3 added", { exact: true })).toBeVisible();
   const form = page.getByRole("form", { name: "Import a database export" });
+  await searchQueries(page, form);
   await form.getByRole("button", { name: "Export file" }).setInputFiles(FIXTURES + "ieee.ris");
   await form.getByRole("textbox", { name: "Source" }).fill("IEEE Xplore");
   await form.getByRole("textbox", { name: "Date of the search" }).fill("2026-12-01");
