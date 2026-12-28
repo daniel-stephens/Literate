@@ -1294,6 +1294,9 @@ def test_the_truncation_rules_name_the_database_and_cover_every_one() -> None:
         ({"arxiv": "x"}, "agent", ApprovalError, "human id"),
         ({}, HUMAN, QueryPlanError, "no queries"),
         ({"nowhere": "x"}, HUMAN, QueryPlanError, "unknown database"),
+        # #958: query help's databases without a connector never reach gather.search's plan
+        ({"web_of_science": "TS=(x)"}, HUMAN, QueryPlanError, "unknown database 'web_of_science'"),
+        ({"google_scholar": "x"}, HUMAN, QueryPlanError, "unknown database 'google_scholar'"),
         ({"arxiv": "   "}, HUMAN, QueryPlanError, "the query for arxiv is empty"),
     ],
 )
@@ -1310,6 +1313,19 @@ def test_bad_edits_write_nothing(
     with pytest.raises(error, match=match):
         edit_query_plan(flow, queries, by=by, provider=Provider())
     assert flow.store.read("events") == events
+    assert flow.store.list_versions("query_plan") == [1]
+
+
+def test_an_added_query_on_a_database_without_a_connector_is_refused(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    """#958: an added query (``PlanChanges``) on Web of Science is refused like an unknown one."""
+    from literate.stages.search import PlanChanges, QueryChange
+
+    _planned(flow, tracker)
+    edit = PlanChanges(queries=(QueryChange(database="web_of_science", query="TS=(x)"),))
+    with pytest.raises(QueryPlanError, match="unknown database 'web_of_science'"):
+        edit_query_plan(flow, edit, by=HUMAN, provider=Provider())
     assert flow.store.list_versions("query_plan") == [1]
 
 

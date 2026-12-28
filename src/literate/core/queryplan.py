@@ -28,6 +28,7 @@ from pydantic import (
 )
 
 from literate.connectors.base import FACTORIES, strip_doi
+from literate.core.databases import DATABASES
 from literate.core.models import PaperRecord
 
 MAX_CONCEPTS = 8
@@ -112,9 +113,12 @@ class PlannedQuery(_Frozen):
 
     @model_validator(mode="after")
     def _known_database(self) -> PlannedQuery:
-        if self.database not in FACTORIES:
+        """Any database of :data:`~literate.core.databases.DATABASES`: query help (#958) drafts
+        for databases with no connector too. ``gather.search`` still takes only the connectors'
+        (its agent's output schema and :func:`~literate.stages.search.edit_query_plan`)."""
+        if self.database not in DATABASES:
             raise ValueError(
-                f"unknown database {self.database!r}; expected one of {', '.join(FACTORIES)}"
+                f"unknown database {self.database!r}; expected one of {', '.join(DATABASES)}"
             )
         return self
 
@@ -125,7 +129,7 @@ class QueryPlan(_Frozen):
     protocol_version: int = Field(ge=1)
     concepts: tuple[Concept, ...] = Field(min_length=1, max_length=MAX_CONCEPTS)
     queries: tuple[PlannedQuery, ...] = Field(
-        min_length=1, max_length=len(FACTORIES) * MAX_QUERIES_PER_DATABASE
+        min_length=1, max_length=len(DATABASES) * MAX_QUERIES_PER_DATABASE
     )
     notes: Text | None = None
     perspectives: tuple[Perspective, ...] = Field(default=(), max_length=MAX_PERSPECTIVES)
@@ -136,6 +140,12 @@ class QueryPlan(_Frozen):
     """Share of seeds found by at least one query; ``None`` without seeds or checks."""
     missed_seeds: tuple[str, ...] = ()
     """Seeds no query found."""
+    databases: tuple[str, ...] = ()
+    """Query help (#958): the databases the person picked, the ones the agent drafts for; empty
+    in a ``gather.search`` plan."""
+    by: str | None = None
+    """Query help (#958): who wrote this version, the agent's id or the person's; ``None`` in a
+    ``gather.search`` plan."""
 
     @model_validator(mode="after")
     def _distinct_queries(self) -> QueryPlan:
@@ -152,6 +162,9 @@ class QueryPlan(_Frozen):
                 f"at most {MAX_QUERIES_PER_DATABASE} queries on a database; more on "
                 f"{', '.join(crowded)}"
             )
+        unknown = sorted(set(self.databases) - DATABASES.keys())
+        if unknown or len(set(self.databases)) != len(self.databases):
+            raise ValueError(f"databases must be distinct ids of {', '.join(DATABASES)}")
         return self
 
 
