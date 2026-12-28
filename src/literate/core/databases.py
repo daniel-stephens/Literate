@@ -28,10 +28,20 @@ class DatabaseInfo(BaseModel):
     """Field tags and limits a query may use, each with what it searches."""
     export: str
     """How to export the results for "Import a database export", or why there is no export."""
+    wildcard: bool = True
+    """Whether a trailing ``*`` truncates; where not, the agent writes the word forms in full."""
+    plain_words: bool = False
+    """Whether the search reads plain words only (no AND, OR, NOT or brackets)."""
+    max_query: int | None = None
+    """The longest query the search reads in full, when it cuts longer ones."""
 
 
-def _info(id: str, label: str, syntax: str, fields: tuple[str, ...], export: str) -> DatabaseInfo:
-    return DatabaseInfo(id=id, label=label, syntax=syntax, fields=fields, export=export)
+def _info(
+    id: str, label: str, syntax: str, fields: tuple[str, ...], export: str, **rules: object
+) -> DatabaseInfo:
+    return DatabaseInfo.model_validate(
+        {"id": id, "label": label, "syntax": syntax, "fields": fields, "export": export, **rules}
+    )
 
 
 DATABASES: dict[str, DatabaseInfo] = {
@@ -130,6 +140,8 @@ DATABASES: dict[str, DatabaseInfo] = {
             "No bulk export: results are saved one at a time (Cite or My library). Add Google "
             "Scholar's papers by uploading their PDFs, or save them in a reference manager and "
             "import its RIS export.",
+            wildcard=False,
+            max_query=256,
         ),
         _info(
             "arxiv",
@@ -155,6 +167,7 @@ DATABASES: dict[str, DatabaseInfo] = {
                 "Filters on the results page: publication year, type, language, open access",
             ),
             "From the results page, Export as RIS.",
+            wildcard=False,
         ),
         _info(
             "semantic_scholar",
@@ -164,6 +177,8 @@ DATABASES: dict[str, DatabaseInfo] = {
             ("Filters on the results page: year, field of study, publication type",),
             "No bulk export of a result list. Save papers to a library and export it as "
             "BibTeX, or upload the papers' PDFs.",
+            wildcard=False,
+            plain_words=True,
         ),
         _info(
             "crossref",
@@ -173,6 +188,8 @@ DATABASES: dict[str, DatabaseInfo] = {
             ("Filters on the results page: publication year, type",),
             "No export of a result list from the search page. Upload the papers' PDFs, or save "
             "them in a reference manager and import its RIS export.",
+            wildcard=False,
+            plain_words=True,
         ),
     )
 }
