@@ -201,4 +201,3 @@ def test_drafting_is_refused_outside_gather_upload_and_for_unknown_databases(
     tracker = CostTracker(early.store, budget_usd=5)
     with pytest.raises(TransitionError, match="gather.upload"):
         run_query_help(early, FakeRuntime([], tracker), tracker, ["scopus"])
-
