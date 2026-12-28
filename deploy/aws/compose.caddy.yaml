@@ -1,0 +1,36 @@
+# Caddy for the single server on AWS (deploy/aws/Caddyfile): the only service on the internet.
+#
+#   docker compose -f deploy/aws/compose.caddy.yaml --env-file deploy/aws/.env up -d
+name: literate-caddy
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      LITERATE_HOST: ${LITERATE_HOST:?set LITERATE_HOST (the IP inside sslip.io)}
+      LITERATE_IP: ${LITERATE_IP:?set LITERATE_IP}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - proxy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+networks:
+  proxy:
+    external: true
+    name: literate-proxy

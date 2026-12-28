@@ -46,3 +46,9 @@ web/*.tsbuildinfo
 web/test-results/
 web/playwright-report/
 eval/pdfs/
+
+# Terraform state and providers for deploy/aws (local state; keep it, never commit it)
+deploy/aws/terraform/.terraform/
+deploy/aws/terraform/terraform.tfstate*
+deploy/aws/terraform/*.tfvars
+deploy/aws/.env

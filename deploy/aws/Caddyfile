@@ -1,0 +1,36 @@
+# Caddy for one production stack reached by its IP address (docs/DEPLOY.md, "Single server on AWS
+# by IP"). LITERATE_HOST is the IP inside sslip.io (e.g. 3-90-1-2.sslip.io), a name that resolves to
+# the IP itself, so Let's Encrypt can issue a real certificate without a domain. LITERATE_IP is the
+# bare address: a visit to it is sent on to the HTTPS name.
+# Environment variables: LITERATE_HOST, LITERATE_IP. No contact email is sent to Let's Encrypt.
+
+{$LITERATE_HOST} {
+	log {
+		output stdout
+		format json
+	}
+
+	# Match MAX_UPLOAD_BYTES (50 MB) plus request overhead before bodies reach Django.
+	request_body {
+		max_size 55MB
+	}
+
+	# Server-sent events: disable buffering and idle read timeout so live updates stream cleanly.
+	handle /api/projects/*/events {
+		reverse_proxy literate-prod-web:8000 {
+			flush_interval -1
+			transport http {
+				read_timeout 0
+			}
+		}
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy literate-prod-web:8000
+	}
+}
+
+http://{$LITERATE_IP} {
+	redir https://{$LITERATE_HOST}{uri} permanent
+}
