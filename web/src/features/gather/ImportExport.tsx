@@ -80,21 +80,26 @@ export default function ImportExport({ slug, person, canImport, reopens = false,
   const [done, setDone] = useState<string | null>(null);
   const fileField = useRef<HTMLInputElement>(null);
   const [filled, setFilled] = useState<SearchToImport | null>(null);
-  if (search !== null && search !== filled) {
+  // not while an import is sent: its end empties the form. What that import did, or why it was
+  // refused, stays on screen until the next one
+  if (search !== null && search !== filled && !busy) {
     setFilled(search);
     setSource(search.source);
     setQuery(search.query);
     setSourceType("database");
-    // what was said of another search does not go with this one; only the person knows its date
+    // what was said of another search, its file above all, does not go with this one; only the person
+    // knows its date
+    setFile(null);
     setPlatform("");
     setLimits("");
     setFilters("");
     setSearchedOn("");
-    setError(null);
-    setDone(null);
   }
   useEffect(() => {
-    if (filled !== null) fileField.current?.focus(); // which also brings the form into view
+    const field = fileField.current;
+    if (filled === null || field === null) return;
+    field.value = "";
+    field.focus(); // which also brings the form into view
   }, [filled]);
   const named = useCanAct(person);
 

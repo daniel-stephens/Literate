@@ -84,6 +84,7 @@ describe("importing a database export (H8-2)", () => {
     await userEvent.type(within(form).getByLabelText("Limits (optional)"), "2020-");
     await userEvent.type(within(form).getByLabelText("Filters (optional)"), "RCT");
     await userEvent.selectOptions(within(form).getByLabelText("Type of source (optional)"), "website");
+    await userEvent.upload(within(form).getByLabelText("Export file"), new File(["x"], "pubmed.nbib"));
     const scopus = { source: "Scopus", query: 'TITLE-ABS-KEY("long document")' };
     rerender(<ImportExport {...props} search={scopus} />);
     expect(within(form).getByLabelText("Source")).toHaveValue("Scopus");
@@ -91,7 +92,12 @@ describe("importing a database export (H8-2)", () => {
     expect(within(form).getByLabelText("Type of source (optional)")).toHaveValue("database");
     for (const field of ["Date of the search", "Platform (optional)", "Limits (optional)", "Filters (optional)"])
       expect(within(form).getByLabelText(field)).toHaveValue("");
-    expect(within(form).getByLabelText("Export file")).toHaveFocus();
+    const file = within(form).getByLabelText<HTMLInputElement>("Export file");
+    expect(file).toHaveFocus();
+    // the other search's file must not be imported under this one's name
+    expect(file.files).toHaveLength(0);
+    await userEvent.type(within(form).getByLabelText("Date of the search"), "2026-01-02");
+    expect(within(form).getByRole("button", { name: "Import" })).toBeDisabled();
     // the person can change it, and a redraw does not undo that
     await userEvent.type(within(form).getByLabelText("Query, exactly as run"), " AND x");
     rerender(<ImportExport {...props} search={scopus} person="lee" />);
@@ -100,6 +106,32 @@ describe("importing a database export (H8-2)", () => {
     rerender(<ImportExport {...props} search={{ ...scopus }} />);
     expect(within(form).getByLabelText("Query, exactly as run")).toHaveValue(scopus.query);
     expect(calls.filter((c) => c.method === "POST")).toEqual([]); // nothing is imported by it
+  });
+
+  it("fills in a search picked while an import is sent only once that import has ended", async () => {
+    server();
+    let end = () => {};
+    const sent = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (init?.method === "POST") await new Promise<void>((resolve) => (end = resolve));
+      return sent(url, init);
+    });
+    const props = { slug: "demo", person: "dana", canImport: true, onChanged: () => {} };
+    const { rerender } = render(<ImportExport {...props} />);
+    const form = await screen.findByRole("form", { name: "Import a database export" });
+    await userEvent.upload(within(form).getByLabelText("Export file"), new File(["x"], "pubmed.nbib"));
+    await userEvent.type(within(form).getByLabelText("Source"), "PubMed");
+    await userEvent.type(within(form).getByLabelText("Query, exactly as run"), "llm");
+    await userEvent.type(within(form).getByLabelText("Date of the search"), "2026-01-02");
+    await userEvent.click(within(form).getByRole("button", { name: "Import" }));
+    await within(form).findByRole("button", { name: "Importing…" });
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "POST")).toBe(true));
+    rerender(<ImportExport {...props} search={{ source: "Scopus", query: "long document" }} />);
+    expect(within(form).getByLabelText("Source")).toHaveValue("PubMed");
+    end();
+    await waitFor(() => expect(within(form).getByLabelText("Source")).toHaveValue("Scopus"));
+    expect(within(form).getByLabelText("Query, exactly as run")).toHaveValue("long document");
+    expect(screen.getByText(/^Imported pubmed.nbib/)).toBeInTheDocument(); // what the import did is still said
   });
 
   it("needs the file, source, query and date before it imports", async () => {
