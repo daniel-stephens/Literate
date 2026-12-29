@@ -1153,8 +1153,8 @@ it `StageView` renders the line of facts (`.facts`, a group named "About this re
 status, protocol version, papers, spent, the LLM pill, Members), the stages as a list down the left
 (`.rail`) and the work area (`.stage-column`). They are grid items of `.workspace` because `.stage` is
 `display: contents`, so the state stays in `StageView`. Under 880px the stages are a row above the
-work area, and at any width the header wraps (the account group goes under the name) instead of
-running over; `web/e2e/narrow.e2e.ts` checks both in an 860px window. The accent (teal) marks
+work area. The header is one line at every width, the account's controls in its Menu (#1038);
+`web/e2e/narrow.e2e.ts` checks both. The accent (teal) marks
 highlights and "your turn"; failures, warnings in words and exclude decisions use `--bad` (red), so
 an exclude never looks like an include. The logo, "All reviews" and the review cards on the home page are links (`linkProps`), so
 a review opens in a new tab. The web UI loads no font from another host.
