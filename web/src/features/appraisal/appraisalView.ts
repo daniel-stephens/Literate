@@ -118,7 +118,7 @@ export function quoteFact(tool: AppraisalTool, record: AppraisalRecord, report: 
 }
 
 /** A person's own judgement while it is being written. */
-export interface Draft {
+export interface OverrideDraft {
   judgement: string;
   reason: string;
   quote: string;
@@ -126,14 +126,14 @@ export interface Draft {
 }
 
 /** Whether the answer chosen in ``draft`` must carry a quote. */
-export const needsQuote = (tool: AppraisalTool, draft: Draft | null): boolean =>
+export const needsQuote = (tool: AppraisalTool, draft: OverrideDraft | null): boolean =>
   tool.answers.find((a) => a.id === draft?.judgement)?.needs_quote ?? false;
 
 /** Whether the person has typed or chosen anything of their own in ``draft``. */
-export const isTyped = (draft: Draft | null): boolean => draft !== null && (draft.judgement !== "" || draft.reason.trim() !== "");
+export const isTyped = (draft: OverrideDraft | null): boolean => draft !== null && (draft.judgement !== "" || draft.reason.trim() !== "");
 
 /** A draft that starts from what a person had decided before; ``page`` when that had none. */
-export const draftOf = (earlier: AppraisalEarlier, page: number): Draft => ({
+export const draftOf = (earlier: AppraisalEarlier, page: number): OverrideDraft => ({
   judgement: earlier.judgement,
   reason: earlier.reason,
   quote: earlier.quote ?? "",

@@ -1,12 +1,12 @@
 // The Appraisal page study by study (#1026): the studies, the paper in hand at the quote, and the
 // study's judgements beside it, each confirmed or changed where it stands. The columns are the Review
 // workspace's (index.css, `.workspace-columns`): the list, or the drop-down where there is no room.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppraisalStudy, AppraisalTool, Paper } from "../../api";
 import PaperSource from "../../PaperSource";
 import WorkList, { WorkPicker, type WorkItem } from "../../components/WorkList";
 import { CellFace, JudgementFacts, OverrideForm, StartFrom } from "./Judgement";
-import { criterionOf, draftOf, inToolOrder, isGap, isOpen, isTyped, needsQuote, quoteFact, studyMark, studyState, type Draft, type OverrideInput, type Ref } from "./appraisalView";
+import { criterionOf, draftOf, inToolOrder, isGap, isOpen, isTyped, needsQuote, quoteFact, studyMark, studyState, type OverrideDraft, type OverrideInput, type Ref } from "./appraisalView";
 
 interface Props {
   slug: string;
@@ -42,10 +42,11 @@ export default function StudyReview({ rows, study, ...rest }: Props) {
     onEditing(editing);
     return () => onEditing(false);
   }, [editing, onEditing]);
-  const items: WorkItem[] = rows.map((s) => {
+  // a study with no judgement has nothing to show here: the table says it is not appraised
+  const items = useMemo<WorkItem[]>(() => rows.filter((s) => s.judgements.length > 0).map((s) => {
     const state = studyMark(s);
     return { id: s.study_id, title: title(s), note: null, needs: s.judgements.some(isOpen), flags: { problem: "● ⚠ ", needs: "● ", done: "", none: "" }[state.mark], ...state };
-  });
+  }), [rows, title]);
   // focus on the judgement in hand: here, not in the panes, which are drawn anew for another study
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false); // a save from the panes takes its button away, and the focus with it
@@ -72,9 +73,7 @@ export default function StudyReview({ rows, study, ...rest }: Props) {
     const records = inToolOrder(tool, next);
     onChoose({ study: id, item: (records.find(isOpen) ?? records[0])?.item_id ?? "" });
   };
-  // a study with no judgement has nothing to show here: the table says it is not appraised
-  const open = items.filter((_, i) => rows[i].judgements.length > 0);
-  const picker = { items: open, chosen: study.study_id, held: editing || busy, onChoose: choose };
+  const picker = { items, chosen: study.study_id, held: editing || busy, onChoose: choose };
   return (
     <div className="paper-workspace" ref={box}>
       <WorkPicker one="study" many="studies" {...picker} />
@@ -115,7 +114,7 @@ function StudyPanes({
 }) {
   const records = inToolOrder(tool, study);
   const record = records.find((r) => r.item_id === item) ?? records[0];
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<OverrideDraft | null>(null);
   const [taken, setTaken] = useState<string | null>(null); // another report of the study, for a quote
   const [unsaved, setUnsaved] = useState<string | null>(null); // why the server refused the person's own
   const [shownPage, setShownPage] = useState(1);

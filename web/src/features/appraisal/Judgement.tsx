@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { AppraisalRecord, AppraisalTool, Paper } from "../../api";
 import { CHECK_HELP, CHECK_WORDS } from "../../reviewView";
-import { failed, isGap, isOpen, needsQuote, type Draft, type OverrideInput } from "./appraisalView";
+import { failed, isGap, isOpen, needsQuote, type OverrideDraft, type OverrideInput } from "./appraisalView";
 
 /** What a judgement rests on, to read: the answer, its reason, its quote and the quote's check, who
  * made it, and what a person had decided before this draft (#395), with `start` under that. */
@@ -107,8 +107,8 @@ export function OverrideForm({
   /** The study's reports; the quote is from one of them. */
   reports: string[];
   papers: Map<string, Paper>;
-  draft: Draft;
-  onDraft: (draft: Draft | null) => void;
+  draft: OverrideDraft;
+  onDraft: (draft: OverrideDraft | null) => void;
   /** The report on show, which a quote is taken from. */
   report: string;
   onReport: (id: string) => void;

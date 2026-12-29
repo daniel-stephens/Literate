@@ -4,7 +4,7 @@
 // Choosing an answer finds its quote in the paper; text selected there can become a person's quote.
 // An agent answer on a calibration paper stays hidden until the person answers or asks to see it
 // (SPEC §2 rule 5).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSteadyOrder } from "../../components/steadyOrder";
 import WorkList, { WorkPicker, type WorkItem } from "../../components/WorkList";
 import { Correction, Note, type AnswerInput } from "./EvidencePanel";
@@ -22,6 +22,9 @@ interface Actions {
   onSave: (cell: CellRef, input: AnswerInput) => Promise<string | null>;
 }
 
+const paperId = (r: ReviewRow) => r.paper.id;
+const needsPerson = (r: ReviewRow) => r.needsYou;
+
 /** The workspace over ``rows``; the first paper that needs the person opens first. */
 export default function PaperReview({
   rows: given,
@@ -37,7 +40,7 @@ export default function PaperReview({
   /** Told the paper on show, and null when none is any more. */
   onPaper?: (paper: PaperOnScreen | null) => void;
 } & Actions) {
-  const rows = useSteadyOrder(given, (r) => r.paper.id, (r) => r.needsYou, needsFirst);
+  const rows = useSteadyOrder(given, paperId, needsPerson, needsFirst);
   // pinned once: a save must not move the person to whichever paper needs them next
   const [chosen, setChosen] = useState(() => (rows.find((r) => r.needsYou) ?? rows[0])?.paper.id ?? null);
   const [locked, setLocked] = useState(false); // an open edit holds the paper in place
@@ -73,15 +76,15 @@ export default function PaperReview({
     onPaper?.({ id, title, withheld });
     return () => onPaper?.(null);
   }, [id, title, withheld, onPaper]);
-  if (!row) return null;
-  const items: WorkItem[] = rows.map((r) => ({
+  const items = useMemo<WorkItem[]>(() => rows.map((r) => ({
     id: r.paper.id,
     title: r.paper.title,
     note: r.paper.year ? `${r.paper.year}` : null,
     needs: r.needsYou,
     flags: `${r.needsYou ? "● " : ""}${r.cells.some((c) => c.failed && !c.blind) ? "⚠ " : ""}`,
     ...paperState(r),
-  }));
+  })), [rows]);
+  if (!row) return null;
   return (
     <div className="paper-workspace" ref={workspace}>
       <WorkPicker one="paper" items={items} chosen={row.paper.id} held={held} onChoose={setChosen} />

@@ -13,7 +13,7 @@
 // person's own judgement; a study's design can be corrected, with a reason, from its row.
 import "./AppraisalPage.css";
 import { useCanAct, useRunWait, cannot } from "../../access";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useSteadyOrder } from "../../components/steadyOrder";
 import { useVisibleRows } from "../../components/visibleRows";
 import {
@@ -44,7 +44,7 @@ import {
   studyState,
   toolItems,
   withGaps,
-  type Draft,
+  type OverrideDraft,
   type OverrideInput,
   type Ref,
 } from "./appraisalView";
@@ -64,6 +64,9 @@ interface Props {
   onChanged: () => void;
 }
 
+
+const studyId = (s: AppraisalStudy) => s.study_id;
+const needsPerson = (s: AppraisalStudy) => s.judgements.some(isOpen);
 
 /** Whether the CSS shows ``box``: not `display: none`, itself or around it. */
 const onScreen = (box: HTMLElement | null) => (box?.getClientRects().length ?? 0) > 0;
@@ -126,7 +129,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   }, [notice]);
 
   const studies = useMemo(() => view?.studies.map(withGaps) ?? [], [view]);
-  const rows = useSteadyOrder(studies, (s) => s.study_id, (s) => s.judgements.some(isOpen), soonest);
+  const rows = useSteadyOrder(studies, studyId, needsPerson, soonest);
   // a grid of thousands of studies draws only the rows near its view (H14-3b). The study whose cell
   // opened the panel (or that was chosen last) stays drawn while it is open and after: the panel
   // gives focus back to that cell when it closes (#762), even after stepping or confirming on to
@@ -151,7 +154,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   // beside the grid: what was chosen, else the first that needs the person
   const inHand = find(chosen) ?? find(queue.find((q) => q.open) ?? queue[0] ?? null);
   const beside = inHand && { study: inHand.study.study_id, item: inHand.record.item_id };
-  const title = (study: AppraisalStudy) => papers.get(study.primary_report)?.title ?? study.primary_report;
+  const title = useCallback((study: AppraisalStudy) => papers.get(study.primary_report)?.title ?? study.primary_report, [papers]);
 
   /** The next (or previous) judgement after ``from`` that a person has not confirmed. */
   function neighbour(from: Ref | null, direction: 1 | -1, among = queue): Ref | null {
@@ -764,7 +767,7 @@ function JudgementPanel({
   const [shownPage, setShownPage] = useState(1);
   const gap = isGap(record);
   // an item the agent could not judge opens on the person's own judgement
-  const [editing, setEditing] = useState<Draft | null>(
+  const [editing, setEditing] = useState<OverrideDraft | null>(
     (gap || startEditing) && editable ? { judgement: "", reason: "", quote: record.quote ?? "", page: record.page ?? 1 } : null,
   );
   const [refused, setRefused] = useState<string | null>(null);
