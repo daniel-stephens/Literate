@@ -762,16 +762,43 @@ describe("Review page, paper by paper", () => {
     return (await screen.findByRole("button", { name: question })).closest("li") as HTMLElement;
   }
 
-  it("opens on the first paper that needs the person, and every paper can be reached in title order", async () => {
+  it("opens on the first paper that needs the person, and every paper can be reached", async () => {
     server("awaiting_review", { ...ANSWERED, checks_due: ["p-two Q1"] });
     await open();
     const picker = screen.getByRole("combobox", { name: "Paper" });
-    expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toEqual(["⚠ LongBench paper", "● ⚠ Second paper"]);
+    expect(within(picker).getAllByRole("option").map((o) => o.textContent)).toEqual(["● ⚠ Second paper", "⚠ LongBench paper"]);
     expect(picker).toHaveValue("p-two");
-    expect(screen.getByRole("button", { name: "Next →" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "← Previous" }));
+    expect(screen.getByRole("button", { name: "← Previous" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Next →" }));
     expect(picker).toHaveValue("p-long");
     expect(screen.getByRole("region", { name: "Answers for LongBench paper" })).toBeInTheDocument();
+  });
+
+  it("goes to the next answer that needs the person, from the line of what blocks approval (#1013)", async () => {
+    server("awaiting_review", { ...ANSWERED, checks_due: ["p-long Q2", "p-two Q1"] });
+    await open();
+    const list = within(screen.getByRole("region", { name: "Paper list" }));
+    expect(list.getAllByRole("button").map((b) => b.textContent)).toHaveLength(2);
+    const next = within(screen.getByRole("region", { name: "Before you approve" })).getByRole("button", { name: "Go to the next" });
+    await userEvent.click(next);
+    expect(screen.getByRole("region", { name: "Answers for LongBench paper" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Which task family/ })).toHaveFocus();
+    await userEvent.click(next);
+    expect(screen.getByRole("region", { name: "Answers for Second paper" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Which benchmark/ })).toHaveFocus();
+    // an open edit holds the paper, and so the button
+    await userEvent.click(within(await row("Second", /Which benchmark/)).getByRole("button", { name: "Edit" }));
+    expect(next).toBeDisabled();
+    expect(list.getByRole("button", { name: /LongBench/ })).toBeDisabled();
+    expect(screen.getByText("Save or cancel your edit to change paper.")).toBeInTheDocument();
+  });
+
+  it("opens the next answer's evidence from the summary table (#1013)", async () => {
+    server("awaiting_review", { ...ANSWERED, checks_due: ["p-two Q1"] });
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Summary table" }));
+    await userEvent.click(screen.getByRole("button", { name: "Go to the next" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Second paper");
   });
 
   it("shows the paper beside its answers with the chosen answer's quote found", async () => {

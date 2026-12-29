@@ -5,7 +5,7 @@
 // text at the cited page, with Verify, Correct and Not reported. Approve and Send back stay in the
 // decision dock; this page says what still blocks approval.
 import { useCanAct, useRunWait, cannot } from "../../access";
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useVisibleRows } from "../../components/visibleRows";
 import { NEEDS_CHECK } from "../../components/focus";
 import { api, type ProjectStatus } from "../../api";
@@ -147,11 +147,7 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
   const anyNeeds = rows.some((r) => r.needsYou);
   const shownChip: ReviewChip = chip ?? (anyNeeds ? "needs" : "all");
   const shown = rows.filter((r) => rowMatches(r, shownChip));
-  // the workspace reaches every paper and keeps its place, whatever a save changes
-  const byTitle = useMemo(
-    () => [...rows].sort((x, y) => x.paper.title.localeCompare(y.paper.title) || x.paper.id.localeCompare(y.paper.id)),
-    [rows],
-  );
+  const [asked, setAsked] = useState(0); // clicks on "Go to the next", paper by paper
   const openRow = open ? rows.find((r) => r.paper.id === open.paper) ?? null : null;
   const openCell = openRow?.cells.find((c) => c.question.id === open?.question) ?? null;
 
@@ -329,6 +325,13 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
           named={named}
           busy={busy}
           running={jobId !== null}
+          next={
+            anyNeeds && (
+              <button type="button" className="link" disabled={editOpen || busy} onClick={() => (layout === "papers" ? setAsked((n) => n + 1) : step(1))}>
+                Go to the next
+              </button>
+            )
+          }
           onRun={() => {
             setSaid(null);
             api
@@ -380,7 +383,8 @@ export default function ReviewPage({ slug, person, status, revision, onChanged, 
           )}
           {layout === "papers" ? (
             <PaperReview
-              rows={byTitle}
+              rows={rows}
+              asked={asked}
               onEditing={setEditOpen}
               // kept mounted behind another stage, its paper is not on screen
               onPaper={active ? onPaper : undefined}
@@ -520,6 +524,7 @@ function Controls({
   named,
   busy,
   running,
+  next,
   onRun,
   onSubmit,
 }: {
@@ -530,6 +535,8 @@ function Controls({
   named: boolean;
   busy: boolean;
   running: boolean;
+  /** Opens the next answer that needs the person, when one does. */
+  next: ReactNode;
   onRun: () => void;
   onSubmit: () => void;
 }) {
@@ -543,7 +550,7 @@ function Controls({
         `${count(ready.calibration.length, "calibration paper")} not answered by the agent or not checked by you`,
       ready.due.length > 0 && `${count(ready.due.length, "answer")} ${ready.due.length === 1 ? "needs" : "need"} your check`,
     ].filter(Boolean) as string[];
-    return <Blockers blockers={blockers} ready="Every included paper is answered and every required check is done." />;
+    return <Blockers blockers={blockers} ready="Every included paper is answered and every required check is done." action={next} />;
   }
   if (status.status === "approved") return null;
   const waiting = ready.calibration.length > 0 && answered > 0;
@@ -566,6 +573,7 @@ function Controls({
             Submit my review
           </button>
         )}
+        {next}
       </div>
       {!ready.allByPerson && (
         <p className="hint">Or answer every question yourself: once each one has your answer, you can submit without the agent.</p>

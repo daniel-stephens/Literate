@@ -109,6 +109,25 @@ describe("PaperReview", () => {
     expect(screen.getByText("Earlier")).toBeInTheDocument();
   });
 
+  it("lists what needs the person first, and keeps every place when a save changes a paper's state (#1013)", async () => {
+    const at = (id: string, more: Partial<Cell> = {}): ReviewRow => ({ ...row(id), cells: [{ ...cell, ...more }], needsYou: more.needsYou ?? false });
+    const list = () => within(screen.getByRole("region", { name: "Paper list" })).getAllByRole("button").map((b) => b.textContent);
+    const show = (rows: ReviewRow[]) => (
+      <PaperReview rows={rows} slug="demo" person="dana" editable named busy={false} onVerify={async () => null} onSave={async () => null} />
+    );
+    const { rerender } = render(show([at("a"), at("b", { needsYou: true }), at("c", { needsYou: true })]));
+    expect(list()).toEqual(["Paper b1 to check", "Paper c1 to check", "Paper aAnswered by the agent"]);
+    const mine: Partial<Cell> = { answer: { ...cell.answer!, source: "person", verified_by: "dana" } };
+    rerender(show([at("a"), at("b", mine), at("c", { needsYou: true })]));
+    expect(list()).toEqual(["Paper bChecked by dana", "Paper c1 to check", "Paper aAnswered by the agent"]);
+    await userEvent.click(screen.getByRole("button", { name: /^Paper c/ }));
+    expect(screen.getByRole("region", { name: "Answers for Paper c" })).toBeInTheDocument();
+    // a run ended: a paper that starts to need the person comes to the top
+    rerender(show([at("a", { needsYou: true }), at("b", mine), at("c", { needsYou: true })]));
+    expect(list().map((words) => words?.slice(0, 7))).toEqual(["Paper a", "Paper c", "Paper b"]);
+    expect(screen.getByRole("region", { name: "Answers for Paper c" })).toBeInTheDocument();
+  });
+
   it("holds the paper while a save is on its way, so a refusal is seen beside its answer", () => {
     render(workspace({ busy: true }));
     const nav = screen.getByRole("navigation", { name: "Papers" });

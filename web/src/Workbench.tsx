@@ -36,7 +36,7 @@ export function Steps({ steps }: { steps: Step[] }) {
 
 /** What still blocks approval (one line each), or that nothing does: beside Approve when the
  * decision bar has room for it, else on the page. */
-export function Blockers({ blockers, ready }: { blockers: string[]; ready: string }) {
+export function Blockers({ blockers, ready, action }: { blockers: string[]; ready: string; action?: ReactNode }) {
   const slot = useContext(DecisionSlot);
   const box = (
     <section className={`readiness${blockers.length === 0 ? " ok" : ""}`} aria-label="Before you approve">
@@ -47,7 +47,7 @@ export function Blockers({ blockers, ready }: { blockers: string[]; ready: strin
       ) : (
         <>
           <p>
-            <strong>Before you can approve:</strong>
+            <strong>Before you can approve:</strong> {action}
           </p>
           <ul>
             {blockers.map((b) => (

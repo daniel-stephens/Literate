@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   findQuote,
   locateQuote,
+  needsFirst,
   nextCell,
+  paperState,
   pieces,
   quoteFragments,
   reviewFacts,
@@ -10,6 +12,9 @@ import {
   reviewRows,
   rowMatches,
   type AnswerFact,
+  type Cell,
+  type PaperState,
+  type ReviewRow,
 } from "./reviewView";
 
 const QUESTIONS = [
@@ -191,5 +196,38 @@ describe("findQuote", () => {
       { text: "d", mark: true },
       { text: "ef", mark: false },
     ]);
+  });
+});
+
+describe("paperState and needsFirst (#1013)", () => {
+  const answer = (more: Partial<AnswerFact> = {}): AnswerFact => ({
+    paper_id: "p", question_id: "Q1", answer: "x", found: true, quote: "q", page: 1, quote_check: "exact", by: "review-agent", verified_by: null, source: "agent", ...more,
+  });
+  const cell = (more: Partial<Cell> = {}): Cell => ({
+    question: { id: "Q1", text: "?", answer_type: "text", categories: [] }, answer: answer(), needsYou: false, failed: false, blind: false, again: false, ...more,
+  });
+  const paper = (title: string, ...cells: Cell[]): ReviewRow => ({
+    paper: { id: title, title }, cells, inSample: false, needsYou: cells.some((c) => c.needsYou), failed: cells.some((c) => c.failed), hasNote: false, chatWithheld: false,
+  });
+  const by = (name: string) => cell({ answer: answer({ source: "person", verified_by: name }) });
+  const failed = { failed: true, needsYou: true, answer: answer({ quote_check: "not_found" }) };
+
+  it.each<[string, ReviewRow, PaperState]>([
+    ["what is due", paper("a", cell({ needsYou: true }), cell()), { mark: "needs", words: "1 to check" }],
+    ["a failed quote check", paper("a", cell(failed), cell({ needsYou: true })), { mark: "problem", words: "Quote: not found · 2 to check" }],
+    ["a failed check a person has dealt with", paper("a", cell({ failed: true, answer: answer({ quote_check: "not_found", source: "person", verified_by: "dana" }) })), { mark: "done", words: "Checked by dana" }],
+    ["a hidden answer, without its failed check", paper("a", cell({ ...failed, blind: true })), { mark: "needs", words: "Calibration · answer first" }],
+    ["an earlier answer to give again", paper("a", cell({ needsYou: true, blind: true, again: true })), { mark: "needs", words: "Calibration · answer again" }],
+    ["no answer", paper("a", cell({ answer: null })), { mark: "none", words: "Not answered yet" }],
+    ["some answers", paper("a", cell({ answer: null }), cell()), { mark: "none", words: "1 of 2 answered" }],
+    ["the agent's answers, none due", paper("a", cell(), cell()), { mark: "none", words: "Answered by the agent" }],
+    ["some checked", paper("a", by("dana"), cell()), { mark: "none", words: "1 of 2 checked" }],
+    ["two people", paper("a", by("dana"), by("lee")), { mark: "done", words: "Checked by dana and lee" }],
+    ["more people", paper("a", by("dana"), by("lee"), by("kim")), { mark: "done", words: "Checked by dana and 2 others" }],
+  ])("says %s", (_, row, state) => expect(paperState(row)).toEqual(state));
+
+  it("does not tell a hidden failed check by the paper's place", () => {
+    const rows = [paper("b", cell({ ...failed, blind: true })), paper("a", cell({ needsYou: true, blind: true })), paper("0", cell())];
+    expect(needsFirst(rows).map((r) => r.paper.title)).toEqual(["a", "b", "0"]);
   });
 });
