@@ -119,9 +119,6 @@ LITERATE_IMAGE=literate:prod
 LITERATE_ENV_FILE=.env.prod
 LITERATE_WEB_WORKERS=2
 LITERATE_WORKER_CONCURRENCY=2
-# Only lets Scoping's Explore pilot counts reach the databases (Gather no longer searches, #973)
-LITERATE_SEARCH=on
-
 POSTGRES_DB=literate
 POSTGRES_USER=literate
 POSTGRES_PASSWORD=<prod-db-password>
@@ -143,11 +140,6 @@ LITERATE_KEY_SECRET=<prod-key-secret>
 # API keys passed into both web and worker via env_file
 OPENAI_API_KEY=<key>
 # ANTHROPIC_API_KEY=<optional>
-# OPENALEX_EMAIL=<optional>
-# SEMANTIC_SCHOLAR_API_KEY=<optional>
-# PUBMED_API_KEY=<optional>
-# IEEE_API_KEY=<optional>
-# SCOPUS_API_KEY=<optional>
 ```
 
 ### `.env.staging`
@@ -156,9 +148,6 @@ LITERATE_IMAGE=literate:staging
 LITERATE_ENV_FILE=.env.staging
 LITERATE_WEB_WORKERS=2
 LITERATE_WORKER_CONCURRENCY=2
-# Only lets Scoping's Explore pilot counts reach the databases (Gather no longer searches, #973)
-LITERATE_SEARCH=on
-
 POSTGRES_DB=literate
 POSTGRES_USER=literate
 POSTGRES_PASSWORD=<staging-db-password>
@@ -170,13 +159,12 @@ DJANGO_ALLOWED_HOSTS=staging.<domain>
 OPENAI_API_KEY=<key>
 ```
 
-`LITERATE_SEARCH=on` now only lets Scoping's Explore run a one-query pilot count on the
-databases: Gather's search and citation-searching steps were taken out on 2026-12-28 (#973), and
-researchers import the export of each search they run themselves (query help drafts the queries).
-The pilots send a query, and no paper, to OpenAlex, arXiv, PubMed, Semantic Scholar or Crossref
-(the optional keys and `OPENALEX_EMAIL` above raise their rate limits); the "Where your papers go"
-page lists them. The connectors and this switch go in #974. Change it in the `.env` file and
-restart the web and worker services together.
+There is no database search setting any more: the server calls no bibliographic database. Gather's
+search and citation-searching steps (#973), then the connectors, Scoping's pilot counts and the
+`LITERATE_SEARCH` switch (#974), were taken out on 2026-12-28. Researchers run each search
+themselves (query help drafts the queries) and import its export. A `LITERATE_SEARCH` line or a
+database key (`OPENALEX_EMAIL`, `IEEE_API_KEY`, `SCOPUS_API_KEY` and the like) left in an `.env`
+file is ignored.
 
 ### `deploy/caddy/.env`
 ```bash
@@ -255,8 +243,8 @@ researchers that feedback may be emailed to the admin.
 The page "Where your papers go" (`/data-use`, linked from the header and the log-in page; its
 content needs a login) tells researchers where their papers and questions are sent. The server
 builds it from its own settings at each request: the model providers it can run with and their
-hosts (`OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` change them), what each stage sends, the
-databases searches go to (only with `LITERATE_SEARCH=on`), where files are kept, and two settings
+hosts (`OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` change them), what each stage sends, that no
+paper data and no query is sent to any database (#974), where files are kept, and two settings
 that exist only for this page. Before researchers get access, confirm your organisation's rules on
 sending unpublished material to a model provider and put them in `LITERATE_DATA_POLICY`
 (SPEC §7 release gates):

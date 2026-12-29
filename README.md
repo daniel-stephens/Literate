@@ -60,8 +60,9 @@ to $2.24 with gpt-4.1; not every run reached the report, and they predate guide 
 rounds and the blind check, which add calls. Cost grows with the number of papers; a local LLM costs
 nothing.
 
-**Not in this version.** Literate does not search the databases or snowball citations (taken out
-on 2026-12-28): papers come in by upload, or from the export of a search you ran yourself. Rapid reviews exist as settings only.
+**Not in this version.** Literate does not search the databases or snowball citations, and calls
+no bibliographic database at all (the search steps and then the connectors were taken out on
+2026-12-28, #973 and #974): papers come in by upload, or from the export of a search you ran yourself. Rapid reviews exist as settings only.
 
 ### A systematic review
 
@@ -200,7 +201,8 @@ answer and overturn is recorded as the logged-in account (H12-3): there is no na
 adjudicator, say) logs in as themselves. `adduser` refuses names kept for the agents and the CLI
 (`agent`, `auto`, `system`, `…-agent`, `literate-cli`).
 
-Layout: `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}` (see `docs/SPEC.md` §3),
+Layout: `src/literate/{core,runtime,tools,stages,ingest,export,api}` (see `docs/SPEC.md` §3; the
+`connectors` package was taken out in #974),
 `tests/` mirrors it. API keys are read from the environment or a git-ignored `.env` (AGENTS.md §5):
 `make server`, `make web` and `make eval` source `.env` (plain `KEY=value` lines) as shell, so the file
 wins over your shell.
@@ -346,16 +348,13 @@ installs the UI's pinned packages (`npm ci`; Node 22.22+ or 24.15+, which the pi
 jsdom need); `make check` runs its lint, build and tests too.
 
 Each review has its own configuration on the Project page, saved in the project's `config.yaml`:
-the runtime and model every agent in the review uses, and the databases searches and citation
-lookups may call. The Databases bar under it says how many answered their last test; **Test all** runs a
-one-record live search on each, and **Manage…** opens the list to choose them and test one. The CLI reads the same file; `--runtime` and `--model` override it for one run. API
-keys stay in the server's `.env`. While searching is switched off (the default, see step 3 above)
-the web UI's Gather page shows the Upload step alone, its **Next: screen the papers** approves the
-library and moves on to Filter, and the Project page shows no database panel.
+the runtime and model every agent in the review uses, and its budget. The CLI reads the same file;
+`--runtime` and `--model` override it for one run. API keys stay in the server's `.env`.
 
 **Not sure what to review?** In the scoping chat, say what interests you and press **Explore**: the
-agent proposes a few directions, each with a quick search showing roughly how much has been
-published and some example papers. **Draft this** turns one into a protocol. A draft also lists
+agent proposes a few directions, each with a search query you could start from (no search is run:
+the quick paper counts went with the database connectors, #974). **Draft this** turns one into a
+protocol. A draft also lists
 suggested questions and criteria, kept out of the protocol until you **+ Add** them.
 
 **Your own LLM.** The Project page shows whether the review's LLM connection is active; **Change…**
@@ -367,9 +366,8 @@ Ollama the test says so. Server defaults: `LITERATE_LOCAL_BASE_URL`, `LITERATE_L
 `LITERATE_LOCAL_API_KEY` if the server wants one (sent only to the default address, never to
 an address typed in on the page).
 
-The Gather page runs all three gather steps: upload your PDFs, have the agent draft and pilot-test a
-query per database, approve the queries, run them and approve the results, then look up references
-and citing papers and approve the agent's selection.
+The Gather page is the upload step: add your PDFs and approve the library (the search and
+citation-searching steps were taken out, #973, and the database connectors with them, #974).
 At Upload, **Import a database export** takes the export of a search you ran yourself (RIS, PubMed
 `.nbib`, BibTeX or CSV) with the source, the query exactly as run and the date of the search, and
 optionally the platform, limits, filters and type of source. Duplicates are merged and counted, and

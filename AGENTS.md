@@ -172,7 +172,7 @@ worktree).
 - **Python 3.11+**, package `literate` under `src/`, managed with `uv` (fall back to `pip` + `venv` if `uv`
   is unavailable). Dependencies pinned in `pyproject.toml`.
 - **Frontend:** `web/`, React + TypeScript + Vite. Keep it small; no global state library until needed.
-- **Layout:** `src/literate/{core,runtime,tools,stages,connectors,ingest,export,api}`, `tests/` mirrors it.
+- **Layout:** `src/literate/{core,runtime,tools,stages,ingest,export,api}`, `tests/` mirrors it.
   The Django server is `src/literate_server/` with its tests in `tests/server/` (SPEC §3.10); `literate`
   never imports `literate_server` or Django; `src/literate/api` holds the routes' logic, which the
   Django server declares (FastAPI was removed in H10-6b).

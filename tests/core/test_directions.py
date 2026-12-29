@@ -53,4 +53,56 @@ def test_draft_request_carries_the_direction() -> None:
     direction = directions_from_output({"directions": [ONE, ONE]}, "").directions[0]
     text = draft_request(direction)
     assert "Which benchmarks test long-document reasoning?" in text and "Scope: narrow" in text
-    assert "Pilot query the person saw counts for: long-context benchmark" in text
+    assert "Suggested search query: long-context benchmark" in text
+
+
+STORED_WITH_PILOTS = """\
+request: something on LLMs
+directions:
+- id: D1
+  title: Angle 1
+  review_question: How is angle 1 studied?
+  finds: What angle 1 finds.
+  helps: Researchers choosing a benchmark.
+  scope: medium
+  query: long context angle1
+  pilot:
+    database: semantic_scholar
+    total: 2000
+    examples:
+    - id: semantic_scholar-1-0
+      title: Paper 0
+      year: 2024
+      venue: null
+      doi: null
+      url: null
+      abstract: xxxx…
+    reason: null
+- id: D2
+  title: Angle 2
+  review_question: How is angle 2 studied?
+  finds: What angle 2 finds.
+  helps: Researchers choosing a benchmark.
+  scope: broad
+  query: long context angle2
+  pilot:
+    database: null
+    total: null
+    examples: []
+    reason: 'searching is switched off: papers are added by upload'
+notes: null
+"""
+"""A directions version as the code before #974 wrote it: one pilot that ran, one that did not."""
+
+
+def test_a_direction_stored_with_a_pilot_still_loads() -> None:
+    # #974 took the pilot searches out with no migration: old pilots read as they were written
+    loaded = directions_from_yaml(STORED_WITH_PILOTS)
+    first, second = loaded.directions
+    assert first.query == "long context angle1"
+    assert first.pilot is not None and first.pilot.database == "semantic_scholar"
+    assert first.pilot.total == 2000 and first.pilot.examples[0].title == "Paper 0"
+    assert second.pilot is not None and second.pilot.total is None
+    assert "switched off" in (second.pilot.reason or "")
+    assert directions_from_yaml(directions_to_yaml(loaded)) == loaded
+    assert "Suggested search query: long context angle2" in draft_request(second)

@@ -30,10 +30,7 @@ def test_running_a_search_step_is_refused(
     assert backend.open("demo").read("events") == before  # nothing recorded
 
 
-def test_approving_upload_over_the_api_goes_to_filter(
-    backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("LITERATE_SEARCH", "on")  # the old switch opens nothing any more
+def test_approving_upload_over_the_api_goes_to_filter(backend: ApiBackend, tmp_path: Path) -> None:
     flow = ProjectFlow.create(tmp_path, "upl", "Upload only", "scoping")
     to_filter(flow, [PaperRecord(id="p-one", title="An uploaded paper")])
     flow.go_back("gather.upload", "one more paper", by=HUMAN)
@@ -56,16 +53,15 @@ def test_approving_an_empty_library_is_refused(backend: ApiBackend, tmp_path: Pa
     assert flow.machine.current_checkpoint == "gather.upload"
 
 
-@pytest.mark.parametrize("switch", ["on", None])
-def test_config_says_there_is_no_searching(
-    backend: ApiBackend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, switch: str | None
-) -> None:
-    if switch is None:
-        monkeypatch.delenv("LITERATE_SEARCH", raising=False)
-    else:
-        monkeypatch.setenv("LITERATE_SEARCH", switch)
+def test_config_says_there_is_no_searching_and_no_database(backend: ApiBackend) -> None:
     body = backend.client().get("/config").json()
     assert body["search"] is False and "search_env" not in body
+    assert body["connectors"] == []  # #974: always empty, kept for the web until #978
+
+
+def test_the_connector_check_route_is_gone(backend: ApiBackend) -> None:
+    response = backend.client().post("/config/connectors/check", json={"names": ["arxiv"]})
+    assert response.status_code in (404, 405)
 
 
 def test_a_searched_project_reads_over_the_api(backend: ApiBackend, tmp_path: Path) -> None:

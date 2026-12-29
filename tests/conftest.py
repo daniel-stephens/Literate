@@ -9,8 +9,6 @@ from typing import Any
 import django
 import pytest
 
-from literate.connectors import arxiv, base
-
 pytest_plugins = ("tests.api.backends",)  # the `backend` fixture: the API suite on Django
 
 if os.environ.get("DATABASE_URL"):
@@ -21,10 +19,6 @@ if os.environ.get("DATABASE_URL"):
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line("markers", "arxiv_pacing: keep arXiv's real pacing and backoff")
-    config.addinivalue_line(
-        "markers", "search_off: run with the connectors' LITERATE_SEARCH switch off (the default)"
-    )
     config.addinivalue_line("markers", "blind_check: run with the blind check of H3-6 in force")
     config.addinivalue_line("markers", "postgres: needs Django set up on a Postgres database")
 
@@ -39,28 +33,6 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         if item.get_closest_marker("postgres") is not None:
             item.add_marker(skip)
-
-
-@pytest.fixture(autouse=True)
-def _searching(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The connectors' switch is on for tests of the connectors and Scoping's pilot searches (they
-    use recorded answers, never the network); a test marked ``search_off`` runs as the app does by
-    default (H2-16a). Gather's search steps ignore it since they were taken out (#973); the
-    connectors and this fixture go in #974."""
-    if request.node.get_closest_marker("search_off") is None:
-        monkeypatch.setenv(base.SEARCH_ENV, "on")
-    else:
-        monkeypatch.delenv(base.SEARCH_ENV, raising=False)
-
-
-@pytest.fixture(autouse=True)
-def _no_arxiv_pacing(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Replayed arXiv answers need no spacing; a test marked ``arxiv_pacing`` keeps it (with a
-    fake clock). Every test starts with no request remembered, so no pacing carries over."""
-    monkeypatch.setattr(base, "_LAST_REQUEST", {})
-    if request.node.get_closest_marker("arxiv_pacing") is None:
-        monkeypatch.setattr(arxiv, "MIN_INTERVAL", 0.0)
-        monkeypatch.setattr(arxiv, "BACKOFF", 0.0)
 
 
 @pytest.fixture(autouse=True)

@@ -12,11 +12,11 @@ input order, so the outcome is deterministic.
 from __future__ import annotations
 
 import difflib
+import re
 from collections.abc import Iterable, Sequence
 
 from pydantic import BaseModel, ConfigDict
 
-from literate.connectors.base import strip_doi
 from literate.core.models import PaperRecord
 from literate.core.queryplan import normalise_title
 
@@ -25,6 +25,16 @@ TITLE_RATIO = 0.9
 
 FILLABLE = ("doi", "abstract", "venue", "year", "pdf_url", "url")
 """Fields a kept record takes from its duplicate when it has none."""
+
+
+def strip_doi(value: str | None) -> str | None:
+    """A DOI without its ``https://doi.org/`` or ``doi:`` prefix, or ``None``.
+
+    (Moved here from ``connectors/base.py`` when the connectors were taken out, #974.)"""
+    if not value:
+        return None
+    doi = re.sub(r"^(https?://(dx\.)?doi\.org/|doi:)", "", value.strip(), flags=re.IGNORECASE)
+    return doi or None
 
 
 def normalise_doi(doi: str | None) -> str | None:
