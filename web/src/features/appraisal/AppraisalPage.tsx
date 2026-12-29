@@ -2,7 +2,7 @@
 // tool. Each cell is the judgement that stands (the agent's draft or a person's), its quote check
 // and who made it, in a small cell so the whole tool fits; a study's design and the agent's reason
 // for it are one step away. Where the page has room the judgement in hand stands beside the grid
-// (#1019; index.css says when); "Show it in the paper", or a cell where there is no room, opens it
+// (#1019; AppraisalPage.css says when); "Show it in the paper", or a cell where there is no room, opens it
 // beside the paper at its quote (PaperSource, as on the Review page), where the person confirms it
 // or gives their own with a reason. Studies with a failed quote check, then
 // with an unquoted ("not reported") judgement, come first; within a study the API's order holds.
@@ -160,9 +160,9 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
     setWasOpen(open !== null);
     if (open !== null) setKept(open.study);
   }
-  // a study's open "Correct design" form keeps its row too, so scrolling away never unmounts it
-  const keepStudy = designing?.study ?? kept;
-  const { ref: rowsRef, pieces } = useVisibleRows(rows.length, { rowHeight: 56, keep: rows.findIndex((r) => r.study_id === keepStudy) });
+  // opening a study's "Correct design" form keeps its row too, until another judgement is chosen;
+  // what is typed there is this page's state, so a row not drawn for a while loses none of it
+  const { ref: rowsRef, pieces } = useVisibleRows(rows.length, { rowHeight: 56, keep: rows.findIndex((r) => r.study_id === kept) });
   // the order j and k walk: row by row, each study's judgements as the API orders them
   const queue = rows.flatMap((s) => s.judgements.map((r) => ({ study: s.study_id, item: r.item_id, open: isOpen(r) })));
   const find = (ref: Ref | null) => {
@@ -224,7 +224,8 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
       setNotice(message);
       setError(null);
       if (moveOn && done) {
-        const next = neighbour(done, 1) ?? done;
+        // without `edit`: a saved judgement comes back to read, not as an empty form
+        const next = neighbour(done, 1) ?? { study: done.study, item: done.item };
         setChosen(next);
         if (inPanel) setOpen(next);
         else setKept(next.study);
@@ -339,7 +340,10 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
             type="button"
             className="secondary small"
             disabled={!named || busy}
-            onClick={() => setDesigning({ study: study.study_id, design: study.design ?? "", reason: "" })}
+            onClick={() => {
+              setKept(study.study_id);
+              setDesigning({ study: study.study_id, design: study.design ?? "", reason: "" });
+            }}
           >
             Correct design
           </button>

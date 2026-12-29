@@ -195,7 +195,8 @@ describe("Appraisal page", () => {
     expect(within(grid).getByRole("button", { name: "1 for Done study" })).toHaveAccessibleDescription("Yes · quote: exact · by dana");
     expect(second).toHaveTextContent("2 to confirm");
     expect(within(grid).getAllByRole("rowheader")[2]).toHaveTextContent("confirmed by dana");
-    // what a column asks can be read without hovering
+    // what the marks mean and what a column asks can be read without hovering
+    expect(grid).toHaveTextContent("Outlined: needs you. ! the quote was not found, or is on another page. n/r not reported in the paper. ? the agent could not judge.");
     expect(within(grid).getByText("What each criterion asks").closest("details")).toHaveTextContent("5Was the recruitment strategy appropriate?");
     // a criterion the study was not judged on (another category) is an empty cell, not a button
     expect(within(grid).queryByRole("button", { name: /^5 for Done study/ })).not.toBeInTheDocument();
@@ -738,6 +739,55 @@ describe("Appraisal page", () => {
       expect(within(form).getByLabelText("Quote")).toHaveValue("We ran a controlled experiment");
       await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
       await waitFor(() => expect(change).toHaveFocus());
+    });
+
+    it("shows the judgement saved from Change it, not an empty form, when nothing else needs the person", async () => {
+      wide();
+      const saved = { current: judgement("p-long", "1", { by: "dana", confirms: "x" }) };
+      const view = () => ({ tool: TOOL, studies: [study("p-long", [saved.current])] });
+      server("awaiting_review", { "POST /projects/demo/appraisal/override": { recorded: {} } }, view());
+      const show = (revision: number) => (
+        <AppraisalPage slug="demo" person="dana" status={status("awaiting_review")} revision={revision} onChanged={() => {}} />
+      );
+      const { rerender } = render(show(0));
+      await userEvent.click(await screen.findByRole("button", { name: "Change it" }));
+      const form = within(await screen.findByRole("dialog")).getByRole("form", { name: "Your judgement" });
+      await userEvent.selectOptions(within(form).getByLabelText("Judgement"), "no");
+      await userEvent.type(within(form).getByLabelText("Reason (required)"), "It is an opinion piece.");
+      await userEvent.click(within(form).getByRole("button", { name: "Save my judgement" }));
+      await screen.findByText("Your judgement is recorded.");
+      // the server keeps every judgement: the new one has an id of its own, so the panel is drawn anew
+      saved.current = judgement("p-long", "1", { id: "new", by: "dana", judgement: "no", reason: "It is an opinion piece.", quote: null, page: null, quote_check: null });
+      vi.unstubAllGlobals();
+      server("awaiting_review", {}, view());
+      rerender(show(1));
+      await waitFor(() => expect(beside()).toHaveTextContent("It is an opinion piece.")); // the reload has come
+      const panel = screen.getByRole("dialog");
+      expect(within(panel).getByText("It is an opinion piece.")).toBeInTheDocument();
+      expect(within(panel).queryByRole("form", { name: "Your judgement" })).not.toBeInTheDocument();
+    });
+
+    it("draws the row of the study chosen last in a long grid, also with a design form open", async () => {
+      wide();
+      const id = (i: number) => `s-${String(i).padStart(3, "0")}`;
+      // only the first and the 300th study need the person
+      const many = Array.from({ length: 400 }, (_, i) => study(id(i), [judgement(id(i), "4", i === 0 || i === 299 ? {} : { by: "dana", confirms: "x" })]));
+      const mixed = [...many.slice(0, 299).map((s, i) => (i === 0 ? { ...s, judgements: [judgement(id(0), "4"), judgement(id(0), "5")] } : s)), ...many.slice(299)];
+      server("awaiting_review", {}, { tool: TOOL, studies: mixed });
+      const grid = await open();
+      await userEvent.click(within(beside()).getByRole("button", { name: "Correct design" }));
+      vi.spyOn(HTMLTableSectionElement.prototype, "getBoundingClientRect").mockReturnValue({ top: -56 * 300 } as DOMRect);
+      await act(async () => {
+        document.dispatchEvent(new Event("scroll"));
+        await new Promise((done) => requestAnimationFrame(() => done(null)));
+      });
+      expect(within(grid).getByRole("button", { name: /^4 for s-000/ })).toBeInTheDocument(); // the form's row
+      await userEvent.click(screen.getByRole("button", { name: "Go to the next" }));
+      expect(within(beside()).getByRole("heading", { level: 2 })).toHaveTextContent("Was the recruitment strategy appropriate?");
+      expect(grid.querySelector('[aria-current="true"]')).toHaveAccessibleName(/^5 for s-000/);
+      await userEvent.click(screen.getByRole("button", { name: "Go to the next" }));
+      expect(beside()).toHaveTextContent("4 · s-299");
+      expect(grid.querySelector('[aria-current="true"]')).toHaveAccessibleName(/^4 for s-299/);
     });
 
     it("goes to the next from what blocks approval: beside the grid, or in the panel without room", async () => {
