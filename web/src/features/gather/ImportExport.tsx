@@ -3,9 +3,9 @@
 // source, its platform, the exact query, limits, filters and the date (PRISMA 2020 items 6-7;
 // Rethlefsen et al., Syst Rev 2021). Each import becomes a search record; duplicates are merged
 // on the server and counted from the log. Past imports are listed with their counts.
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type ImportReport, type ImportRun, type ImportSourceType } from "../../api";
-import { useCanAct, cannot } from "../../access";
+import { Held, useCanAct, cannot } from "../../access";
 
 const SOURCE_TYPES: { id: ImportSourceType; label: string }[] = [
   { id: "database", label: "Bibliographic database" },
@@ -102,6 +102,7 @@ export default function ImportExport({ slug, person, canImport, reopens = false,
     field.focus(); // which also brings the form into view
   }, [filled]);
   const named = useCanAct(person);
+  const held = useContext(Held); // a running job: the server refuses an import until it ends
 
   useEffect(() => {
     let live = true;
@@ -120,7 +121,7 @@ export default function ImportExport({ slug, person, canImport, reopens = false,
     };
   }, [slug, reload]);
 
-  const ready = named && !busy && file !== null && source.trim() !== "" && query.trim() !== "" && searchedOn !== "";
+  const ready = named && held === null && !busy && file !== null && source.trim() !== "" && query.trim() !== "" && searchedOn !== "";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -215,6 +216,7 @@ export default function ImportExport({ slug, person, canImport, reopens = false,
             </button>
           </div>
           {reopens && <p className="hint">Upload is waiting for your approval: importing reopens it for review.</p>}
+          {named && held && <p className="hint">{held} You can import once it has finished.</p>}
           {!named && <p className="hint">{cannot("import")}</p>}
         </form>
       )}

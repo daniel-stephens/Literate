@@ -901,7 +901,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   return (
     <Shell
       canWrite={!readOnly}
-      held={checkpoint === "scoping" ? working : null}
+      held={checkpoint === "scoping" || checkpoint === "gather.upload" ? working : null}
       runHeld={runHeld}
       refused={recheck}
       slot={decisionSlot}

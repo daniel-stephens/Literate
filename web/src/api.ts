@@ -505,6 +505,28 @@ export interface QueryPlan {
   missed_seeds: string[];
 }
 
+/** A database query help writes for (GET /query-help, #958); its label and notes live only there. */
+export interface HelpDatabase {
+  id: string;
+  label: string;
+  /** How its search reads a query. */
+  syntax: string;
+  /** Field tags and limits a query may use, each with what it searches. */
+  fields: string[];
+  /** How to get its results out, or what to do where there is no export. */
+  export: string;
+}
+
+/** Query help (``GET /query-help``, #958): queries for the person to run themselves. */
+export interface QueryHelp {
+  databases: HelpDatabase[];
+  /** The latest plan with its picked databases, null before the first draft. */
+  plan: { version: number; plan: QueryPlan & { databases: string[]; by: string | null } } | null;
+  not_run_here: string;
+  /** Whether drafting and saving are taken now. */
+  can_write: boolean;
+}
+
 /** The latest gap analysis with the person's decision on each gap (``GET /gaps``, H13-2). */
 export interface GapsView {
   analysis: {
@@ -1217,6 +1239,11 @@ export const api = {
   /** Save the person's changed queries: a job that checks them and writes a new plan version. */
   editPlan: (slug: string, by: string, edit: PlanEdit) =>
     call<{ job_id: string }>("PUT", `/projects/${enc(slug)}/checkpoints/gather.search/plan`, { by, ...edit }),
+  /** The databases query help writes for and its latest plan (#958). */
+  queryHelp: (slug: string) => call<QueryHelp>("GET", `/projects/${enc(slug)}/query-help`),
+  /** Draft a query per picked database as a job, or revise the saved plan. */
+  draftQueries: (slug: string, databases: string[], request: string) =>
+    call<{ job_id: string }>("POST", `/projects/${enc(slug)}/query-help/run`, { databases, request }),
   /** The latest gap analysis of the library, with decisions (H13-2). */
   gaps: (slug: string) => call<GapsView>("GET", `/projects/${enc(slug)}/gaps`),
   /** Run the gap agent as a job; it takes no request (it works without the person's view). */

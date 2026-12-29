@@ -22,7 +22,7 @@ export function cannot(what: string): string {
   return `Your role in this review is read-only, so you cannot ${what}.`;
 }
 
-/** Why the Scoping page's writes wait: what the agent's running job is doing (#953). Null when they
+/** Why the writes of Scoping and of Gather's upload wait: what the agent's running job is doing (#953). Null when they
  * need not; the server refuses them until the job ends. */
 export const Held = createContext<string | null>(null);
 
