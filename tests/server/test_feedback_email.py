@@ -177,3 +177,51 @@ def test_the_link_is_the_notes_admin_page() -> None:
 
     page = reverse("admin:feedback_feedback_change", args=[7], urlconf="literate_server.urls")
     assert feedback_mail.ADMIN_PAGE.format(pk=7) == page
+
+
+@override_settings(LITERATE_FEEDBACK_EMAIL=ADMINS, EMAIL_BACKEND=LOCMEM)
+def test_the_retries_back_off_1_2_4_and_8_minutes(  # eager Celery ignores countdown: read it
+    backend: ApiBackend,
+    people: None,  # noqa: F811
+    eager: None,
+    django_capture_on_commit_callbacks: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def down(self: Any, fail_silently: bool = False) -> int:
+        raise smtplib.SMTPServerDisconnected("gone")
+
+    real = feedback_mail.email_feedback.retry
+    delays: list[int] = []
+
+    def retry(*args: Any, countdown: int, **kwargs: Any) -> Any:
+        delays.append(countdown)
+        return real(*args, countdown=countdown, **kwargs)
+
+    monkeypatch.setattr(feedback_mail.EmailMessage, "send", down)
+    monkeypatch.setattr(feedback_mail.email_feedback, "retry", retry)
+    _send(backend, django_capture_on_commit_callbacks)
+    assert delays == [60, 120, 240, 480]
+
+
+@override_settings(LITERATE_FEEDBACK_EMAIL=ADMINS, EMAIL_BACKEND=LOCMEM)
+def test_a_database_blip_in_the_worker_is_retried(
+    backend: ApiBackend,
+    people: None,  # noqa: F811
+    eager: None,
+    django_capture_on_commit_callbacks: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.db import OperationalError
+
+    real = feedback_mail.Feedback.objects.select_related
+    calls: list[int] = []
+
+    def select_related(*args: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            raise OperationalError("server closed the connection unexpectedly")
+        return real(*args)
+
+    monkeypatch.setattr(feedback_mail.Feedback.objects, "select_related", select_related)
+    _send(backend, django_capture_on_commit_callbacks)
+    assert len(calls) == 2 and len(mail.outbox) == 1

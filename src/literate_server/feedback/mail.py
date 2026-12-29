@@ -74,13 +74,13 @@ def email_feedback(self: Any, pk: int, link: str) -> None:
     """Email note ``pk``; a failed send is tried again later, up to :data:`MAX_RETRIES` times."""
     if not recipients():
         return
-    row = Feedback.objects.select_related("user").filter(pk=pk).first()
-    if row is None:
-        log.warning("feedback %s: not emailed, the note is gone", pk)
-        return
-    try:
+    try:  # the lookup too: a database blip in the worker is retried like a failed send
+        row = Feedback.objects.select_related("user").filter(pk=pk).first()
+        if row is None:
+            log.warning("feedback %s: not emailed, the note is gone", pk)
+            return
         feedback_email(row, link).send()
-    except Exception as exc:  # SMTP and network errors: retry, then give up with a log line
+    except Exception as exc:  # SMTP, network and database errors: retry, then give up with a log
         tries = self.request.retries + 1
         if self.request.retries >= MAX_RETRIES:
             log.error("feedback %s: not emailed after %d tries (%s)", pk, tries, _reason(exc))
