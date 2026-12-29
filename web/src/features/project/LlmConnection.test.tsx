@@ -1,5 +1,5 @@
 import { CanWrite, OWN_MODEL_NEEDED, OWNER_MUST_CHOOSE } from "../../access";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LlmConnection, { LlmPill } from "./LlmConnection";
@@ -487,9 +487,37 @@ describe("LlmConnection on a server without models of its own (#990)", () => {
     expect(checks).toEqual([]);
   });
 
-  it("says whose key a run bills once a connection is chosen", async () => {
+  it("says whose key a run bills once a connection is chosen, and never advises None", async () => {
     stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer(), OWN_ONLY);
     render(<LlmConnection slug="demo" person="dana" role="owner" />);
     expect(await screen.findByText("Runs bill the key of this connection: the provider charges its owner.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change…" }));
+    const dialog = await screen.findByRole("dialog", { name: "LLM connection" });
+    expect(await within(dialog).findByText(/Runs use the model connection/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Choose None above/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Test the connection before saving.")).not.toBeInTheDocument();
+  });
+
+  it("sends no check while the server has not said whether it runs models of its own", async () => {
+    const { checks } = stub(DEFAULT_CONFIG, () => answer(), OWN_ONLY);
+    const served = vi.mocked(fetch).getMockImplementation()!;
+    let release: () => void = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url) === "/api/config") await late; // the review's config arrives first
+      return served(url, init);
+    });
+    render(
+      <>
+        <LlmConnection slug="demo" person="dana" role="owner" />
+        <LlmPill slug="demo" />
+      </>,
+    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/projects/demo/config", expect.anything()));
+    await act(async () => {}); // the review's config is in
+    expect(checks).toEqual([]);
+    release();
+    expect(await screen.findByText(OWN_MODEL_NEEDED)).toBeInTheDocument();
+    expect(checks).toEqual([]);
   });
 });

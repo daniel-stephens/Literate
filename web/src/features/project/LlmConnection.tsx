@@ -10,7 +10,7 @@ import Dialog from "../../components/Dialog";
 import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "../../reviewConfig";
 import { OWN_MODEL_NEEDED, OWNER_MUST_CHOOSE, useCanAct, type Role, cannot } from "../../access";
-import { useServerModels } from "../../data/useRunHeld";
+import { useServerModelsAnswer } from "../../data/useRunHeld";
 
 const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
 const NO_TOOLS =
@@ -83,11 +83,12 @@ function useServerConfig(): ServerConfig | null {
 /** The small status for the stage header; clicking it opens the Project page. */
 export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void }) {
   const { config } = useReviewConfig(slug);
-  const ownOnly = useServerModels() === false; // the server runs no model of its own (#990)
+  const models = useServerModelsAnswer();
+  const ownOnly = models.serverModels === false; // the server runs no model of its own (#990)
   const named = config?.connection ?? null;
   // runs use the named connection, so the review's own provider and model are not tested (#615);
-  // nor are they on a server without models of its own, which refuses the check
-  const { result, checking, error } = useLlmStatus(named === null && !ownOnly ? config : null);
+  // nor are they on a server without models of its own, which refuses the check: not before it says
+  const { result, checking, error } = useLlmStatus(named === null && models.settled && !ownOnly ? config : null);
   if (named === null && ownOnly) {
     return (
       <button type="button" className="llm-pill off" onClick={onOpen} title="No model connection chosen" aria-label="LLM connection: no model connection chosen">
@@ -133,10 +134,11 @@ export default function LlmConnection({ slug, person, role }: { slug: string; pe
   const owner = role === "owner";
   const { mine, error: mineError } = useMyConnections(owner);
   const named = config?.connection ?? null;
-  const ownOnly = server?.server_models === false; // the server runs no model of its own (#990)
+  const models = useServerModelsAnswer();
+  const ownOnly = models.serverModels === false; // the server runs no model of its own (#990)
   // the status check tests the review's runtime and model, which runs do not use while a connection
-  // is named, and which a server without models of its own refuses to check
-  const { result, checking, error, recheck } = useLlmStatus(named === null && !ownOnly ? config : null);
+  // is named, and which a server without models of its own refuses to check: not before it says
+  const { result, checking, error, recheck } = useLlmStatus(named === null && models.settled && !ownOnly ? config : null);
   const [open, setOpen] = useState(false);
   if (configError) {
     return (
@@ -352,7 +354,7 @@ function LlmModal({
       {connection !== null && (
         <p className="notice" role="status">
           Runs use the model connection {connectionLabel(connection, mine)}, not the provider and model below.
-          {owner ? " Choose None above to use them." : ""}
+          {owner && !ownOnly ? " Choose None above to use them." : ""}
         </p>
       )}
       <label className="field">
@@ -436,7 +438,7 @@ function LlmModal({
       </label>
       <div className={`llm-test ${check ? stateOf(check, false).tone : ""}`} role="status">
         {check === null ? (
-          <span className="hint">Test the connection before saving.</span>
+          ownOnly ? null : <span className="hint">Test the connection before saving.</span>
         ) : check.active ? (
           <span>
             <span className="dot" aria-hidden="true" /> Connected in {check.ms} ms · {check.models.length} models listed
