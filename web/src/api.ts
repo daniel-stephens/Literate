@@ -953,8 +953,7 @@ export class ApiError extends Error {
   }
 }
 
-export const OFFLINE =
-  "Can't reach the Literate server. Start it with `make web` (or `make server`), then this page reconnects.";
+export const OFFLINE = "Can't reach the Literate server. It may be restarting: try again in a moment.";
 
 /** The logged-in account (GET /auth/me, POST /auth/login; H12-1). */
 export interface Account {
