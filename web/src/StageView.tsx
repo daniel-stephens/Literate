@@ -851,7 +851,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                 </div>
                 <p className="hint dock-note">
                   {checkpoint === "project"
-                    ? "Uses the LLM, databases and budget above; you can change them later. Recorded with your name."
+                    ? "Uses the LLM and budget above; you can change them later. Recorded with your name."
                     : checkpoint === "synthesis"
                       ? "Signs off the report and writes the exports below. Recorded with your name."
                       : "Your approval is recorded with your name."}

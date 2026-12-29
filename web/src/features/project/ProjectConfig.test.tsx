@@ -6,7 +6,8 @@ import LlmConnection from "./LlmConnection";
 import ProjectConfig from "./ProjectConfig";
 import type { ReviewConfig, ServerConfig } from "../../api";
 
-const CONFIG: ServerConfig = {
+// no `connectors`: the server may drop them (#978); the type keeps them until Gather's search goes
+const CONFIG: Omit<ServerConfig, "connectors"> = {
   runtimes: [
     {
       name: "openai",
@@ -29,17 +30,12 @@ const CONFIG: ServerConfig = {
   budget_env: "LITERATE_BUDGET_USD",
   fallback_price: { input_usd: 20, output_usd: 120 },
   auto_approve: false,
-  connectors: [
-    { name: "arxiv", ready: true, reason: null },
-    { name: "openalex", ready: true, reason: null },
-    { name: "ieee", ready: false, reason: "IEEE_API_KEY is not set" },
-  ],
   problems: [],
 };
 
 /** A server with a review config that PUT replaces; returns the bodies sent. */
 function stub(
-  server: ServerConfig,
+  server: Omit<ServerConfig, "connectors">,
   review: ReviewConfig = { runtime: null, model: null, databases: null },
   options: { configStatus?: number; hold?: Promise<void> } = {},
 ) {
@@ -59,17 +55,6 @@ function stub(
       }
       if (url === "/api/projects/demo/config") {
         return options.configStatus ? json({ detail: "config.yaml cannot be read: bad" }, options.configStatus) : json(saved);
-      }
-      if (url === "/api/config/connectors/check") {
-        const asked = JSON.parse(String(init?.body ?? "{}")).names as string[] | undefined;
-        if (asked) return json({ connectors: [{ name: asked[0], status: "ok", reason: null, total: 7, ms: 50 }] });
-        return json({
-          connectors: [
-            { name: "arxiv", status: "ok", reason: null, total: 1655796, ms: 420 },
-            { name: "openalex", status: "failed", reason: "openalex: HTTP 503", total: null, ms: 900 },
-            { name: "ieee", status: "skipped", reason: "IEEE_API_KEY is not set", total: null, ms: 0 },
-          ],
-        });
       }
       return json({ detail: "not found" }, 404);
     }),

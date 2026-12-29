@@ -812,7 +812,7 @@ export default function ChatPanel({
                 type="button"
                 className="secondary"
                 disabled={blocked || runHeld !== null}
-                title="Not sure yet? Get a few directions to choose from, each with a quick search"
+                title="Not sure yet? Get a few directions to choose from, each with a suggested search"
                 onClick={() => void explore()}
               >
                 {jobId !== null && exploring ? "Exploring…" : "Explore"}

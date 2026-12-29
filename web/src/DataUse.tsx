@@ -1,5 +1,5 @@
-// "Where your papers go" (H12-4b): what this server sends to a model provider and to the
-// databases, and where it keeps the files, from GET /api/data-use, which the server builds from its
+// "Where your papers go" (H12-4b): what this server sends to a model provider, and where it keeps
+// the files, from GET /api/data-use, which the server builds from its
 // own config. The page is at /data-use, outside the app, so the log-in page can link to it; its
 // content needs a login, and without one it says so and links back to the log-in page.
 import { useEffect, useState } from "react";

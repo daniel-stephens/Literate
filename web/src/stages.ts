@@ -115,7 +115,7 @@ export function nextStep(status: ProjectStatus): NextStep {
     return status.status === "awaiting_review"
       ? {
           title: "Check the setup, then start",
-          body: "Pick the LLM, the databases and the budget below. Start scoping when they look right: you and the agent then write the protocol together.",
+          body: "Pick the LLM and the budget below. Start scoping when they look right: you and the agent then write the protocol together.",
           tone: "you",
         }
       : { title: "Project settings", body: "The setup and the rules this review follows.", tone: "info" };

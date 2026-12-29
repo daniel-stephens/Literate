@@ -271,7 +271,8 @@ describe("StageView", () => {
     expect(screen.getByText("No. A person confirms every exclusion.")).toBeInTheDocument();
     expect(screen.getByText("A 20% spot check")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start scoping" })).toBeEnabled();
-    expect(screen.getByText(/Uses the LLM, databases and budget above/)).toBeInTheDocument();
+    expect(screen.getByText(/Uses the LLM and budget above/)).toBeInTheDocument();
+    expect(screen.queryByText(/databases/)).not.toBeInTheDocument(); // there is no databases panel (#978)
     // no agent writes the settings: nothing to send back
     expect(screen.queryByLabelText("Note for the agent")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send back" })).not.toBeInTheDocument();

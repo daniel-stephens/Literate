@@ -79,6 +79,13 @@ describe("DirectionCards", () => {
     expect(screen.queryByText(/Quick search/)).not.toBeInTheDocument();
   });
 
+  it("invites exploring with a suggested search, and promises no quick search (#978)", async () => {
+    stub({ version: null, directions: [] });
+    render(<DirectionCards {...props} />);
+    expect(await screen.findByText(/each with a suggested search/)).toBeInTheDocument();
+    expect(screen.queryByText(/quick search|how much has been published/)).not.toBeInTheDocument();
+  });
+
   it("drafts the chosen direction", async () => {
     const calls = stub(FOUND);
     const onStarted = vi.fn();
