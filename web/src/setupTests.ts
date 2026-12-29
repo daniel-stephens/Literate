@@ -1,7 +1,12 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 import { forgetReads } from "./data/reads";
 import { forgetServerConfig } from "./data/serverConfig";
+
+// what a findBy or a waitFor waits for: the pages' code comes on demand, which takes more than the
+// usual second on a busy machine (#1013)
+configure({ asyncUtilTimeout: 3000 });
 
 // jsdom has no EventSource: a stand-in that tests can drive with FakeEventSource.emit(kind, data?).
 export class FakeEventSource {

@@ -401,7 +401,7 @@ describe("StageView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Approve scoping" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Approved. Gather is next.");
     expect(screen.getByRole("heading", { level: 1, name: "Gather papers" })).toBeInTheDocument();
-    expect(screen.getByLabelText("PDF files")).toBeEnabled(); // gather starts on this page
+    expect(await screen.findByLabelText("PDF files")).toBeEnabled(); // gather starts on this page, once its code has come
   });
 
   it("adds a suggestion to the draft awaiting review", async () => {

@@ -1372,6 +1372,23 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 .workspace-nav .hint { flex: none; margin: 0; }
 .workspace-nav select { flex: 1; min-width: 0; }
 .workspace-panes { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+/* the list of papers, where the page has room for three columns; else the drop-down */
+.paper-list { display: none; }
+.paper-list .hint { margin: 0; padding: 0 0.25rem; }
+.paper-state .queue-title { position: relative; padding-left: 1.1rem; }
+.paper-state .queue-meta { padding-left: 1.1rem; }
+/* drawn, not written: a character here would be read out before the title; the words say it too */
+.paper-state .queue-title::before { content: ""; position: absolute; left: 0; top: 0.35rem; width: 0.5rem; height: 0.5rem; border-radius: 50%; }
+.paper-state.needs .queue-title::before { background: var(--warn); }
+.paper-state.problem .queue-title::before { background: var(--bad); }
+.paper-state.done .queue-title::before { top: 0.2rem; left: 0.1rem; width: 0.3rem; height: 0.6rem; border-radius: 0; border: solid var(--ok); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.paper-question { scroll-margin: 4rem 0 8rem; }
+@container (min-width: 62rem) {
+  .workspace-nav { display: none; }
+  .workspace-columns { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .paper-list { position: sticky; top: 0; height: calc(100vh - 23rem); min-height: 20rem; display: flex; flex-direction: column; gap: 0.4rem; }
+  .paper-list .queue-list { flex: 1; min-height: 0; }
+}
 .workspace-paper { position: sticky; top: 0; height: calc(100vh - 23rem); min-height: 20rem; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 0.7rem; background: var(--sheet); overflow: hidden; }
 .workspace-paper .evidence-source { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .workspace-paper .page-text { flex: 1; min-height: 0; overflow: auto; }

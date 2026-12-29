@@ -171,6 +171,37 @@ export function rowMatches(row: ReviewRow, chip: ReviewChip): boolean {
   return true;
 }
 
+/** What a paper waits for, or who checked it, in a few words (the list of papers beside the paper). */
+export interface PaperState {
+  mark: "problem" | "needs" | "done" | "none";
+  words: string;
+}
+
+/** A failed quote check of a hidden calibration answer is not told: the person answers first. */
+export function paperState(row: ReviewRow): PaperState {
+  const hidden = row.cells.filter((c) => c.blind);
+  if (hidden.length > 0) return { mark: "needs", words: hidden.every((c) => c.again) ? "Calibration · answer again" : "Calibration · answer first" };
+  const due = row.cells.filter((c) => c.needsYou);
+  const failed = due.find((c) => c.failed)?.answer?.quote_check;
+  if (failed) return { mark: "problem", words: `Quote: ${CHECK_WORDS[failed].toLowerCase()} · ${due.length} to check` };
+  if (due.length > 0) return { mark: "needs", words: `${due.length} to check` };
+  const answered = row.cells.filter((c) => c.answer !== null).length;
+  if (answered === 0) return { mark: "none", words: "Not answered yet" };
+  if (answered < row.cells.length) return { mark: "none", words: `${answered} of ${row.cells.length} answered` };
+  const people = row.cells.map((c) => (c.answer?.source === "person" ? (c.answer.verified_by ?? c.answer.by) : null));
+  const names = [...new Set(people.filter((p) => p !== null))];
+  if (people.includes(null)) return { mark: "none", words: names.length === 0 ? "Answered by the agent" : `${people.filter((p) => p !== null).length} of ${people.length} checked` };
+  return { mark: "done", words: `Checked by ${names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(" and ")}` };
+}
+
+/** The papers that need the person first, then the others, each by title. Whether a quote check
+ * failed plays no part: a hidden answer's would show by its place. */
+export function needsFirst(rows: ReviewRow[]): ReviewRow[] {
+  return [...rows].sort(
+    (x, y) => Number(y.needsYou) - Number(x.needsYou) || x.paper.title.localeCompare(y.paper.title) || x.paper.id.localeCompare(y.paper.id),
+  );
+}
+
 export interface CellRef {
   paper: string;
   question: string;
