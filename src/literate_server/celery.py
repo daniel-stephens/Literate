@@ -17,4 +17,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "literate_server.settings")
 
 app = Celery("literate")
 app.config_from_object("django.conf:settings", namespace="CELERY")
-app.conf.imports = ("literate_server.jobs",)  # the task and the worker's start-up recovery
+app.conf.imports = (
+    "literate_server.jobs",
+    "literate_server.feedback.mail",
+)  # the job task and start-up recovery; feedback email (#989)

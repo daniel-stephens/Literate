@@ -133,6 +133,13 @@ DJANGO_ALLOWED_HOSTS=app.<domain>
 LITERATE_KEY_SECRET=<prod-key-secret>
 # LITERATE_MODEL_HOSTS=<optional: your own model servers inside the network, e.g. gpu.lab.internal>
 
+# Email each feedback note to the admin (see "Feedback email"); leave unset for no email
+# LITERATE_FEEDBACK_EMAIL=<admin@your.org, comma-separated>
+# EMAIL_HOST=email-smtp.us-east-1.amazonaws.com
+# EMAIL_HOST_USER=<SES SMTP user name>
+# EMAIL_HOST_PASSWORD=<SES SMTP password>
+# DEFAULT_FROM_EMAIL=Literate <literate@your.org>
+
 # API keys passed into both web and worker via env_file
 OPENAI_API_KEY=<key>
 # ANTHROPIC_API_KEY=<optional>
@@ -217,6 +224,31 @@ people too often, raise `LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS`. Set these in 
 The compose files set `LITERATE_TRUSTED_PROXY=1`: Caddy is the only way in (the web service publishes
 no port) and replaces any `X-Forwarded-For` a client sends. Never set it on a server a client can
 reach directly, or a client could pick its own address. Without it the address is the connection's.
+
+### Feedback email
+
+Each note sent with the Feedback button is kept in the database, and the admin page lists it.
+With `LITERATE_FEEDBACK_EMAIL` set, the worker also emails each note to those addresses (#989).
+The email gives the sender's username, the project and page, the time, the note and a link to its
+admin page. Reply-To is the sender's own email when their account has one. A failed send is tried
+again 1, 2, 4 and 8 minutes later, then given up with a line in the worker's log. A note is never
+lost or refused because its email failed. The log names the note by number and the error by its
+type, never the addresses, the note or the password.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LITERATE_FEEDBACK_EMAIL` | unset | who receives the notes, comma-separated; unset, no email is sent |
+| `EMAIL_HOST` | unset | the SMTP server; for Amazon SES in us-east-1, `email-smtp.us-east-1.amazonaws.com` |
+| `EMAIL_PORT` | `587` | its port |
+| `EMAIL_USE_TLS` | `1` | STARTTLS on that port |
+| `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | unset | the SMTP credentials (SES: an SMTP user made in the SES console, not an IAM access key pair) |
+| `DEFAULT_FROM_EMAIL` | unset | the sender, an address SES has verified, such as `Literate <literate@your.org>`; separate from the recipients |
+
+With `LITERATE_FEEDBACK_EMAIL` set, the web and worker refuse to start without `EMAIL_HOST` and
+`DEFAULT_FROM_EMAIL`. While the SES account is in its sandbox, every recipient must be verified in
+SES too. Both services read the same `.env` file, so set the variables once and restart:
+`docker compose -f compose.prod.yaml --env-file .env.prod up -d --wait`. The data-use page tells
+researchers that feedback may be emailed to the admin.
 
 ### Where your papers go
 

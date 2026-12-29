@@ -148,3 +148,10 @@ def test_the_policy_is_shown_as_is_or_said_to_be_unwritten(
     missing = _facts(backend)["policy"]
     assert missing["written"] is False and missing["text"] == data_use.NO_POLICY
     assert missing["problem"] == data_use.POLICY_UNREADABLE  # no server path or error text
+
+
+def test_it_says_feedback_may_be_emailed_to_the_admin() -> None:
+    """#989: the note is the person's own words, so the page says where else it goes."""
+    from literate_server.routes.data_use import FEEDBACK
+
+    assert "emailed to the server's admin" in FEEDBACK
