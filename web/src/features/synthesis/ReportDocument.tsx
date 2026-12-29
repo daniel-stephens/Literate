@@ -62,7 +62,7 @@ export default function ReportDocument({ slug, version, text, citations }: Props
               {parts.map((part, i) => part.head && (
                 <li key={i}>
                   <button type="button" onClick={() => goTo(i)}>
-                    {titleOf(part.head, part)}
+                    {plain(part.head.inlines) + countOf(part)}
                   </button>
                 </li>
               ))}
@@ -88,7 +88,7 @@ export default function ReportDocument({ slug, version, text, citations }: Props
                   {/* still a heading, so the questions stay in the page's outline */}
                   <h2 className="report-section-title">
                     <Inlines pieces={section.head.inlines} {...linking} />
-                    {plain(section.head.inlines) === REFERENCES_HEADING && ` (${countItems(section.blocks)})`}
+                    {countOf(section)}
                   </h2>
                 </summary>
                 <Blocks blocks={section.blocks} {...linking} />
@@ -146,6 +146,34 @@ function Blocks({ blocks, ...linking }: { blocks: Block[] } & Linking) {
                 </li>
               ))}
             </ul>
+          );
+        }
+        if (block.kind === "table") {
+          return (
+            <div key={i} className="wide-table report-table">
+              <table className="data">
+                <thead>
+                  <tr>
+                    {block.head.map((cell, j) => (
+                      <th key={j} scope="col">
+                        <Inlines pieces={cell} {...linking} />
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, j) => (
+                    <tr key={j}>
+                      {row.map((cell, k) => (
+                        <td key={k}>
+                          <Inlines pieces={cell} {...linking} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           );
         }
         return (
@@ -329,10 +357,9 @@ interface Section {
   blocks: Block[];
 }
 
-/** A section's name in the contents, as its heading shows it. */
-function titleOf(head: NonNullable<Section["head"]>, section: Section): string {
-  const title = plain(head.inlines);
-  return title === REFERENCES_HEADING ? `${title} (${countItems(section.blocks)})` : title;
+/** How many references there are, after that section's title; nothing for the others. */
+function countOf({ head, blocks }: Section): string {
+  return head !== null && plain(head.inlines) === REFERENCES_HEADING ? ` (${countItems(blocks)})` : "";
 }
 
 /** The blocks split at each level-2 heading; what comes before the first has no head. */

@@ -206,6 +206,16 @@ describe("ReportDocument", () => {
     expect(summary.closest("details")).toHaveAttribute("open");
   });
 
+  it("draws the summary of findings as a table, with its citations linked (#1034)", () => {
+    const table = "## Summary of findings\n\n| Outcome | Finding |\n|---|---|\n| O1. Accuracy | &lt;i&gt;Falls&lt;/i&gt; [ka] |";
+    render(<ReportDocument slug="demo" version={3} text={`# Demo\n\n${table}`} citations={CITATIONS} />);
+    const drawn = screen.getByRole("table", { hidden: true }); // its section is folded
+    expect(within(drawn).getAllByRole("columnheader", { hidden: true }).map((h) => h.textContent)).toEqual(["Outcome", "Finding"]);
+    expect(within(drawn).getAllByRole("cell", { hidden: true })[1]).toHaveTextContent("<i>Falls</i> Smith, 2024");
+    expect(within(drawn).getByRole("button", { name: "Smith, 2024", hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole("article")).not.toHaveTextContent(/\||---/);
+  });
+
   it("shows the references, and leaves each paper's evidence to its citation", async () => {
     server();
     show();
