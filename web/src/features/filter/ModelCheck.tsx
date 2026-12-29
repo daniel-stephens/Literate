@@ -205,29 +205,31 @@ function CheckResult({ check }: { check: Check }) {
       {check.disagreements.length === 0 ? (
         <p className="quiet">No disagreements.</p>
       ) : (
-        <table className="model-check-disagreements">
-          <caption>
-            {check.disagreements.length} disagreement{check.disagreements.length === 1 ? "" : "s"}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">Paper</th>
-              <th scope="col">Person</th>
-              <th scope="col">Model</th>
-              <th scope="col">The model's reason</th>
-            </tr>
-          </thead>
-          <tbody>
-            {check.disagreements.map((d) => (
-              <tr key={d.paper_id}>
-                <td>{d.title || d.paper_id}</td>
-                <td>{d.person}</td>
-                <td>{d.model}</td>
-                <td>{d.reason}</td>
+        <div className="wide-table">
+          <table className="model-check-disagreements">
+            <caption>
+              {check.disagreements.length} disagreement{check.disagreements.length === 1 ? "" : "s"}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Paper</th>
+                <th scope="col">Person</th>
+                <th scope="col">Model</th>
+                <th scope="col">The model's reason</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {check.disagreements.map((d) => (
+                <tr key={d.paper_id}>
+                  <td>{d.title || d.paper_id}</td>
+                  <td>{d.person}</td>
+                  <td>{d.model}</td>
+                  <td>{d.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </article>
   );

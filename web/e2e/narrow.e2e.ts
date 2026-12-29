@@ -1,5 +1,6 @@
 // The frame in a narrow window (H14-1c1, #667): under 880px the stages are a row above the work
-// area and the header wraps instead of running over, so every control stays inside the window.
+// area and the header is one line with the account behind Menu (#981); above it the header wraps
+// instead of running over, so every control stays inside the window.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { logIn, startReview } from "./steps";
 
@@ -50,9 +51,13 @@ test("a narrow window keeps the stages above the work area and the header inside
   expect(second.x).toBeGreaterThan(first.x); // side by side, not a column
   expect(Math.abs(second.y - first.y)).toBeLessThan(4);
 
-  // the header wraps instead of running over, here and just above the point where it wraps
-  for (const width of [WIDTH, 940, 1024, 1100]) await expectHeaderFits(page, width);
+  // the header wraps instead of running over; under 880px its controls are in the Menu
+  for (const width of [940, 1024, 1100]) await expectHeaderFits(page, width);
   await page.setViewportSize({ width: WIDTH, height: 720 });
+  await page.getByRole("button", { name: "Menu" }).click();
+  await expectHeaderFits(page, WIDTH);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Log out" })).toBeHidden();
   // and still work
   await page.getByRole("navigation", { name: "Review stages" }).getByRole("button", { name: "Project" }).click();
   await expect(page.getByRole("heading", { name: "Project settings", level: 1 })).toBeVisible();

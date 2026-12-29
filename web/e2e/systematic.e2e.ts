@@ -5,7 +5,7 @@
 // appraisal, the synthesis plan and certainty, then the downloads.
 // The script rules it plays are told apart from the scoping journey's by its review question.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
-import { draftJobEnded, expectPlace, FIXTURES, logIn, stage, startReview } from "./steps";
+import { draftJobEnded, expectFitsPhone, expectPlace, FIXTURES, logIn, PHONE, stage, startReview } from "./steps";
 
 const SECOND = process.env.LITERATE_E2E_SECOND_USER ?? "lee";
 
@@ -124,6 +124,7 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expectPlace(page, "Gather papers", "gather.upload · awaiting review", "protocol v1", "6 papers");
   await expect(library.getByRole("row")).toHaveCount(7); // the header and six papers
   await expect(library.getByText("No PDF", { exact: true })).toHaveCount(3);
+  await expectFitsPhone(page);
   await page.getByRole("button", { name: "Next: screen the papers" }).click();
   await expect(stage(page, "Gather")).toContainText("Done");
 
@@ -159,6 +160,7 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await page.reload();
   await expect(blind).toContainText(`Settled by ${SECOND}: ExcludeA neural ranker is not an LLM.`);
   await expect(blind).not.toContainText("disagreement to settle");
+  await expectFitsPhone(page);
   await page.getByRole("button", { name: "Approve the screening" }).click();
 
   // Full text: one report has no PDF, dana decides the others blind, the agent reads them; lee settles
@@ -201,6 +203,7 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
     "Studies included": "1",
   };
   await expect.poll(() => terms(fulltext)).toEqual(fulltextCounts);
+  await expectFitsPhone(page);
   await page.getByRole("button", { name: "Approve the full-text screening" }).click();
 
   // Review: the agent answers the one included paper, dana checks every answer
@@ -222,6 +225,11 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect(await animation()).toBe("none");
   await page.emulateMedia({ reducedMotion: null });
+  // on a phone the decision is one compact block at the end of the page (#981)
+  await page.setViewportSize(PHONE);
+  expect((await page.getByRole("group", { name: "Your decision" }).boundingBox())!.height).toBeLessThan(330);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expectFitsPhone(page);
   await expect(progress).toContainText(/1 exact\s*0 close match\s*0 wrong page\s*0 not found\s*1 not reported\s*0 checked/);
   for (const id of ["Q1", "Q2"]) {
     const question = page
@@ -248,6 +256,7 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await page.getByRole("button", { name: "Confirm all for this study" }).click();
   await expect(appraisal).toContainText("11 of 11 judgements confirmed or overridden");
   await expect(page.getByText("Ready to approve.")).toBeVisible();
+  await expectFitsPhone(page);
   // the decision bar is drawn over the grid's sticky first column, not under it (#855): the
   // Approve button is what is at its own centre
   const approve = page.getByRole("button", { name: "Approve the appraisal" });
@@ -288,6 +297,7 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(report).toContainText("following synthesis plan v1, approved by dana");
   await expect(report.getByRole("heading", { name: /^Summary of findings/ })).toBeVisible();
   await expect(report.getByRole("heading", { name: "References (1)" })).toBeVisible();
+  await expectFitsPhone(page);
   await page.getByRole("button", { name: "Approve the report" }).click();
 
   // Done: the downloads, among them the PRISMA 2020 flow and checklist, agree with the pages

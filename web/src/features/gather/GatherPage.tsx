@@ -555,42 +555,44 @@ function RunsTable({
   const [shown, setShown] = useState<string | null>(null);
   return (
     <>
-      <table className="data">
-        <caption>Search results</caption>
-        <thead>
-          <tr>
-            <th scope="col">Database</th>
-            <th scope="col">Status</th>
-            <th scope="col">Retrieved</th>
-            <th scope="col">Total hits</th>
-            <th scope="col">
-              <span className="visually-hidden">Papers</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {runs.map((run) => (
-            <tr key={run.run_id}>
-              <td>{connectorLabel(run.database)}</td>
-              <td>{run.reason ? `${run.status}: ${run.reason}` : run.status}</td>
-              <td>{run.hits}</td>
-              <td>{run.total === null ? "—" : run.total.toLocaleString()}</td>
-              <td>
-                {run.hits > 0 && (
-                  <button
-                    type="button"
-                    className="link"
-                    aria-expanded={shown === run.run_id}
-                    onClick={() => setShown(shown === run.run_id ? null : run.run_id)}
-                  >
-                    {shown === run.run_id ? "Hide papers" : "Show papers"}
-                  </button>
-                )}
-              </td>
+      <div className="wide-table">
+        <table className="data">
+          <caption>Search results</caption>
+          <thead>
+            <tr>
+              <th scope="col">Database</th>
+              <th scope="col">Status</th>
+              <th scope="col">Retrieved</th>
+              <th scope="col">Total hits</th>
+              <th scope="col">
+                <span className="visually-hidden">Papers</span>
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {runs.map((run) => (
+              <tr key={run.run_id}>
+                <td>{connectorLabel(run.database)}</td>
+                <td>{run.reason ? `${run.status}: ${run.reason}` : run.status}</td>
+                <td>{run.hits}</td>
+                <td>{run.total === null ? "—" : run.total.toLocaleString()}</td>
+                <td>
+                  {run.hits > 0 && (
+                    <button
+                      type="button"
+                      className="link"
+                      aria-expanded={shown === run.run_id}
+                      onClick={() => setShown(shown === run.run_id ? null : run.run_id)}
+                    >
+                      {shown === run.run_id ? "Hide papers" : "Show papers"}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {shown && <RunRecords slug={slug} runId={shown} onOpen={onOpen} />}
       <Identified counts={counts} />
     </>
