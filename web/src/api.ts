@@ -2,6 +2,7 @@
 // docs/port/routes.md). Every call goes to /api/*, which Vite proxies to the Django server
 // (`make server`). Errors carry the API's own message ({"detail": ...}).
 import type { Role } from "./access";
+import { readOf, startRead } from "./data/reads";
 
 export type Status =
   | "not_started"
@@ -1064,7 +1065,18 @@ export function csrfToken(): string {
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/** One request to the API. A read of a review is counted while it is under way (`data/reads.ts`). */
 async function call<T>(method: string, path: string, body?: unknown, file?: Blob): Promise<T> {
+  const slug = readOf(method, path);
+  const ended = slug === null ? null : startRead(slug);
+  try {
+    return await send<T>(method, path, body, file);
+  } finally {
+    ended?.();
+  }
+}
+
+async function send<T>(method: string, path: string, body?: unknown, file?: Blob): Promise<T> {
   const headers: Record<string, string> = {};
   if (file) headers["Content-Type"] = "application/pdf";
   else if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -1103,6 +1115,7 @@ function detail(data: unknown): string | null {
 }
 
 const enc = encodeURIComponent;
+const statusAsked = new Map<string, Promise<ProjectStatus>>();
 
 export const api = {
   /** Who is logged in; 401 when nobody is. Also sets the CSRF cookie the log-in form needs. */
@@ -1133,7 +1146,16 @@ export const api = {
     call<AttemptEntry>("POST", `/projects/${enc(slug)}/attempts`, { by, name, note }),
   createProject: (slug: string, name: string, reviewType: string) =>
     call<ProjectStatus>("POST", "/projects", { slug, name, review_type: reviewType }),
-  status: (slug: string) => call<ProjectStatus>("GET", `/projects/${enc(slug)}`),
+  /** Asked for by the page and the chat at the same moment, after every burst of events: one request
+   * answers both. Only calls made in the same step share it, so nobody gets an older answer. */
+  status: (slug: string): Promise<ProjectStatus> => {
+    const asked = statusAsked.get(slug);
+    if (asked) return asked;
+    const asking = call<ProjectStatus>("GET", `/projects/${enc(slug)}`);
+    statusAsked.set(slug, asking);
+    queueMicrotask(() => statusAsked.delete(slug));
+    return asking;
+  },
   /** Every protocol version, oldest first, with its history and its records (H13-7). */
   protocolVersions: (slug: string) =>
     call<{ in_force: number; versions: ProtocolVersionHistory[] }>("GET", `/projects/${enc(slug)}/protocol/versions`),

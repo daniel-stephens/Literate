@@ -1305,6 +1305,17 @@ as before, and `DecisionSlot` (`Workbench.tsx`) says where; without a slot it is
 on Filter. While the page loads, `LoadingWork` keeps its room; Synthesis draws the report together with the plan,
 the certainty and the reporting details above it, once each has loaded or failed to.
 
+### Refreshes while a job runs (#986)
+
+A page reads again after a burst of events (`useProjectBursts` in `web/src/events.ts`, one set of timers
+per review, so everything on the page is told together). `api.ts` counts the review's reads under way
+(`data/reads.ts`; a job's polling is not counted), and a burst waits until they have ended, taking in what
+is recorded meanwhile: one refresh at a time and at most one waiting, however slow the server is. It waits
+30 s at most, so a read that never ends does not stop the page. A person's own action reads again at once.
+The page and the chat ask for the review's status in the same step and share one request. Measured on the
+Scoping page with ten bursts 1.2 s apart and every read held for 3 s: 91 requests, 31 at once, before; 27
+and 7 after.
+
 ### Small screens (#981)
 
 `web/src/phone.css`, imported last by `App.tsx`, holds the rules for a narrow window. Under 880 px the
