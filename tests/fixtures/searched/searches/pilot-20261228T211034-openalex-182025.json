@@ -1,0 +1,30 @@
+{
+  "by": "query-agent",
+  "database": "openalex",
+  "file": null,
+  "file_sha256": null,
+  "filters": null,
+  "hits": 3,
+  "kind": "pilot",
+  "limit": 100,
+  "limits": null,
+  "plan_version": null,
+  "platform": null,
+  "protocol_version": 1,
+  "query": "(\"large language model\" OR LLM) AND \"long context\"",
+  "raw_ids": [
+    "openalex-W4406880071",
+    "openalex-W4407358781",
+    "openalex-W7163653591"
+  ],
+  "reason": null,
+  "records": [],
+  "records_in_file": null,
+  "run_id": "pilot-20261228T211034-openalex-182025",
+  "searched_on": null,
+  "seed_paper": null,
+  "source_type": null,
+  "status": "ok",
+  "time": "2026-12-28T21:10:34.754726Z",
+  "total": 287135
+}

@@ -34,6 +34,7 @@ from literate.connectors import (
     scopus,
     semantic_scholar,
 )
+from literate.connectors.base import searching_enabled
 from literate.core.model_check import MODEL_CHECKED
 from literate.core.review_config import ReviewConfigError, load_config
 from literate.core.store import StoreError
@@ -62,17 +63,11 @@ STAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
         " and criteria it drafts; it can also read the full text of papers in the project",
     ),
     (
-        "Search",
-        ("gather.search",),
-        "the questions and criteria, and the titles and DOIs of papers already in the library"
-        " (as seed papers), to draft the queries (the queries themselves go to the databases"
-        " below)",
-    ),
-    (
-        "Citation searching",
-        ("gather.snowball",),
-        "the protocol and the records of the candidate papers found through references and"
-        " citations (titles, abstracts and other details)",
+        "Query help",
+        ("gather.query_help",),
+        "your brief, the protocol, the databases you pick with their search notes, the plan's"
+        " saved keywords and your own queries, and what you ask it to change; no paper and no"
+        " database: you run the queries yourself",
     ),
     (
         "Gap analysis",
@@ -304,7 +299,9 @@ def data_use(connections: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     return {
         "providers": _providers(facts) + (connections or []),
         "stages": [{"stage": stage, "sends": sends} for stage, _, sends in STAGES],
-        "search": {"enabled": facts["search"], "databases": databases},
+        # Explore's pilot counts still reach the databases while the switch is on, until #974
+        # takes the connectors out: say so (review of #976, R1-1)
+        "search": {"enabled": searching_enabled(), "databases": databases},
         "storage": {
             "files_dir": str(settings.LITERATE_FILES_DIR),
             "database_host": settings.DATABASES["default"].get("HOST") or None,

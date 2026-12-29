@@ -219,7 +219,9 @@ def _show_search(store: Store, out: View) -> None:
     latest = store.read_latest("query_plan")
     if latest is None:
         out.fact(
-            "version", None, "nothing to show: no query plan yet (literate run … gather.search)"
+            "version",
+            None,
+            "nothing to show: no query plan (searching the databases was taken out, #973)",
         )
         _show_identification(store, out)  # a project with no plan file left still has its counts
         return
@@ -287,7 +289,7 @@ def _show_snowball(store: Store, out: View) -> None:
         out.fact(
             "version",
             None,
-            "nothing to show: no snowball draft yet (literate run … gather.snowball)",
+            "nothing to show: no snowball draft (citation searching was taken out, #973)",
         )
         return
     version, text = latest

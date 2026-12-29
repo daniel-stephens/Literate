@@ -29,8 +29,6 @@ KINDS = {
     jobs.SCOPING_EXPLORE,
     jobs.CRITERIA_TRIAL,
     jobs.CHECKPOINT_RUN,
-    jobs.SEARCHES_RUN,
-    jobs.QUERIES_EDIT,
     jobs.GUIDE_DRAFT,
     jobs.RESCREEN,
     jobs.LEARNING_ROUND,

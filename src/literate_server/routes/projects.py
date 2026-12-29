@@ -65,6 +65,11 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         shown = members.visible(request.user, listed["projects"])
         return {**listed, "projects": shown, "attempt_of": attempts.parents(shown)}
 
+    @api.get("/projects/{slug}/flow")
+    def flow(request: HttpRequest, slug: str) -> dict[str, Any]:
+        """The review's progress from library to report, each count with its paper ids."""
+        return routes.flow(ctx, slug)
+
     @api.get("/projects/{slug}")
     def status(request: HttpRequest, slug: str) -> dict[str, Any]:
         """Where the project is and what it has done and spent (like ``status --json``), and the

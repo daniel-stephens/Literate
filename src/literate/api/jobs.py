@@ -29,10 +29,9 @@ from literate.stages.gaps import run_gap_analysis
 from literate.stages.guide_agent import draft_guide
 from literate.stages.learning import start_next_round
 from literate.stages.model_check import check_model
+from literate.stages.query_help import run_query_help
 from literate.stages.review import run_review
 from literate.stages.scoping import run_scoping
-from literate.stages.search import PlanChanges, edit_query_plan, run_query_agent, run_searches
-from literate.stages.snowball import run_snowball
 from literate.stages.synthesis import run_synthesis
 from literate.stages.synthesis_plan import run_certainty, run_plan
 
@@ -40,8 +39,6 @@ SCOPING_RUN = "scoping.run"
 SCOPING_EXPLORE = "scoping.explore"
 CRITERIA_TRIAL = "scoping.criteria_trial"
 CHECKPOINT_RUN = "checkpoint.run"
-SEARCHES_RUN = "gather.searches"
-QUERIES_EDIT = "gather.edit_queries"
 GUIDE_DRAFT = "screening.guide_draft"
 GAPS_RUN = "gather.gap_analysis"
 RESCREEN = "screening.rescreen"
@@ -50,9 +47,10 @@ MODEL_CHECK = "screening.model_check"
 FULLTEXT_RUN = "fulltext.run"
 APPRAISAL_RUN = "appraisal.run"
 PLAN_RUN = "synthesis_plan.run"
+QUERY_HELP_RUN = "gather.query_help"
 CERTAINTY_RUN = "certainty.run"
 
-DRAFTS = frozenset({SCOPING_RUN, CHECKPOINT_RUN, SEARCHES_RUN, FULLTEXT_RUN, APPRAISAL_RUN})
+DRAFTS = frozenset({SCOPING_RUN, CHECKPOINT_RUN, FULLTEXT_RUN, APPRAISAL_RUN})
 """Kinds that draft their checkpoint: one cut off leaves the checkpoint ``drafting`` with no
 agent at work, so :func:`record_cut_off` fails it."""
 CUT_OFF = "the worker stopped before the job ended"
@@ -131,17 +129,13 @@ def criteria_trial(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
 
 @job_kind(CHECKPOINT_RUN)
 def checkpoint_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
-    """Run a later checkpoint's agent. Args: ``checkpoint`` (``gather.search``,
-    ``gather.snowball``, ``filter``, ``review`` or ``synthesis``), ``request``, ``max_papers``
-    (filter and review), ``runtime``, ``model``."""
+    """Run a later checkpoint's agent. Args: ``checkpoint`` (``filter``, ``review`` or
+    ``synthesis``; the search steps were taken out in #973), ``request``, ``max_papers`` (filter
+    and review), ``runtime``, ``model``."""
     checkpoint = args["checkpoint"]
     project = ProjectFlow(env.store)
     tracker, runtime, model = env.runtime(args)
     kw: dict[str, Any] = {"request": args["request"], "model": model}
-    if checkpoint == "gather.search":
-        return run_query_agent(project, runtime, tracker, **kw).model_dump()
-    if checkpoint == "gather.snowball":
-        return run_snowball(project, runtime, tracker, **kw).model_dump()
     if checkpoint == "filter":
         return run_filter(
             project, runtime, tracker, max_papers=args.get("max_papers"), **kw
@@ -153,21 +147,6 @@ def checkpoint_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
     if checkpoint == "synthesis":
         return run_synthesis(project, runtime, tracker, **kw).model_dump()
     raise ValueError(f"{checkpoint!r} has no agent to run")
-
-
-@job_kind(SEARCHES_RUN)
-def searches_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
-    """Run the approved queries on their databases (no model). No args."""
-    return run_searches(ProjectFlow(env.store)).model_dump()
-
-
-@job_kind(QUERIES_EDIT)
-def queries_edit(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
-    """Check the person's queries on their databases and store them as the next plan version.
-    Args: ``edit`` (a :class:`~literate.stages.search.PlanChanges` as JSON), ``by``; a job
-    queued before H13-1b has ``queries`` (database to query) instead."""
-    changes = PlanChanges.model_validate(args["edit"]) if "edit" in args else args["queries"]
-    return {"plan_version": edit_query_plan(ProjectFlow(env.store), changes, args["by"])}
 
 
 @job_kind(GAPS_RUN)
@@ -248,6 +227,21 @@ def appraisal_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
         request=args["request"],
         model=model,
         max_studies=args.get("max_studies"),
+    ).model_dump()
+
+
+@job_kind(QUERY_HELP_RUN)
+def query_help_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
+    """Draft or revise the query-help plan (#960). Args: ``databases``, ``request``,
+    ``runtime``, ``model``."""
+    tracker, runtime, model = env.runtime(args)
+    return run_query_help(
+        ProjectFlow(env.store),
+        runtime,
+        tracker,
+        args["databases"],
+        request=args["request"],
+        model=model,
     ).model_dump()
 
 

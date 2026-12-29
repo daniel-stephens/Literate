@@ -85,9 +85,13 @@ def test_every_agent_that_can_read_full_text_says_so() -> None:
         if tools & PAGE_TOOLS:
             assert name in covered and "full text" in covered[name], name
     assert "full text" in covered["appraisal"]  # its first message carries the reports' pages
-    assert "gather.snowball" in covered and "DOIs" in covered["gather.search"]
+    # no agent runs at the search steps since #973 (review of #976, R1-6)
+    assert "gather.search" not in covered and "gather.snowball" not in covered
     assert "attach" in covered["chat"]
     assert "abstract of every paper" in covered["gather.gaps"]  # the gap agent's message (H13-2)
+    # query help sends the protocol and the person's own queries, no paper (review of #972, R1-5)
+    assert "your own queries" in covered["gather.query_help"]
+    assert "no paper" in covered["gather.query_help"]
 
 
 def test_it_says_what_each_stage_sends(backend: ApiBackend) -> None:
@@ -101,6 +105,7 @@ def test_it_names_the_databases_searches_go_to(
 ) -> None:
     assert _facts(backend)["search"] == {"enabled": False, "databases": []}
     monkeypatch.setenv("LITERATE_SEARCH", "on")
+    assert _facts(backend)["search"]["enabled"] is True  # Explore's pilots still search (#974)
     found = {d["name"]: d["host"] for d in _facts(backend)["search"]["databases"]}
     assert found["openalex"] == "api.openalex.org" and found["pubmed"] == "eutils.ncbi.nlm.nih.gov"
     assert "ieee" not in found and "scopus" not in found and "acm" not in found  # no key, no API

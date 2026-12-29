@@ -34,7 +34,7 @@ from literate.stages.gaps import (
     SYSTEM_PROMPT,
     run_gap_analysis,
 )
-from tests.stages.test_search import HUMAN, _to_gather_search
+from tests.stages.gather_helpers import HUMAN, to_filter, to_upload_review
 
 PAPERS = [
     PaperRecord(
@@ -74,7 +74,7 @@ def _output(**changes: Any) -> dict[str, Any]:
 @pytest.fixture
 def flow(tmp_path: Path) -> ProjectFlow:
     flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
-    _to_gather_search(flow, PAPERS)
+    to_filter(flow, PAPERS)
     return flow
 
 
@@ -89,12 +89,10 @@ def test_the_agent_reads_the_protocol_and_the_library_and_none_of_the_persons_vi
 ) -> None:
     store = flow.store
     # the person's view of the library, in every place it is kept
-    store.append("chat", ChatMessage(role="user", stage="gather.search", text="SECRET-CHAT"))
+    store.append("chat", ChatMessage(role="user", stage="filter", text="SECRET-CHAT"))
     store.append(
         "events",
-        Event(
-            kind="stage.send_back", stage="gather.search", by=HUMAN, data={"note": "SECRET-NOTE"}
-        ),
+        Event(kind="stage.send_back", stage="filter", by=HUMAN, data={"note": "SECRET-NOTE"}),
     )
     brief = store.read_latest("brief")
     assert brief is not None
@@ -137,7 +135,7 @@ def test_the_analysis_is_stored_with_ids_and_an_event(flow: ProjectFlow) -> None
     assert drafted.data["library_size"] == 2
     assert [e.by for e in events if e.kind == AGENT_RUN][-1] == AGENT_ID
     # the stage does not move: the analysis is advice
-    assert flow.machine.current_checkpoint == "gather.search"
+    assert flow.machine.current_checkpoint == "filter"
     # a library the agent finds complete is a valid answer
     empty, _ = _run(flow, FakeTurn.final({"gaps": [], "notes": "Covers the protocol."}))
     assert empty.ok and empty.version == 2 and empty.gaps == 0
@@ -164,11 +162,11 @@ def test_it_needs_a_protocol_gather_and_papers(tmp_path: Path) -> None:
     with pytest.raises(TransitionError, match="no adopted protocol"):
         _run(early)
     empty = ProjectFlow.create(tmp_path / "b", "empty", "Empty", "scoping")
-    _to_gather_search(empty, [])
+    to_upload_review(empty, [])  # an empty library cannot be approved
     with pytest.raises(TransitionError, match="library is empty"):
         _run(empty)
     scoped = ProjectFlow.create(tmp_path / "c", "scoped", "Scoped", "scoping")
-    _to_gather_search(scoped, PAPERS)
+    to_filter(scoped, PAPERS)
     scoped.go_back("scoping", "rethink", by=HUMAN)
     with pytest.raises(
         TransitionError, match="reads a gathered library; the project is at scoping"
@@ -210,7 +208,7 @@ def test_a_person_accepts_or_dismisses_each_gap(flow: ProjectFlow) -> None:
     assert gap_decisions(flow.store, 2) == {}
     # the decisions are recorded at the checkpoint the project is at, like the analysis's events
     stages = {e.stage for e in flow.store.read("events") if e.kind.startswith("gap")}
-    assert stages == {"gather.search"}
+    assert stages == {"filter"}
     # an amended protocol: the gaps were measured against another scope
     flow.store.update_meta(protocol_version=2)
     with pytest.raises(TransitionError, match="made for protocol v1; the protocol is now v2"):

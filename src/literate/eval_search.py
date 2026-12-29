@@ -16,6 +16,10 @@ Both leave one topic out on purpose (:class:`Topic`, ``eval/search.yaml``):
 
 :func:`run_search_evals` builds one project per run (``<slug>-full``, ``<slug>-gap``,
 ``<slug>-query``) and shares the budget across them.
+
+The query agent was taken out with searching (#973), so both evals here and
+:mod:`literate.eval_replication` refuse to run (:data:`QUERY_AGENT_REMOVED`) until #974 deletes
+them.
 """
 
 from __future__ import annotations
@@ -30,10 +34,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from literate.connectors.base import (
-    SEARCH_ENV,
     Connector,
     ConnectorUnavailableError,
-    searching_enabled,
 )
 from literate.core.cost_estimate import estimate_run
 from literate.core.flow import ProjectFlow
@@ -55,7 +57,6 @@ from literate.evaluation import (
 from literate.ingest.upload import read_uploads, upload_data
 from literate.runtime.cost import CostTracker, budget_from_env
 from literate.stages.gaps import GapOutcome, run_gap_analysis
-from literate.stages.search import run_query_agent
 
 LIVE_SEARCH = "skipped: the eval matches the drafted queries offline and runs no database search"
 """Why recall over real search results is not measured (see ``decisions/647.md``)."""
@@ -80,6 +81,26 @@ class Topic(BaseModel):
     match: tuple[str, ...]
     drop_categories: dict[str, tuple[str, ...]] = {}
     seed_query: str
+
+
+QUERY_AGENT_REMOVED = (
+    "the query agent was taken out with searching (#973): this eval cannot run, and #974 deletes it"
+)
+"""Why :func:`run_search_evals` and :func:`~literate.eval_replication.run_replication` refuse."""
+
+
+def query_agent_available() -> bool:
+    """Whether the query agent can run: never since #973 (it went with ``stages/search.py``)."""
+    return False
+
+
+def run_query_agent(flow: ProjectFlow, *args: Any, **kwargs: Any) -> Any:
+    """Stands in for the query agent taken out in #973, so the evals still import: always refuses.
+
+    Raises:
+        EvalError: always, with :data:`QUERY_AGENT_REMOVED`.
+    """
+    raise EvalError(QUERY_AGENT_REMOVED)
 
 
 def load_topic(path: Path) -> Topic:
@@ -288,8 +309,8 @@ def run_search_evals(
     """
     if not auto_approve_enabled():
         raise EvalError("the eval approves as 'auto': set LITERATE_AUTO_APPROVE=1")
-    if not searching_enabled():  # its connectors are offline all the same (_offline)
-        raise EvalError(f"the query agent runs at gather.search: set {SEARCH_ENV}=on")
+    if not query_agent_available():
+        raise EvalError(QUERY_AGENT_REMOVED)
     slugs = {part: f"{slug}-{part}" for part in ("full", "gap", "query")}
     for name in slugs.values():
         try:

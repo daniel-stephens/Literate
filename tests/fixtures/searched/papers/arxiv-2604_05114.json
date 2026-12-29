@@ -1,0 +1,29 @@
+{
+  "abstract": "We study a QA curation pipeline for improving long-context complex reasoning in large language models (LLMs). Our approach, $\u03c0^2$, constructs high-quality reasoning data through rigorous QA curation: 1) extracting and expanding tables from Wikipedia, 2) from the collected tables together with relevant metadata, generating complex reasoning questions whose answers are automatically determined and validated through dual-path code execution, 3) finally, back-translating chain-of-thoughts solutions grounded in realistic context. Supervised fine-tuning with gpt-oss-20b and Qwen3-4B-Instruct-2507 on $\u03c0^2$ yields consistent improvements across four long-context reasoning benchmarks and our alike $\u03c0^2$-Bench, with average absolute accuracy gains of +6.25% and +3.37% respectively. Through deeper analyses, we observe that reasoning style contributes little, while faithful reasoning patterns discovered by back translation and grounded realistic long context, as $\u03c0^2$ is designed for, are crucial for the improvement. Our code, data, and models are fully open-source at https://github.com/vtpss/pi-squared.",
+  "added": "2026-12-28T21:10:37.761920Z",
+  "authors": [
+    "Quyet V. Do",
+    "Thinh Pham",
+    "Nguyen Nguyen",
+    "Sha Li",
+    "Pratibha Zunjare",
+    "Tu Vu"
+  ],
+  "doi": null,
+  "external_ids": {
+    "arxiv": "2604.05114"
+  },
+  "file": null,
+  "found_via": "search",
+  "id": "arxiv-2604_05114",
+  "ocr_pages": [],
+  "page_count": null,
+  "pdf_url": "https://arxiv.org/pdf/2604.05114v2",
+  "source": "arxiv",
+  "text_path": null,
+  "text_problems": [],
+  "title": "$\u03c0^2$: Structure-Originated Reasoning Data Improves Long-Context Reasoning Ability of Large Language Models",
+  "url": "https://arxiv.org/abs/2604.05114",
+  "venue": null,
+  "year": 2026
+}

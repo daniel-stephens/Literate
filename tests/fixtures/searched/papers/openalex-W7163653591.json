@@ -1,0 +1,24 @@
+{
+  "abstract": "This report synthesises findings from 10 peer-reviewed papers addressing the following research question: How does DeepSeek-V3's auxiliary-loss-free load balancing strategy impact token throughput and latency on long-context reasoning benchmarks compared to traditional MoE routing mechanisms. 10 claims were extracted from source literature; 9 were independently verified against retrieved documents. An automated multi-reviewer quality assessment produced a score of 8.2/10. This report is a machine-generated literature synthesis and does not constitute original research. Research goal: How does DeepSeek-V3's auxiliary-loss-free load balancing strategy impact token throughput and latency on long-context reasoning benchmarks compared to traditional MoE routing mechanisms? Autonomous literature synthesis. Automated review score: 8.2/10. Full text and citation available at Assignee Research.",
+  "added": "2026-12-28T21:10:34.767656Z",
+  "authors": [
+    "Assignee Research"
+  ],
+  "doi": "10.5281/zenodo.20563545",
+  "external_ids": {
+    "openalex": "W7163653591"
+  },
+  "file": null,
+  "found_via": "search",
+  "id": "openalex-W7163653591",
+  "ocr_pages": [],
+  "page_count": null,
+  "pdf_url": null,
+  "source": "openalex",
+  "text_path": null,
+  "text_problems": [],
+  "title": "DeepSeek-V3 Auxiliary-Loss-Free Load Balancing in Long-Context Reasoning Benchmarks",
+  "url": "https://doi.org/10.5281/zenodo.20563545",
+  "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+  "year": 2026
+}

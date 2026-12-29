@@ -161,9 +161,11 @@ def test_a_full_run_reaches_done_and_measures(
     assert result.stand_in == STAND_IN
     project = root / "eval-benchmarks"
     events = [json.loads(line) for line in (project / "events.jsonl").read_text().splitlines()]
-    assert [e["stage"] for e in events if e["kind"] == "eval.skipped"] == [
-        "gather.search",
-        "gather.snowball",
+    # approving gather.upload closes the search steps (#973): the eval has nothing to skip
+    assert not [e for e in events if e["kind"] == "eval.skipped"]
+    assert [(e["stage"], e["by"]) for e in events if e["kind"] == "gather.skipped"] == [
+        ("gather.search", "auto"),
+        ("gather.snowball", "auto"),
     ]
     approvals = [e for e in events if e["kind"] == "stage.approve"]
     assert approvals and all(e["by"] == "auto" for e in approvals)
@@ -258,23 +260,6 @@ def test_bad_claim_marks_are_refused(tmp_path: Path, text: str) -> None:
     path.write_text(text)
     with pytest.raises(EvalError, match="claim marks|must be a number"):
         load_claim_marks(path)
-
-
-@pytest.mark.search_off
-def test_a_full_run_with_searching_off_skips_search_on_the_upload_approval(
-    tmp_path: Path, pdfs: list[Path], labels: Path
-) -> None:
-    root = tmp_path / "projects"
-    result = run_eval(root, pdfs, labels, _runtime())
-    assert result.reached == "done" and result.stopped is None
-    assert {"gather.search", "gather.snowball"} <= set(result.wall_seconds)
-    project = root / "eval-benchmarks"
-    events = [json.loads(line) for line in (project / "events.jsonl").read_text().splitlines()]
-    assert not [e for e in events if e["kind"] == "eval.skipped"]
-    assert [(e["stage"], e["by"]) for e in events if e["kind"] == "gather.skipped"] == [
-        ("gather.search", "auto"),
-        ("gather.snowball", "auto"),
-    ]
 
 
 def test_a_not_found_quote_stops_the_run_at_review(

@@ -25,11 +25,12 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from literate.core.databases import DATABASES
 from literate.core.flow import ProjectFlow
-from literate.core.machine import TransitionError
+from literate.core.machine import TransitionError, require_human
 from literate.core.models import Event
 from literate.core.queryplan import (
     MAX_QUERY,
     QUERY_AGENT_OUTPUT_SCHEMA,
+    PlannedQuery,
     QueryPlan,
     QueryPlanError,
     keep_own_queries,
@@ -356,3 +357,126 @@ def _failed(store: Store, stop_reason: str, reason: str, result: AgentResult) ->
     return QueryHelpOutcome(
         ok=False, stop_reason=stop_reason, reason=reason, cost_usd=result.cost_usd
     )
+
+
+# ---- the person's edits --------------------------------------------------------------------------
+
+EDITED = "query_help.edited"
+
+
+class QueryHelpConflictError(TransitionError):
+    """A save made on a version that is no longer the latest (409): the person's edits would
+    overwrite a newer plan."""
+
+
+def save_query_help(
+    flow: ProjectFlow,
+    base_version: int,
+    by: str,
+    *,
+    queries: Sequence[tuple[str, str, str | None, bool]] = (),
+    remove: Sequence[tuple[str, str]] = (),
+    concepts: Sequence[tuple[str, Sequence[str]]] | None = None,
+) -> tuple[int, QueryPlan]:
+    """Save a person's edits of the latest query-help plan as the next version, at once (no
+    job, no LLM, nothing checked in a database).
+
+    ``queries`` are ``(database, query, was, add)``: in place of the query ``was`` on that
+    database, added beside the database's others with ``add``, and with neither, in place of the
+    database's one query (added when it has none), as ``gather.search``'s plan edit reads them.
+    A query a person writes is marked as theirs (``by``), so a revision keeps it. ``remove`` names
+    queries to take out; ``concepts``, when given, replace the plan's. The picked databases stay.
+
+    Raises:
+        ApprovalError: ``by`` is not a person's id.
+        TransitionError: as :func:`check_writable`, or there is no plan yet.
+        QueryHelpConflictError: ``base_version`` is not the latest version.
+        QueryPlanError: nothing to change, an unknown database, an empty or overlong query, a
+            query to replace or remove that the plan does not have, both ``was`` and ``add``, a
+            database with several queries and neither, or a plan the model refuses.
+    """
+    require_human(by, "edit the queries")
+    check_writable(flow)
+    saved = latest_help(flow.store)
+    if saved is None:
+        raise TransitionError("there is no query plan yet; draft one first")
+    latest, plan = saved
+    if base_version != latest:
+        raise QueryHelpConflictError(
+            f"the plan was changed since v{base_version}: v{latest} is the latest; start from it"
+        )
+    if not queries and not remove and concepts is None:
+        raise QueryPlanError("no queries to change")
+    edited = list(plan.queries)
+
+    def position(database: str, query: str, verb: str) -> int:
+        key = query_key(database, query)
+        for index, planned in enumerate(edited):
+            if query_key(planned.database, planned.query) == key:
+                return index
+        raise QueryPlanError(f"the plan has no such query on {database} to {verb}")
+
+    for database, query in remove:
+        del edited[position(database, query, "remove")]
+    unmarked = [database for database, _, was, add in queries if was is None and not add]
+    twice = sorted({d for d in unmarked if unmarked.count(d) > 1})
+    if twice:  # as gather.search's plan edit refuses it (#972 R1-2)
+        raise QueryPlanError(
+            f"{', '.join(twice)} named twice without was or add: one query per database "
+            "unless marked"
+        )
+    before = list(edited)  # an unmarked query replaces the database's query as saved
+    for database, query, was, add in queries:
+        if database not in DATABASES:
+            raise QueryPlanError(
+                f"unknown database {database!r}; expected one of {', '.join(DATABASES)}"
+            )
+        if not query.strip():
+            raise QueryPlanError(f"the query for {database} is empty")
+        if add and was is not None:
+            raise QueryPlanError(f"{database}: a query is either added or replaces another")
+        if not add and was is None:
+            existing = [q.query for q in before if q.database == database]
+            if len(existing) > 1:
+                raise QueryPlanError(
+                    f"{database} has {len(existing)} queries; say which one to replace (was), "
+                    "or add one (add)"
+                )
+            was = existing[0] if existing else None
+        if was is None:
+            last = max((i for i, q in enumerate(edited) if q.database == database), default=None)
+            mine = _persons(database, query, f"Added by {by}.", by)
+            edited.insert(len(edited) if last is None else last + 1, mine)
+        else:
+            index = position(database, was, "replace")
+            if query_key(database, query) != query_key(database, was):
+                edited[index] = _persons(database, query, f"Edited by {by}.", by)
+    if not edited:
+        raise QueryPlanError("a plan needs at least one query; add one before removing the last")
+    update: dict[str, Any] = {"queries": edited, "by": by}
+    if concepts is not None:
+        update["concepts"] = [{"name": name, "terms": list(terms)} for name, terms in concepts]
+    try:
+        new = QueryPlan.model_validate({**plan.model_dump(), **update})
+    except ValidationError as exc:
+        raise QueryPlanError(_problem(exc)) from exc
+    version = flow.store.write_version(KIND, plan_to_yaml(new))
+    flow.store.append(
+        "events",
+        Event(kind=EDITED, stage=CHECKPOINT, by=by, data={"version": version, "from": latest}),
+    )
+    return version, new
+
+
+def _persons(database: str, query: str, rationale: str, by: str) -> PlannedQuery:
+    try:
+        return PlannedQuery(database=database, query=query, rationale=rationale, by=by)
+    except ValidationError as exc:
+        raise QueryPlanError(f"the query for {database}: {_problem(exc)}") from exc
+
+
+def _problem(exc: ValidationError) -> str:
+    problem = exc.errors()[0]
+    where = ".".join(str(p) for p in problem["loc"])
+    message = str(problem["msg"]).removeprefix("Value error, ")
+    return f"{where}: {message}" if where else message

@@ -28,6 +28,7 @@ API tests run on Django only (`tests/api/backends.py`).
 | GET | `/projects/{slug}/cost-estimate` | `config.cost_estimate` | H10-4h | no | no |
 | GET | `/projects` | `projects.list_projects` | H10-4a | no | no |
 | GET | `/projects/{slug}` | `projects.status` | H10-4a | read | no |
+| GET | `/projects/{slug}/flow` | `projects.flow` | H10-4a | read | no |
 | GET | `/projects/{slug}/checkpoints/{checkpoint}` | `projects.show` | H10-4a | no | no |
 | GET | `/projects/{slug}/progress/{checkpoint}` | `projects.progress` | H10-4a | no | no |
 | POST | `/projects/{slug}/checkpoints/{checkpoint}/approve` | `projects.approve` | H10-4a | write | no |
@@ -51,8 +52,6 @@ API tests run on Django only (`tests/api/backends.py`).
 | POST | `/projects/{slug}/checkpoints/scoping/criteria-trial` | `scoping.criteria_trial_job` | H10-4b | write | no |
 | GET | `/projects/{slug}/checkpoints/scoping/criteria-trial` | `scoping.criteria_trial` | H10-4b | no | no |
 | POST | `/projects/{slug}/checkpoints/scoping/suggestions/{suggestion}/accept` | `scoping.accept_suggestion_route` | H10-4b | write | no |
-| POST | `/projects/{slug}/checkpoints/gather.search/approve-queries` | `gather.approve_queries` | H10-4c | write | no |
-| PUT | `/projects/{slug}/checkpoints/gather.search/plan` | `gather.edit_plan` | H10-4c | write | no |
 | POST | `/projects/{slug}/checkpoints/{checkpoint}/run` | `projects.run_agent_job` | H10-4a | write | no |
 | PUT | `/projects/{slug}/files/{name}` | `gather.upload` | H10-4c | write | no |
 | GET | `/projects/{slug}/attachments` | `scoping.attachments` | H10-4b | no | no |
@@ -111,6 +110,9 @@ API tests run on Django only (`tests/api/backends.py`).
 | GET | `/projects/{slug}/gaps` | `gather.get_gaps` | H10-4c | no | no |
 | POST | `/projects/{slug}/gaps/decide` | `gather.decide_gap` | H10-4c | write | no |
 | POST | `/projects/{slug}/gaps/run` | `gather.run_gaps` | H10-4c | write | no |
+| GET | `/projects/{slug}/query-help` | `gather.query_help_view` | H10-4c | read | no |
+| PUT | `/projects/{slug}/query-help` | `gather.save_query_help` | H10-4c | write | no |
+| POST | `/projects/{slug}/query-help/run` | `gather.run_query_help` | H10-4c | write | no |
 | GET | `/projects/{slug}/imports` | `gather.list_imports` | H10-4c | read | no |
 | POST | `/projects/{slug}/imports` | `gather.create_import` | H10-4c | write | no |
 | GET | `/projects/{slug}/dual` | `dual.dual_state` | H10-4d | read | no |

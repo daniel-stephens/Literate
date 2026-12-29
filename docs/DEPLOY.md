@@ -119,7 +119,7 @@ LITERATE_IMAGE=literate:prod
 LITERATE_ENV_FILE=.env.prod
 LITERATE_WEB_WORKERS=2
 LITERATE_WORKER_CONCURRENCY=2
-# Database search in the Gather stage (the web and the worker both read it); off: upload only
+# Only lets Scoping's Explore pilot counts reach the databases (Gather no longer searches, #973)
 LITERATE_SEARCH=on
 
 POSTGRES_DB=literate
@@ -149,7 +149,7 @@ LITERATE_IMAGE=literate:staging
 LITERATE_ENV_FILE=.env.staging
 LITERATE_WEB_WORKERS=2
 LITERATE_WORKER_CONCURRENCY=2
-# Database search in the Gather stage (the web and the worker both read it); off: upload only
+# Only lets Scoping's Explore pilot counts reach the databases (Gather no longer searches, #973)
 LITERATE_SEARCH=on
 
 POSTGRES_DB=literate
@@ -163,14 +163,13 @@ DJANGO_ALLOWED_HOSTS=staging.<domain>
 OPENAI_API_KEY=<key>
 ```
 
-`LITERATE_SEARCH=on` lets researchers search the literature databases from the Gather stage, beside
-uploading their own PDFs: the query agent drafts the queries and keywords, a person edits and
-approves them, and the worker runs them. OpenAlex, arXiv, PubMed, Semantic Scholar and Crossref
-need no key (the optional keys and `OPENALEX_EMAIL` above raise their rate limits); IEEE and Scopus
-run only with their keys. The server sends the queries, and no paper, to those databases; the
-"Where your papers go" page lists them. Leave the line out, or set it to `off`, for a server
-where papers come in by upload only: the search steps are then closed as skipped when the library
-is approved. Change it in the `.env` file and restart the web and worker services together.
+`LITERATE_SEARCH=on` now only lets Scoping's Explore run a one-query pilot count on the
+databases: Gather's search and citation-searching steps were taken out on 2026-12-28 (#973), and
+researchers import the export of each search they run themselves (query help drafts the queries).
+The pilots send a query, and no paper, to OpenAlex, arXiv, PubMed, Semantic Scholar or Crossref
+(the optional keys and `OPENALEX_EMAIL` above raise their rate limits); the "Where your papers go"
+page lists them. The connectors and this switch go in #974. Change it in the `.env` file and
+restart the web and worker services together.
 
 ### `deploy/caddy/.env`
 ```bash
@@ -335,6 +334,38 @@ The role is `owner`, `reviewer` (may change the project but not delete it or man
 A project's owner can do the same in the web UI: the Members button above a review lists its
 people, adds anyone with an account, changes roles and removes people.
 Copying production into staging (section 6) replaces staging's accounts with production's.
+
+### Import a review kept in a folder
+
+A review made with the command line or the old local server lives in a folder,
+`projects/<slug>/`. `importproject` (#980) copies it into the server's database, with its PDFs on
+the files volume, and makes a user its owner. It keeps the stage and the approvals, and every
+decision, answer, chat message and event with its original time and author. Nothing in the folder
+is changed.
+
+1. Copy the folder to the server, for example
+   `rsync -a projects/<slug> ubuntu@<host>:~/import/`.
+2. On the server, copy it into the running web container and import it. The container does not
+   see the host's folders. Make the target folder first, or the copy lands its contents in
+   `/tmp/import` itself. The copy arrives owned by root, with the folder store's private file modes,
+   so hand it to the container's user (`literate`) before importing.
+   ```bash
+   prod="docker compose -f compose.prod.yaml --env-file .env.prod"
+   $prod exec -T web mkdir -p /tmp/import
+   $prod cp ~/import/<slug> web:/tmp/import/
+   $prod exec -T -u root web chown -R literate /tmp/import
+   $prod exec -T web python -m literate_server importproject /tmp/import/<slug> --owner <username>
+   $prod exec -T -u root web rm -rf /tmp/import
+   ```
+   It prints the stage and what was copied (papers, files, document versions, log records).
+   `--owner` needs an existing account (`adduser` first). Without it, only admins see the project
+   until `addmember` gives it an owner.
+
+The import is all or nothing. If anything fails, it leaves no project and no files, and says why.
+A slug already on the server is refused: `--slug <new-slug>` imports it under another name. The
+calibration and spot-check samples are drawn by slug, so under a new name they can pick other
+papers, and the command says so. Projects with withdrawn attachments are refused, naming them.
+The import is recorded in "Who did what" (`activity`).
 
 ### The admin page
 

@@ -210,6 +210,9 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/send-back"),
         ("PUT", "/projects/{slug}/checkpoints/scoping/protocol"),
         ("POST", "/projects/{slug}/checkpoints/scoping/run"),  # drafts; never approves (H1-4b)
+        # query help: a plan version and an event, never a transition (#960, #961)
+        ("POST", "/projects/{slug}/query-help/run"),
+        ("PUT", "/projects/{slug}/query-help"),
         # a trial of the draft's criteria: an event, no decision, no transition (H7-2a)
         ("POST", "/projects/{slug}/checkpoints/scoping/criteria-trial"),
         # a guide version by guide-agent, never adopted: only a person adopts (H3-4b)
@@ -230,9 +233,6 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/projects/{slug}/gaps/decide"),
         ("POST", "/projects/{slug}/chat"),  # proposes only (H1-4b)
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/run"),  # drafts, submits (H5-1b)
-        # a person's reopen: back to drafting, never forward (H2-4c, H5-1b)
-        ("POST", "/projects/{slug}/checkpoints/gather.search/approve-queries"),
-        ("PUT", "/projects/{slug}/checkpoints/gather.search/plan"),  # a new plan version; no move
         ("POST", "/projects/{slug}/go-back"),  # a person's move back; never forward (H2-15a)
         # a person's records; none moves a stage (H5-1c)
         ("PUT", "/projects/{slug}/files/{name}"),  # upload; drafts and submits gather.upload
@@ -569,23 +569,13 @@ def test_views_with_data_at_every_stage_match_the_cli(
     from literate.runtime.fake import FakeRuntime, FakeTurn
     from literate.stages.filter import run_filter
     from literate.stages.review import run_review
-    from literate.stages.search import run_searches
-    from literate.stages.snowball import run_snowball
+    from tests.fixtures.searched_project import load_searched
     from tests.stages import test_filter, test_review
-    from tests.stages.test_search import HUMAN, SEEDS, Provider, _planned, _to_gather_search
-    from tests.stages.test_snowball import GO, _selection, provider
 
-    # A: plan, approved queries and full runs; a merged snowball; agent filter decisions
-    flow = backend.create("rich", "Rich", "scoping")
-    _to_gather_search(flow, SEEDS)
+    # A: a project stored before #973 (plan, approved queries and full runs, a merged snowball);
+    # agent filter decisions
+    flow = load_searched(backend.root, "rich")
     tracker = CostTracker(flow.store, budget_usd=5.0)
-    _planned(flow, tracker)
-    flow.approve_queries(by=HUMAN)
-    run_searches(flow, Provider())
-    flow.approve("gather.search", by=HUMAN)
-    runtime = FakeRuntime([FakeTurn.final(_selection(GO))], tracker)
-    assert run_snowball(flow, runtime, tracker, provider=provider, limit=3).ok
-    flow.approve("gather.snowball", by=HUMAN)
     test_filter.label_sample(flow)
     checklist = {
         "checks": [{"id": "I1", "verdict": "met", "reason": "Evaluates an LLM."}],

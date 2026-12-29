@@ -1,0 +1,490 @@
+protocol_version: 1
+lookups:
+- references-20261228T211037-openalex-92be40
+- citations-20261228T211037-openalex-92be40
+- references-20261228T211037-semantic_scholar-92be40
+- citations-20261228T211037-semantic_scholar-92be40
+- references-20261228T211037-openalex-7d08ab
+- citations-20261228T211037-openalex-7d08ab
+- references-20261228T211037-semantic_scholar-7d08ab
+- citations-20261228T211037-semantic_scholar-7d08ab
+- references-20261228T211037-openalex-50b59a
+- citations-20261228T211037-openalex-50b59a
+- references-20261228T211037-semantic_scholar-50b59a
+- citations-20261228T211037-semantic_scholar-50b59a
+- references-20261228T211037-openalex-e0003a
+- citations-20261228T211037-openalex-e0003a
+- references-20261228T211037-semantic_scholar-e0003a
+- citations-20261228T211037-semantic_scholar-e0003a
+- references-20261228T211037-openalex-b676ea
+- citations-20261228T211037-openalex-b676ea
+- references-20261228T211037-semantic_scholar-b676ea
+- citations-20261228T211037-semantic_scholar-b676ea
+- references-20261228T211037-openalex-d3ecc1
+- citations-20261228T211037-openalex-d3ecc1
+- references-20261228T211037-semantic_scholar-d3ecc1
+- citations-20261228T211037-semantic_scholar-d3ecc1
+- references-20261228T211037-openalex-9e7f33
+- citations-20261228T211037-openalex-9e7f33
+- references-20261228T211037-semantic_scholar-9e7f33
+- citations-20261228T211037-semantic_scholar-9e7f33
+lookup_counts:
+  ok: 28
+  failed: 0
+  skipped: 0
+lookup_problems: []
+candidates:
+- id: openalex-W146900863
+  title: Neural Information Processing Systems
+  year: 2018
+  doi: 10.7551/mitpress/11474.003.0014
+  venue: The MIT Press eBooks
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-92be40
+  - seed: arxiv-2604_05114
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-7d08ab
+  - seed: openalex-W4407358781
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-50b59a
+  - seed: openalex-W7163653591
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-e0003a
+  - seed: p-doi
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-b676ea
+  - seed: p-missed
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-d3ecc1
+  - seed: p-title
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-9e7f33
+  shown: true
+  abstract: null
+- id: openalex-W407547601
+  title: 'Neocognitron: A new algorithm for pattern recognition tolerant of deformations and shifts in
+    position'
+  year: 1982
+  doi: 10.1016/0031-3203(82)90024-3
+  venue: Pattern Recognition
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-92be40
+  - seed: arxiv-2604_05114
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-7d08ab
+  - seed: openalex-W4407358781
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-50b59a
+  - seed: openalex-W7163653591
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-e0003a
+  - seed: p-doi
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-b676ea
+  - seed: p-missed
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-d3ecc1
+  - seed: p-title
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-9e7f33
+  shown: true
+  abstract: null
+- id: openalex-W170811313
+  title: 17th International Joint Conference on Artificial Intelligence 2001.
+  year: 2001
+  doi: null
+  venue: K&uuml;nstliche Intell.
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-92be40
+  - seed: arxiv-2604_05114
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-7d08ab
+  - seed: openalex-W4407358781
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-50b59a
+  - seed: openalex-W7163653591
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-e0003a
+  - seed: p-doi
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-b676ea
+  - seed: p-missed
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-d3ecc1
+  - seed: p-title
+    direction: references
+    database: openalex
+    run_id: references-20261228T211037-openalex-9e7f33
+  shown: true
+  abstract: null
+- id: openalex-W2257979135
+  title: Mastering the game of Go with deep neural networks and tree search
+  year: 2016
+  doi: 10.1038/nature16961
+  venue: Nature
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-92be40
+  - seed: arxiv-2604_05114
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-7d08ab
+  - seed: openalex-W4407358781
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-50b59a
+  - seed: openalex-W7163653591
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-e0003a
+  - seed: p-doi
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-b676ea
+  - seed: p-missed
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-d3ecc1
+  - seed: p-title
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-9e7f33
+  shown: true
+  abstract: null
+- id: openalex-W2592929672
+  title: A survey on deep learning in medical image analysis
+  year: 2017
+  doi: 10.1016/j.media.2017.07.005
+  venue: Medical Image Analysis
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-92be40
+  - seed: arxiv-2604_05114
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-7d08ab
+  - seed: openalex-W4407358781
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-50b59a
+  - seed: openalex-W7163653591
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-e0003a
+  - seed: p-doi
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-b676ea
+  - seed: p-missed
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-d3ecc1
+  - seed: p-title
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-9e7f33
+  shown: true
+  abstract: null
+- id: openalex-W2581082771
+  title: Dermatologist-level classification of skin cancer with deep neural networks
+  year: 2017
+  doi: 10.1038/nature21056
+  venue: Nature
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-92be40
+  - seed: arxiv-2604_05114
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-7d08ab
+  - seed: openalex-W4407358781
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-50b59a
+  - seed: openalex-W7163653591
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-e0003a
+  - seed: p-doi
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-b676ea
+  - seed: p-missed
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-d3ecc1
+  - seed: p-title
+    direction: citations
+    database: openalex
+    run_id: citations-20261228T211037-openalex-9e7f33
+  shown: true
+  abstract: null
+- id: semantic_scholar-47c903d75a20548df1eb6bb2f43709a2e1a1d9f9
+  title: Transformer-based Language Models for Reasoning in the Description Logic ALCQ
+  year: 2024
+  doi: 10.48550/arXiv.2410.09613
+  venue: arXiv.org
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-92be40
+  - seed: arxiv-2604_05114
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-7d08ab
+  - seed: openalex-W4407358781
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-50b59a
+  - seed: openalex-W7163653591
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-e0003a
+  - seed: p-doi
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-b676ea
+  - seed: p-missed
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-d3ecc1
+  - seed: p-title
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-9e7f33
+  shown: true
+  abstract: 'Recent advancements in transformer-based language models have sparked research into their
+    logical reasoning capabilities. Most of the benchmarks used to evaluate these models are simple: generated
+    from short (fragments of) first-order logic sentences with only a few logical operators and quantifiers…'
+- id: semantic_scholar-9da8ea6466d7142703d8771d8dcea44e19304abb
+  title: The Llama 3 Herd of Models
+  year: 2024
+  doi: null
+  venue: null
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-92be40
+  - seed: arxiv-2604_05114
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-7d08ab
+  - seed: openalex-W4407358781
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-50b59a
+  - seed: openalex-W7163653591
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-e0003a
+  - seed: p-doi
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-b676ea
+  - seed: p-missed
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-d3ecc1
+  - seed: p-title
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-9e7f33
+  shown: true
+  abstract: Modern artificial intelligence (AI) systems are powered by foundation models. This paper presents
+    a new set of foundation models, called Llama 3. It is a herd of language models that natively support
+    multilinguality, coding, reasoning, and tool usage. Our largest model is a dense Transformer with
+    40…
+- id: semantic_scholar-1085ddc5028be0a6f517bde6c44029abc208c63f
+  title: Associative Recurrent Memory Transformer
+  year: 2024
+  doi: 10.48550/arXiv.2407.04841
+  venue: arXiv.org
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-92be40
+  - seed: arxiv-2604_05114
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-7d08ab
+  - seed: openalex-W4407358781
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-50b59a
+  - seed: openalex-W7163653591
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-e0003a
+  - seed: p-doi
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-b676ea
+  - seed: p-missed
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-d3ecc1
+  - seed: p-title
+    direction: references
+    database: semantic_scholar
+    run_id: references-20261228T211037-semantic_scholar-9e7f33
+  shown: true
+  abstract: This paper addresses the challenge of creating a neural architecture for very long sequences
+    that requires constant time for processing new information at each time step. Our approach, Associative
+    Recurrent Memory Transformer (ARMT), is based on transformer self-attention for local context and
+    segme…
+- id: semantic_scholar-fb1b5bc9aaad20ca80aaabdfb68347e834dcfb88
+  title: From Long Context to Selective Memory:A Survey of Memory-Centric Compression for Large Language
+    Models
+  year: 2026
+  doi: null
+  venue: null
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-92be40
+  - seed: arxiv-2604_05114
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-7d08ab
+  - seed: openalex-W4407358781
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-50b59a
+  - seed: openalex-W7163653591
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-e0003a
+  - seed: p-doi
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-b676ea
+  - seed: p-missed
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-d3ecc1
+  - seed: p-title
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-9e7f33
+  shown: true
+  abstract: Long-context capability has become essential for large language models (LLMs) to handle complex
+    tasks, yet continuously expanding the context window does not remove the computational, storage, and
+    information-selection pressures incurred at inference time. Existing work on prompt compression, KV-cac…
+- id: semantic_scholar-1769ef08c647d2b712707b3a6b93b219e79d5a4e
+  title: First Passage Attention
+  year: 2026
+  doi: null
+  venue: null
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-92be40
+  - seed: arxiv-2604_05114
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-7d08ab
+  - seed: openalex-W4407358781
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-50b59a
+  - seed: openalex-W7163653591
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-e0003a
+  - seed: p-doi
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-b676ea
+  - seed: p-missed
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-d3ecc1
+  - seed: p-title
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-9e7f33
+  shown: true
+  abstract: Augmenting softmax attention with forget gates typically relies on summing decay contributions
+    along the key--query path. Because such accumulation is monotonic, these mechanisms cannot selectively
+    erase intermediate context while preserving older, structurally relevant tokens. We propose First
+    Pass…
+- id: semantic_scholar-4dd1b8ea7d787667e8ef329c985a8bc588f77970
+  title: 'Beyond Context Length: Characterising the Difficulty of Long-Context Reasoning'
+  year: 2026
+  doi: null
+  venue: null
+  found_by:
+  - seed: arxiv-2505_09561
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-92be40
+  - seed: arxiv-2604_05114
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-7d08ab
+  - seed: openalex-W4407358781
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-50b59a
+  - seed: openalex-W7163653591
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-e0003a
+  - seed: p-doi
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-b676ea
+  - seed: p-missed
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-d3ecc1
+  - seed: p-title
+    direction: citations
+    database: semantic_scholar
+    run_id: citations-20261228T211037-semantic_scholar-9e7f33
+  shown: true
+  abstract: Long-context language models support ever longer context windows, and evaluations typically
+    treat context length as the main indicator of difficulty. However, context length alone cannot explain
+    why models fail on long-context tasks that require reasoning over complex information. Contexts of
+    equal …
+selected:
+- id: openalex-W2257979135
+  reason: 'I1: evaluates an LLM (openalex-W2257979135)'
+notes: null

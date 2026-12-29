@@ -4,6 +4,22 @@ Sections, in the order the code was built. By pipeline stage: the store, machine
 come first; then scoping, gather (ingestion, connectors, search, dedupe, snowball), filter, review,
 synthesis and exports; then the eval, views and API routes.
 
+**Search steps taken out (#973, 2026-12-28, the owner's request).** `stages/search.py`,
+`stages/snowball.py`, `tools/search_tools.py` and `tools/snowball_tools.py` were deleted with their
+jobs, routes and CLI commands (`approve-queries`, `gather.searches`, `gather.edit_queries`, `PUT
+…/gather.search/plan`, `POST …/gather.search/approve-queries`); the code is in git history before
+#973. The checkpoint names stay in the stage machine so old projects' events replay:
+`ProjectFlow.approve("gather.upload")` always closes `gather.search` and `gather.snowball` as skipped
+(`_skip_searching`, a `gather.skipped` event with `literate.core.flow.SEARCH_REMOVED`) and refuses an
+empty library; `require_searching` refuses running either step with that reason (CLI exit 2, API
+409). Gather's search steps no longer read `LITERATE_SEARCH`; the connectors (Scoping's pilot
+searches) still do until #974 takes them out. The status and `GET /config` keep `search`, always
+`false`, for the web; `search_env` is gone. What old projects stored is read as before: query plans
+(`query_plan`), full and lookup runs, merges, snowball drafts, the PRISMA identification, the search
+strategy and checklist exports, and the checkpoint views. The sections below on pilot searches,
+the query agent, approving queries and snowballing describe that code as it was, for reading those
+records; `tests/fixtures/searched/` is such a project.
+
 - Project store (`literate.core.store`, H0-2)
 - Stage machine (`literate.core.machine`, H0-3)
 - Runtime contract, fake runtime and cost tracker (`literate.runtime`, H0-4)
@@ -22,13 +38,13 @@ synthesis and exports; then the eval, views and API routes.
 - HTTP API (`literate.api`, H1-4a; on Django since H10)
 - Web UI (`web/`, H1-5a)
 - Connectors (`literate.connectors`, H2-2)
-- Pilot searches (`literate.tools.search_tools`, H2-4a)
-- Query agent and query plan (`literate.stages.search`, `literate.core.queryplan`, H2-4b)
+- Pilot searches (`literate.tools.search_tools`, H2-4a) (taken out, #973)
+- Query agent and query plan (`literate.stages.search`, `literate.core.queryplan`, H2-4b) (taken out, #973)
 - Citation export (`literate.export.citations`, H4-4 part 1)
-- Approving queries, full runs, results (`ProjectFlow.approve_queries`, `run_searches`, H2-4c)
+- Approving queries, full runs, results (`ProjectFlow.approve_queries`, `run_searches`, H2-4c) (taken out, #973)
 - Deduplication and PRISMA identification (`literate.core.dedupe`, `literate.core.prisma`, H2-5)
-- Citation lookups (`CitationSource`, `literate.tools.snowball_tools`, H2-6a)
-- Snowball step (`literate.stages.snowball`, `literate.core.snowball`, H2-6b)
+- Citation lookups (`CitationSource`, `literate.tools.snowball_tools`, H2-6a) (taken out, #973)
+- Snowball step (`literate.stages.snowball`, `literate.core.snowball`, H2-6b) (taken out, #973)
 - Screening one paper (`literate.stages.filter`, `literate.core.screening`, H3-1a)
 - Screening the library (`run_filter`, H3-1b)
 - People's decisions (`literate.core.decisions`, H3-2a)
@@ -442,11 +458,9 @@ taken in `files/` by different content, are refused; identical content is reused
 lists into `files/` and calls `run_scoping`. A missing API key is `RuntimeConfigError`
 (`runtime.base`, exit 2); any other exception from building a runtime is a bug and propagates. It prints the status, protocol version, stop reason and
 cost; a run whose checkpoint failed prints the same facts plus the reason and exits 1. `run <slug>
-gather.search [--request] [--runtime] [--model]` (H2-4c) runs the approved queries when
-`gather.search` is drafting (or failed) under a current approval of its latest plan, refusing the
-agent-only flags there, and otherwise runs the query agent.
-`approve-queries <slug> [--by]` calls `ProjectFlow.approve_queries`; `show <slug> gather.search`
-prints the latest plan, who approved its queries, and its full runs. `run` for a later checkpoint
+gather.search` and `run <slug> gather.snowball` are refused with the reason (exit 2; the steps
+were taken out in #973, and `approve-queries` with them); `show <slug> gather.search` prints an old
+project's latest plan, who approved its queries, and its full runs. `run` for a later checkpoint
 exits 3 naming its backlog item. `edit <slug> scoping FILE [--by]` replaces the
 draft with the person's edited protocol through `ProjectFlow.edit_protocol`: only at `scoping`
 while no agent is drafting, only by a human id, only if the file parses as a `Protocol`; it is stored
@@ -687,8 +701,7 @@ base64 in the browser) and the list of past imports at every step.
 A job the API starts is a *kind*: a function registered by name with `@job_kind(name)` that takes a
 `JobEnv` (the project's store and the server's `runtime_for`) and JSON arguments, and is run as
 `run_job(kind, env, args)`. `literate.api.jobs` holds the kinds the routes start (`scoping.run`,
-`scoping.explore`, `scoping.criteria_trial`, `checkpoint.run`, `gather.searches`,
-`gather.edit_queries`, `screening.guide_draft`, `screening.rescreen`, `screening.round`,
+`scoping.explore`, `scoping.criteria_trial`, `checkpoint.run`, `screening.guide_draft`, `screening.rescreen`, `screening.round`,
 `screening.model_check`,
 `fulltext.run`, `appraisal.run`, `synthesis_plan.run`, `certainty.run`); the upload's `ingest` is in
 `literate.ingest.upload`. A route checks everything under the write lock, calls `ctx.runtime_for`
@@ -1369,7 +1382,9 @@ Scopus `opensearch:totalResults`), or `None` when the answer has none; `search` 
 and IEEE's key included) at INFO; `HttpClient` also redacts the percent- and plus-encoded forms of
 each secret.
 
-## Pilot searches (`literate.tools.search_tools`, H2-4a)
+## Pilot searches (`literate.tools.search_tools`, H2-4a) (taken out, #973)
+
+_Taken out on 2026-12-28 (#973): this is how the records it wrote came about; they are still read._
 
 `search_database(database, query, limit?)` is on the `gather.search` allowlist and in
 `default_registry()`. `database` is an enum of `FACTORIES`, `query` 1–1000 characters with a
@@ -1389,7 +1404,9 @@ provider or the connector, not only `ConnectorError` (an unexpected one is also 
 with its traceback), and writes the run with `ProjectStore.create_search_run`, which never replaces
 a file: a taken id gets `-2`, `-3`… (`RecordExistsError` after 100 tries).
 
-## Query agent and query plan (`literate.stages.search`, `literate.core.queryplan`, H2-4b)
+## Query agent and query plan (`literate.stages.search`, `literate.core.queryplan`, H2-4b) (taken out, #973)
+
+_Taken out on 2026-12-28 (#973): this is how the records it wrote came about; they are still read._
 
 `run_query_agent(flow, runtime, tracker, provider=, request=)` runs at `gather.search` once the
 protocol is adopted (`TransitionError` otherwise; resumes a crashed `drafting`). Its first message
@@ -1487,7 +1504,11 @@ database takes none, plain words where it reads no operators, Google Scholar wit
 characters), and the plan is written as the next `query_help` version (`searches/help.vNNN.yaml`),
 apart from `gather.search`'s plan, keeping the person's queries by #595's rules. A run, ok or
 failed, records a `query_help.drafted` or `query_help.failed` event and never moves the stage
-machine; it is taken at `gather.upload` only.
+machine. `POST /projects/{slug}/query-help/run` starts it as a job (`gather.query_help`), at
+`gather.upload` only (#961). `GET /projects/{slug}/query-help` gives the databases and the latest
+plan at any time; `PUT /projects/{slug}/query-help` (`save_query_help`) saves a person's edits as
+the next version at once, each query they write marked as theirs, and answers 409 when its
+`base_version` is no longer the latest.
 
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 
@@ -1509,7 +1530,9 @@ copied unchanged (styles print them verbatim); an unbalanced brace in one of tho
 CSV lines end in `\n`. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is
 prefixed with `'` so a spreadsheet stores it as text.
 
-## Approving queries, full runs, results (`ProjectFlow.approve_queries`, `run_searches`, H2-4c)
+## Approving queries, full runs, results (`ProjectFlow.approve_queries`, `run_searches`, H2-4c) (taken out, #973)
+
+_Taken out on 2026-12-28 (#973): this is how the records it wrote came about; they are still read._
 
 `gather.search` is reviewed twice (SPEC §3.8). `ProjectFlow.approve_queries(by)` needs the
 checkpoint awaiting review with a readable latest plan whose queries are not yet approved. It
@@ -1566,7 +1589,9 @@ gather.search` prints the counts once results are merged. Snowball merges (`pape
 `records_from_citation_searching` is what they added, kept apart from the database and upload
 counts.
 
-## Citation lookups (`CitationSource`, `literate.tools.snowball_tools`, H2-6a)
+## Citation lookups (`CitationSource`, `literate.tools.snowball_tools`, H2-6a) (taken out, #973)
+
+_Taken out on 2026-12-28 (#973): this is how the records it wrote came about; they are still read._
 
 `CitationSource` (`connectors.base`) is a connector that can `resolve(paper)` to its own ids (best
 first; `run_citation_lookup` tries the next one when the source answers 404, so an unknown DOI
@@ -1588,7 +1613,9 @@ with `seed_paper`, the resolved id as `query`, and the records returned. A sourc
 a paper it cannot resolve (`unresolvable: …`) or does not know is `skipped`, and a failed or broken
 lookup is `failed`, always with the reason.
 
-## Snowball step (`literate.stages.snowball`, `literate.core.snowball`, H2-6b)
+## Snowball step (`literate.stages.snowball`, `literate.core.snowball`, H2-6b) (taken out, #973)
+
+_Taken out on 2026-12-28 (#973): this is how the records it wrote came about; they are still read._
 
 `run_snowball(flow, runtime, tracker, provider=, limit=20)` drafts `gather.snowball` once a protocol
 is adopted. Code first runs `lookup_all`: the references and citations of every library paper in
@@ -2122,8 +2149,8 @@ Approving `synthesis` runs it after the sign-off and records `export.done` (the 
 `run_eval(root, pdfs, labels, runtime_for, slug=, model=)` runs SPEC §6 end to end. It refuses
 without `LITERATE_AUTO_APPROVE=1`, refuses an existing slug (it never overwrites), and approves
 every checkpoint as `auto`. Scoping gets the fixed eval question as the person's request. The PDFs
-are uploaded, and `gather.search` and `gather.snowball` are skipped through the machine with an
-`eval.skipped` event each (upload is the source). The labels (`labels: [{file|paper, decision,
+are uploaded, and approving `gather.upload` closes `gather.search` and `gather.snowball` as skipped
+(`gather.skipped`; before #973 the eval skipped them itself, with `eval.skipped`). The labels (`labels: [{file|paper, decision,
 criterion, reason}]`, `provisional: true`) are recorded by `eval-provisional`, which stands in for
 the person. The filter run then calibrates against them, and agent decisions without a label are
 confirmed by the stand-in. The review's calibration sample and failed quotes are verified by the
@@ -2380,12 +2407,10 @@ JSON; `GET /projects/{slug}/checkpoints/{checkpoint}` returns `view.facts`, so t
 ## API run routes (H5-1b)
 
 `POST /projects/{slug}/checkpoints/{checkpoint}/run` (body: `request`, `runtime`, `model`, and
-`max_papers` for `filter` and `review`) runs `gather.search`, `gather.snowball`, `filter`, `review`
-or `synthesis` as a background job, under the same write lock and busy flag as the scoping job (H1-4b;
-the shared `start_job`). It answers 202 with a job id, and the job's result is the run's outcome.
-At `gather.search`, `literate.stages.search.queries_ready(flow)` (shared with the CLI) decides
-between the approved queries, which take no runtime and refuse agent fields, and the query agent.
-`POST /projects/{slug}/checkpoints/gather.search/approve-queries` (`by`) approves the latest plan.
+`max_papers` for `filter` and `review`) runs `filter`, `review` or `synthesis` as a background job,
+under the same write lock and busy flag as the scoping job (H1-4b; the shared `start_job`). It
+answers 202 with a job id, and the job's result is the run's outcome. `gather.search` and
+`gather.snowball` are refused with 409 and the reason they were taken out (#973).
 Refusals, with nothing written: 409 for the wrong checkpoint or status or a job in progress; 422
 for `scoping` (its own route answers), checkpoints without an agent, a bad runtime, or a misplaced
 `max_papers`.
@@ -2405,7 +2430,6 @@ lock (refused with 409 while a run job holds the project):
 | `POST /projects/{slug}/go-back` `{by, to, note}` (a person returns the review to an earlier checkpoint, at awaiting review) | `go-back` |
 | `POST /projects/{slug}/protocol/amendments` `{by, text, reason, base_version?}` (`base_version`, the version the amendment was written against, refuses it with 409 when another version is in force now, #324; without it, not checked) (after scoping is approved: the edited protocol becomes the adopted next version; a change to an approved stage's criteria or questions returns the review there), `GET /projects/{slug}/protocol/amendments` | `amend` |
 | `GET /projects/{slug}/protocol/versions` (every protocol version, oldest first, from `literate.core.protocol_history.protocol_history`: `{in_force, versions: [{version, time, in_force, adopted, drafted, edited, written, adopted_by, amendment, amended, records, counts_now}]}`; `drafted`, `edited`, `adopted_by` and `amended` are `{by, time}` or `null`; `records` counts what each stage recorded under the version: `searches`, and `screening`, `fulltext`, `answers`, `appraisals` as `{agent, people}`; `searches` are runs that ran, a pilot count or a skipped or failed run not among them; `counts_now` is `{screening, answers, questions}`: whether its screening decisions still count under the version in force, and, since an answer carries over question by question, `answers` as `all`, `some` or `none` with `questions` the ids of its extract questions whose answers still count; `null` for a version never adopted), `GET /projects/{slug}/protocol/versions/{version}` (`{version, text, protocol}`: the YAML and, when it can be read, the structured protocol; 404 for a version that does not exist) | (web only) |
-| `PUT /projects/{slug}/checkpoints/gather.search/plan` `{by, queries: [{database, query, was?, add?}], remove: [{database, query}], concepts?: [{name, terms}]}` (a job: puts the edit in, re-checks the queries when one changed, writes a new plan version; the plan stays awaiting review. `was` names the query replaced, `add` adds one beside the database's others; with neither, the database's one query is replaced) | (web only) |
 | `POST /projects/{slug}/decisions` `{by, rows: [{paper, decision, criterion, reason}]}` | `decide` |
 | `POST /projects/{slug}/confirmations` `{by, papers?, only?}` | `confirm` |
 | `POST /projects/{slug}/checkpoints/{filter or review}/submit` `{by}` | `submit` |

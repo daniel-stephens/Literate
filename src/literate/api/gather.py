@@ -15,12 +15,11 @@ from datetime import date
 from typing import Any, BinaryIO
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 from literate.api import jobs
 from literate.api.context import ApiContext, InputError, RecordNotFoundError
 from literate.api.projects import HumanAction, RunAgent, start_job
-from literate.core.flow import ProjectFlow
 from literate.core.gaps import MAX_NOTE as MAX_GAP_NOTE
 from literate.core.gaps import (
     GapDecision,
@@ -32,7 +31,6 @@ from literate.core.gaps import (
 from literate.core.machine import ApprovalError
 from literate.core.models import PaperRecord
 from literate.core.paths import validate_id
-from literate.core.queryplan import Concept, plan_from_yaml
 from literate.core.store import UnknownRecordError
 from literate.core.store_api import Store
 from literate.ingest.exports import ExportFormat
@@ -45,7 +43,6 @@ from literate.ingest.imports import (
 )
 from literate.ingest.upload import UploadError, upload_data
 from literate.stages.gaps import check_gap_analysis
-from literate.stages.search import PlanChanges, QueryChange, QueryRef, prepare_plan_edit
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 """Largest PDF one upload request may carry."""
@@ -90,7 +87,9 @@ class ConceptEdit(BaseModel):
 
 class PlanEdit(HumanAction):
     """Body of a query plan edit (H13-1b): the person's id, the queries they changed or added,
-    the queries they removed and, when given, the whole list of concepts with their keywords."""
+    the queries they removed and, when given, the whole list of concepts with their keywords.
+    Query help's edit extends it (:mod:`literate.api.query_help`); the gather.search plan edit
+    that first used it was taken out with searching (#973)."""
 
     queries: list[QueryEdit] = Field(default_factory=list)
     remove: list[QueryRemoval] = Field(default_factory=list)
@@ -123,86 +122,6 @@ class ImportIn(BaseModel):
     source_type: SourceType = "database"
     format: ExportFormat | None = None
     """``None``: from the file's extension, else its content."""
-
-
-def approve_queries(ctx: ApiContext, slug: str, body: HumanAction) -> dict[str, Any]:
-    """``POST …/gather.search/approve-queries``: approve the latest query plan so its queries run
-    (the first gather.search review)."""
-    with ctx.writing(slug):
-        project = ctx.flow(slug)
-        version = project.approve_queries(by=body.by)
-    return {
-        "approved_plan": version,
-        "checkpoint": project.machine.current_checkpoint,
-        "status": project.machine.status,
-    }
-
-
-def edit_plan(ctx: ApiContext, slug: str, body: PlanEdit) -> dict[str, Any]:
-    """``PUT …/gather.search/plan`` (202): put the person's queries into the plan awaiting review,
-    as a background job: each query is checked again on its database (no LLM), then stored as a
-    new plan version. Refusals (wrong state, unknown database, empty query, not a person) come
-    before the job."""
-    with ctx.writing(slug):
-        project = ctx.flow(slug)
-        try:
-            changes = plan_changes(project, body)
-            prepare_plan_edit(project, changes, body.by)
-        except ApprovalError as exc:  # a non-person id is a bad input (422)
-            raise InputError(str(exc)) from exc
-        args = {"edit": changes.model_dump(mode="json"), "by": body.by}
-        return start_job(
-            ctx, project.store, "edit queries", jobs.QUERIES_EDIT, args, stage="gather.search"
-        )
-
-
-def plan_changes(project: ProjectFlow, body: PlanEdit) -> PlanChanges:
-    """The body as :class:`~literate.stages.search.PlanChanges` (see :class:`QueryEdit` for how a
-    query without ``was`` or ``add`` is read).
-
-    Raises:
-        InputError: a query with both ``was`` and ``add``; one with neither on a database that
-            has several queries, or two such for one database; or a concept that breaks the
-            plan's limits.
-    """
-    latest = project.store.read_latest("query_plan")
-    planned = plan_from_yaml(latest[1]).queries if latest is not None else ()
-    plain = [e.database for e in body.queries if not e.add and e.was is None]
-    twice = sorted({d for d in plain if plain.count(d) > 1})
-    if twice:
-        raise InputError(
-            f"one query per database unless marked: {', '.join(twice)} is named twice; mark a "
-            "second query with add, or name the query each one replaces (was)"
-        )
-    changes = []
-    for edit in body.queries:
-        was = edit.was
-        if edit.add and was is not None:
-            raise InputError(f"{edit.database}: a query is either added or replaces another")
-        if not edit.add and was is None:
-            existing = [q.query for q in planned if q.database == edit.database]
-            if len(existing) > 1:
-                raise InputError(
-                    f"{edit.database} has {len(existing)} queries; say which one to replace "
-                    "(was), or add one (add)"
-                )
-            was = existing[0] if existing else None
-        changes.append(QueryChange(database=edit.database, query=edit.query, was=was))
-    try:
-        concepts = (
-            None
-            if body.concepts is None
-            else tuple(Concept(name=c.name, terms=tuple(c.terms)) for c in body.concepts)
-        )
-    except ValidationError as exc:
-        problem = exc.errors()[0]
-        where = ".".join(str(p) for p in problem["loc"])
-        raise InputError(f"concepts: {where}: {problem['msg']}") from exc
-    return PlanChanges(
-        queries=tuple(changes),
-        remove=tuple(QueryRef(database=r.database, query=r.query) for r in body.remove),
-        concepts=concepts,
-    )
 
 
 def run_gaps(ctx: ApiContext, slug: str, body: RunAgent) -> dict[str, Any]:

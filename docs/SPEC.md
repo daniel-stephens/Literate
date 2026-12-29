@@ -86,7 +86,8 @@ A review type uses only the checkpoints its bundle lists (`ReviewSettings.checkp
 review adds `filter.fulltext` (full-text screening, after `filter`, the title/abstract phase) and
 `appraisal`; a scoping review uses neither (H8-0).
 `gather` covers upload, database search and citation snowballing (sub-steps, each with its own
-checkpoint). Checkpoint status per stage: `not_started → drafting → awaiting_review → approved` or
+checkpoint); the two search steps were taken out on 2026-12-28 (#973), and approving the upload
+closes them as skipped. Checkpoint status per stage: `not_started → drafting → awaiting_review → approved` or
 `→ sent_back → drafting`, plus `failed`. Rules:
 - Only `approve(stage, by=<human id>)` moves to the next stage. `auto` is a valid approver **only** when
   `LITERATE_AUTO_APPROVE=1` (used by the eval), and it is recorded as `by: "auto"`.
@@ -127,8 +128,9 @@ call that would exceed the budget.
 ### 3.5 Tools
 Registered in one `ToolRegistry`; each tool has a name, JSON schema, a pure-ish function, and tests.
 Each stage declares its allowlist. Initial tools: `read_brief`, `read_protocol`, `list_papers`,
-`read_paper_pages`, `search_paper_text` (embedding or BM25 over pages), `search_database`,
-`fetch_references`, `fetch_citations`, `record_decision`, `record_answer`, `write_draft`.
+`read_paper_pages`, `search_paper_text` (embedding or BM25 over pages), `record_decision`,
+`record_answer`, `write_draft`. `search_database`, `fetch_references` and `fetch_citations` were
+taken out with the search steps (#973).
 `record_*` and `write_draft` write *drafts* only; nothing an agent writes is final until approved.
 
 ### 3.6 Connectors
@@ -149,11 +151,25 @@ numbers: output is a page map, `[{page: 1, text: …}, …]`. Metadata extractio
 |---|---|---|---|
 | scoping | Reads uploads and the brief; asks clarifying questions in chat; drafts the question set, inclusion/exclusion criteria, review-type recommendation | Edit, approve or send back the protocol | `protocol/questions.vNNN.yaml`, brief update |
 | gather.upload | — | Human adds PDFs | papers + page text |
-| gather.search | Queries per database from the question set (concept blocks, synonyms, per-database syntax), pilot counts | Approve queries, then approve results | `searches/*.json`, papers |
-| gather.snowball | References and citing papers of included papers | Approve what enters the library | papers tagged `found_via` |
+| gather.search | Taken out (#973): closed as skipped when `gather.upload` is approved | — | (old projects: `searches/*.json`, papers) |
+| gather.snowball | Taken out (#973): closed as skipped when `gather.upload` is approved | — | (old projects: papers tagged `found_via`) |
 | filter | Calibration on N papers against human labels, then include/exclude/unsure per paper with criterion, reason, confidence | Confirm or overturn per the bundle's `human_checks` | `decisions.jsonl`, calibration result |
 | review | Calibration on a few papers, then an answer per paper × question with quote + page; quote check runs automatically | Verify or edit answers; failed quote checks always shown first | `answers.jsonl` |
 | synthesis | Themes, gaps and contradictions per question; draft report with citations | Edit and sign off | `reports/*`, PRISMA counts, BibTeX, CSV |
+
+**Search steps taken out (#973, the owner's request of 2026-12-28):** the query agent, the searches
+and citation searching (`gather.search`, `gather.snowball`) and the `LITERATE_SEARCH` switch for
+them are gone. Query help (below) writes each database's query; the person runs it on the
+database's own site and imports its export at `gather.upload`. The two checkpoint names stay in the
+stage machine so old projects' events replay: approving `gather.upload` always closes both as
+skipped (a `gather.skipped` event with the reason) and goes on to `filter`, and an empty library is
+refused at that approval. Running either step is refused with the reason (CLI and API, 409).
+An old project left awaiting review at either step can still be approved, which adds its stored
+results to the library; approving `gather.search` then closes `gather.snowball` as skipped. Every
+record a project stored while searching ran (query plans, runs, results, snowball drafts) stays
+readable, with the PRISMA counts and the search strategy built from them. The status and
+`GET /config` keep a `search` key, always `false`, until the web drops it (#974 takes the
+connectors out).
 
 **Query help (#958, the owner's request of 2026-12-28):** beside Upload, with searching on or off and
 never as a checkpoint, the query agent drafts from the adopted protocol the concept blocks (keywords
@@ -167,7 +183,7 @@ A plan is a `QueryPlan` (each query's `check` null) with `databases` (the picks)
 `GET /projects/{slug}/query-help` (the databases, the latest plan or null, `not_run_here` and `can_write`, at any time);
 `POST /projects/{slug}/query-help/run` (202, a job: `{databases, request}`, drafting, or revising from
 the saved plan's keywords and keeping the person's own queries as in #595); `PUT
-/projects/{slug}/query-help` (the `gather.search` plan edit body plus `base_version`, saved as the next
+/projects/{slug}/query-help` (the plan edit body, `PlanEdit`, plus `base_version`, saved as the next
 version at once; 409 when a newer version exists). Drafting and saving are taken at `gather.upload`
 only, and refused while a job of the project runs. A draft or revision never moves the stage
 machine, also when it fails, so it cannot hold up approving the library. A revision with fewer picks
@@ -197,6 +213,28 @@ the human labels come from `eval/labels/*.yaml`.
   and its versions (H13-7), `/data-use` where the papers go. An old link
   (`/#<slug>`) opens its review. Any other path says the page was not found. `/api`, `/admin` and
   `/static` are the server's.
+- **Review progress (#965):** `GET /projects/{slug}/flow` answers the review from library to report
+  in one read (`literate.core.flowcounts.ReviewFlow`). Each count is `{count, ids}`:
+  - `library`, `duplicates_removed` (a count only);
+  - `title_abstract`: `screened`, `excluded`, `left`;
+  - `full_text` (null without that step): `sought`, `not_retrieved`, `read`, `left`, and `excluded`
+    as `[{reason, text, count, ids}]` in protocol order;
+  - `included`, the final set;
+  - `review`: `papers`, `answered` (by the agent), `checked` (every answer a person's),
+    `left_to_answer`, `left_to_check`, and `checks: "all" | "spot"`. Under `spot`, a person checks
+    the calibration sample and failed quotes only, so checked and left to check do not add up to
+    the total;
+  - `appraisal` (study ids; null without appraisal): `studies`, `judged`, `confirmed`,
+    `left_to_confirm`, `not_judged`;
+  - `report`: `{version, state}` with state `not_started`, `drafting`, `awaiting_review`, `failed`
+    or `signed_off`.
+
+  Each count is worked out by its stage's own code, and `left_to_check` and `left_to_confirm` are
+  the approval gates' own lists (`review_open`, `appraisal_open`), so the strip and Approve cannot
+  disagree. As in `core/progress.py`, a count that would give away a verdict hidden in blind
+  screening is null, never smaller: the exclusions while a hidden verdict is on a paper still
+  undecided at their step, and
+  `included`, `review` and `appraisal` until screening is approved.
 
 ### 3.10 Server (H10 onwards)
 ```
@@ -236,9 +274,14 @@ Caddy (HTTPS)  →  web: Django + django-ninja (ASGI), serves /api/* and the bui
   `app.<domain>` and `staging.<domain>`. Only Caddy listens on the internet.
 - **Deploying.** The owner deploys to AWS by hand from `docs/DEPLOY.md`. CI builds and tests the image;
   nothing deploys automatically.
+- **Importing a folder review (#980).** `python -m literate_server importproject <folder>` copies a
+  project kept in a folder into the Postgres store through the `Store` interface, all or nothing,
+  keeping its stage and each record's time and author; `--owner` names its owner, `--slug` renames
+  it (the calibration samples are drawn by slug, so they can change). Withdrawn attachments are
+  refused for now.
 
 ## 4. Non-goals
-Importing folder projects into Postgres; automatic deploys; a managed database; more than one server;
+Automatic deploys; a managed database; more than one server;
 email notifications; error tracking and an admin usage page; a sample project for new accounts (the last
 three are the later list in §7); rapid review features beyond their bundle; paywalled full-text
 retrieval; meta-analysis (pooled estimates need checking against published meta-analyses first).

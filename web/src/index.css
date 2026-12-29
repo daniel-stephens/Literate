@@ -1009,6 +1009,9 @@ table.data tr:last-child td { border-bottom: none; }
 .workspace-tools .library-find { width: 16rem; }
 .workspace-tools .add-pdfs { flex: none; }
 .workspace-table { overflow-x: auto; }
+/* a list drawing only the rows near the view: when they change, the browser must not follow one that
+   moved, which threw the page to the list's end (#984) */
+:has(> [data-spacer]) { overflow-anchor: none; }
 .library-table { font-size: 0.875rem; }
 table.library-table th { padding: 0; vertical-align: middle; }
 .library-table th .sort { width: 100%; padding: 0.5rem 0.75rem; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; }
