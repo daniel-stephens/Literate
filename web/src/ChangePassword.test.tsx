@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, onLoggedOut } from "./api";
 import ChangePasswordButton from "./ChangePassword";
 
 /** A server answering POST /auth/password with each of `answers` in turn; returns the bodies sent. */
@@ -91,5 +92,34 @@ describe("Change password", () => {
     expect(fetched).toHaveBeenCalledTimes(1);
     answer(new Response("{}", { status: 200 }));
     expect(await screen.findByRole("status")).toHaveTextContent("Your password is changed.");
+  });
+
+  it("does not count a late 401 to a request sent before the change as the end of the session", async () => {
+    const late: ((response: Response) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        url === "/api/auth/password"
+          ? Promise.resolve(new Response("{}", { status: 200 }))
+          : new Promise<Response>((resolve) => late.push(resolve)),
+      ),
+    );
+    const refuse = () => late.shift()!(new Response(JSON.stringify({ detail: "Not logged in" }), { status: 401 }));
+    const ended = vi.fn();
+    const stop = onLoggedOut(ended);
+    try {
+      const before = api.connections().catch(() => "refused");
+      await api.changePassword("the old pass phrase", "a new pass phrase");
+      refuse();
+      expect(await before).toBe("refused");
+      expect(ended).not.toHaveBeenCalled();
+      // a request sent after it is about this session
+      const after = api.connections().catch(() => "refused");
+      refuse();
+      expect(await after).toBe("refused");
+      expect(ended).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
   });
 });

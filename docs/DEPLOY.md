@@ -197,7 +197,8 @@ deletes that username's rows in the admin page
 action "Delete selected". Searching `user:<name>` alone is not enough: someone who mistyped five
 times is refused by the `pair:` rows. Without a browser, the same from the shell:
 `docker compose -f compose.prod.yaml --env-file .env.prod exec db psql -U literate -c "DELETE FROM login_failures WHERE key = 'user:<name in lower case>' OR starts_with(key, 'pair:<name in lower case>@')"`.
-The admin page's own log-in form is under the same limits and counts in the same rows.
+The admin page's own log-in form is under the same limits and counts in the same rows, and so does a
+wrong current password in **Change password**: five of them also refuse a log-in from that address.
 Everyone behind one network address (an office NAT) shares the per-address count: if that refuses
 people too often, raise `LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS`. Set these in the `.env` file only to change the defaults:
 

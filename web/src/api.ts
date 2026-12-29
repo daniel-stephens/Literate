@@ -1034,8 +1034,9 @@ export interface FeedbackIn {
 export const NOT_LOGGED_IN = 401;
 
 const loggedOutListeners = new Set<() => void>();
-/** Bumped by every log-in: a 401 to a request sent before it is about the old session, so it is
- * not told to the listeners (it would put the log-in form over the new session). */
+/** Bumped by every log-in, and by a changed password, which gives the session a new key (#994): a 401
+ * to a request sent before it is about the old session, so it is not told to the listeners (it would
+ * put the log-in form over the new session). */
 let sessionEpoch = 0;
 
 /** Tell the listeners about a 401 to a request sent in session `sentIn`, unless it is an old one. */
@@ -1078,7 +1079,7 @@ async function call<T>(method: string, path: string, body?: unknown, file?: Blob
   }
   const data: unknown = await response.json().catch(() => null);
   if (response.status === NOT_LOGGED_IN && !path.startsWith("/auth/")) loggedOut(sentIn);
-  if (response.ok && path === "/auth/login") sessionEpoch += 1;
+  if (response.ok && (path === "/auth/login" || path === "/auth/password")) sessionEpoch += 1;
   if (!response.ok) {
     if (data === null && response.status >= 500) throw new ApiError(response.status, OFFLINE); // the dev proxy found no server
     throw new ApiError(response.status, detail(data) ?? `${method} ${path}: HTTP ${response.status}`);

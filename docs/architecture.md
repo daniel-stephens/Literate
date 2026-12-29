@@ -807,12 +807,13 @@ session cookie as any request does.
 400 (a 401 would read as "logged out") and counts toward the log-in limits (429 over them); a new one
 that is the same or fails Django's validators is 400 with the reasons. `update_session_auth_hash` keeps
 this session; the others hold a hash of the old password, so Django refuses them, and an event stream
-open in one ends at its next re-check. The dialog is `web/src/ChangePassword.tsx`.
+open in one ends at its next re-check. This session gets a new key, so its own open stream ends then
+too (logged as "session or membership gone") and the browser reconnects. The dialog is `web/src/ChangePassword.tsx`.
 
 The web UI (`web/src/SignIn.tsx`, wrapping `App` in `main.tsx`) asks `/auth/me` one request at a
 time, so two answers never race to set the CSRF cookie, and shows either the log-in form or the app
 with a Log out button. `api.ts` sends the token on every write and tells `SignIn` about any 401
-outside `/auth/`, unless the request was sent before the latest log-in; when the event stream
+outside `/auth/`, unless the request was sent before the latest log-in or password change; when the event stream
 closes, `events.ts` makes one ordinary request so a 401 hidden by `EventSource` is told too. An
 `/auth/me` answer to a question asked before a log-in or log-out is ignored. When the session ends
 under the app, the form covers it and the app stays mounted, hidden and inert, so the same account
