@@ -891,6 +891,15 @@ describe("Gather page", () => {
     expect(screen.queryByText(/Looking up references/)).not.toBeInTheDocument();
   });
 
+  it("holds a resume, with the reason, without a model connection (#995)", async () => {
+    server({ status: status("gather.snowball", "drafting"), draft: { slug: "demo", checkpoint: "gather.snowball", version: null } });
+    withoutModelConnection();
+    await openGather();
+    const resume = await screen.findByRole("button", { name: "Resume the citation lookup" });
+    await waitFor(() => expect(resume).toHaveAttribute("title", OWN_MODEL_NEEDED));
+    expect(resume).toBeDisabled();
+  });
+
   it.each([
     [{ job_id: "job-5", state: "failed", error: "RuntimeError: boom" }, "RuntimeError: boom"],
     [

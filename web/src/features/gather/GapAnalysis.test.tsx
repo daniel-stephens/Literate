@@ -195,6 +195,18 @@ describe("GapAnalysis (H13-2b)", () => {
     expect(within(region).getByRole("button", { name: "Run again" })).toBeEnabled();
   });
 
+  it("holds Run again too, with the reason, without a model connection (#995)", async () => {
+    server({ "GET /projects/demo/gaps": { analysis: { ...ANALYSIS, gaps: [], notes: null }, library_now: 55 } });
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <GapAnalysis slug="demo" person="dana" papers={55} />
+      </RunHeld.Provider>,
+    );
+    const again = await within(await panel()).findByRole("button", { name: "Run again" });
+    expect(again).toBeDisabled();
+    expect(again).toHaveAttribute("title", OWN_MODEL_NEEDED);
+  });
+
   it("says when the latest analysis cannot be read, and still offers to run it", async () => {
     server({ "GET /projects/demo/gaps": { analysis: null, error: "invalid gap analysis: not YAML" } });
     show(4);
