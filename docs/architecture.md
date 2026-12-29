@@ -2809,10 +2809,11 @@ re-renders the latest report's summary-of-findings table (`synthesis_plan.refres
 
 On the web (H8-6b), `SynthesisPage` reads `GET …/synthesis-plan`, which also gives
 `quality_scoring`, the protocol's `outcomes` and `blocked` (why synthesis may not be drafted yet).
-When `quality_scoring` is on, `SynthesisPlanPanel` (draft, edit as a new version, approve by name)
-and `CertaintyPanel` (one row per outcome, override or clear with a reason) come before the
-report, and "Write the report" is disabled with the `blocked` reason. Otherwise the page is as it
-was.
+When `quality_scoring` is on, the page has tabs (`components/Tabs.tsx`, #1030): the report,
+`SynthesisPlanPanel` (draft, edit as a new version, approve by name), `CertaintyPanel` (one row per
+outcome, override or clear with a reason) and `ReportingDetails`. It opens on the report, or on the
+plan while there is no report and `blocked` says why; the tab it opened on stays in hand through a
+reload. "Write the report" is disabled with the `blocked` reason. Other reviews have no tabs.
 
 ## Reporting details and the server's `.env` (H8-13)
 

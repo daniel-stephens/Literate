@@ -109,6 +109,7 @@ function Page({ person = "dana", status = STATUS }: { person?: string; status?: 
   return <SynthesisPage slug="demo" person={person} status={status} revision={revision} onChanged={() => setRevision((n) => n + 1)} />;
 }
 
+const tab = async (name: RegExp) => userEvent.click(await screen.findByRole("tab", { name }));
 const plan = () => screen.findByRole("region", { name: "Synthesis plan" });
 const sent = (calls: Call[], method: string, path: string) => calls.filter((c) => c.method === method && c.path === path);
 
@@ -119,9 +120,13 @@ describe("Synthesis plan (systematic)", () => {
     const state = { view: view() };
     const calls = server(state);
     render(<Page />);
+    // no report yet and the plan holds it back: the page opens on the plan
+    expect(within(await plan()).getByText(/No plan yet/)).toBeInTheDocument();
+    await tab(/^Report$/);
     expect(await screen.findByTestId("synthesis-blocked")).toHaveTextContent(`The report waits for the synthesis plan: ${BLOCKED}`);
     expect(await screen.findByRole("button", { name: "Write the report" })).toBeDisabled();
-    expect(within(await plan()).getByText(/No plan yet/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Go to the plan" }));
+    expect(screen.getByRole("tab", { name: "Plan · to draft" })).toHaveFocus();
     state.view = view({ latest: { version: 1, plan: PLAN } });
     await userEvent.click(screen.getByRole("button", { name: "Draft the plan with the agent" }));
     expect(sent(calls, "POST", "/projects/demo/synthesis-plan/run")).toHaveLength(1);
@@ -187,8 +192,9 @@ describe("Synthesis plan (systematic)", () => {
     const draft = await screen.findByRole("button", { name: "Draft a new plan with the agent" });
     expect(draft).toBeDisabled();
     expect(draft).toHaveAttribute("title", OWN_MODEL_NEEDED);
-    expect(screen.getByRole("button", { name: "Write the report" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Approve plan v1" })).toBeEnabled(); // calls no model
+    await tab(/^Report$/);
+    expect(screen.getByRole("button", { name: "Write the report" })).toBeDisabled();
     expect(calls.filter((c) => c.path.endsWith("/run"))).toHaveLength(0);
   });
 
@@ -217,14 +223,29 @@ describe("Synthesis plan (systematic)", () => {
     server({ view: view({ blocked: null, latest: { version: 1, plan: PLAN }, approved: APPROVED }) });
     render(<Page />);
     expect(await screen.findByText("Plan v1, approved by dana on 2026-12-13, after data extraction.")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Write the report" })).toBeEnabled(); // the page is drawn
+    expect(await screen.findByRole("button", { name: "Write the report" })).toBeEnabled(); // nothing holds it: it comes first
+    await tab(/^Plan · approved$/);
     expect(screen.queryByRole("button", { name: /Approve plan/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId("synthesis-blocked")).not.toBeInTheDocument();
+  });
+
+  it("stays on the plan when it is approved, and says what comes next in the tabs (#1030)", async () => {
+    const state = { view: view({ latest: { version: 1, plan: PLAN } }) };
+    server(state);
+    render(<Page />);
+    const approve = await screen.findByRole("button", { name: "Approve plan v1" });
+    expect(screen.getByRole("tab", { name: "Plan · to approve" })).toHaveAttribute("aria-selected", "true");
+    state.view = view({ blocked: null, latest: { version: 1, plan: PLAN }, approved: APPROVED });
+    await userEvent.click(approve);
+    expect(await screen.findByRole("tab", { name: "Plan · approved" })).toHaveAttribute("aria-selected", "true");
+    expect(await plan()).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Certainty · to rate" })).toBeInTheDocument();
   });
 
   it("a newer unapproved version says which version is approved", async () => {
     server({ view: view({ blocked: null, latest: { version: 2, plan: PLAN }, approved: APPROVED }) });
     render(<Page />);
+    await tab(/^Plan · to approve$/);
     expect(await screen.findByText("Plan v2 is not approved; v1 is the approved plan.")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Approve plan v2" })).toBeEnabled();
   });
@@ -238,6 +259,7 @@ describe("Certainty (adapted from GRADE)", () => {
     const state = { view: view({ latest: { version: 1, plan: PLAN } }) };
     const calls = server(state);
     const { unmount } = render(<Page />);
+    await tab(/^Certainty/);
     const panel = await screen.findByRole("region", { name: "Certainty (adapted from GRADE)" });
     expect(within(panel).getByRole("heading", { name: "Certainty (adapted from GRADE)" })).toBeInTheDocument();
     expect(within(panel).getByText(/Approve a synthesis plan first/)).toBeInTheDocument();
@@ -245,6 +267,7 @@ describe("Certainty (adapted from GRADE)", () => {
     unmount();
     state.view = view({ blocked: null, latest: { version: 1, plan: PLAN }, approved: APPROVED });
     render(<Page />);
+    await tab(/^Certainty/);
     await userEvent.click(await screen.findByRole("button", { name: "Rate certainty with the agent" }));
     expect(sent(calls, "POST", "/projects/demo/certainty/run")).toHaveLength(1);
   });
@@ -256,6 +279,7 @@ describe("Certainty (adapted from GRADE)", () => {
         <Page />
       </RunHeld.Provider>,
     );
+    await tab(/^Certainty/);
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     const rate = screen.getByRole("button", { name: "Rate again with the agent" });
     expect(rate).toBeDisabled();
@@ -273,13 +297,25 @@ describe("Certainty (adapted from GRADE)", () => {
     ];
     server({ view: rated([row("O1")]), papers });
     const { unmount } = render(<Page />);
+    await tab(/^Certainty/);
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     expect(await within(defects).findByText("Studies: LongBench; A second benchmark")).toBeInTheDocument();
     unmount();
     server({ view: rated([row("O1")]) }); // a server that does not give the library: the ids stand in
     render(<Page />);
+    await tab(/^Certainty/);
     const again = await screen.findByRole("region", { name: "Certainty of Defects" });
     expect(within(again).getByText("Studies: p-long; p-two")).toBeInTheDocument();
+  });
+
+  it("says in the tab that it is rated, or to rate again under a newer plan", async () => {
+    server({ view: rated([row("O1")]) });
+    const { unmount } = render(<Page />);
+    expect(await screen.findByRole("tab", { name: "Certainty · rated" })).toBeInTheDocument();
+    unmount();
+    server({ view: { ...rated([row("O1")]), latest: { version: 2, plan: PLAN }, approved: { ...APPROVED, version: 2 } } });
+    render(<Page />);
+    expect(await screen.findByRole("tab", { name: "Certainty · to rate again" })).toBeInTheDocument();
   });
 
   it("shows each row's start, domains with reasons, appraisal records and computed default", async () => {
@@ -289,6 +325,7 @@ describe("Certainty (adapted from GRADE)", () => {
     });
     server({ view: rated([row("O1"), notAssessed]) });
     render(<Page />);
+    await tab(/^Certainty/);
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     const start = within(defects).getByRole("row", { name: /Starting level/ });
     expect(start).toHaveTextContent("Low");
@@ -308,6 +345,7 @@ describe("Certainty (adapted from GRADE)", () => {
   it("overrides with a required reason and name", async () => {
     const calls = server({ view: rated([row("O1")]) });
     render(<Page />);
+    await tab(/^Certainty/);
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     const override = within(defects).getByRole("button", { name: "Override" });
     expect(override).toBeDisabled();
@@ -348,6 +386,7 @@ describe("Certainty (adapted from GRADE)", () => {
     const overridden = row("O1", { override: { level: "moderate", reason: "large effect", by: "dana", time: "2026-12-13T11:00:00Z" } });
     const calls = server({ view: rated([overridden]) });
     render(<Page />);
+    await tab(/^Certainty/);
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     expect(within(defects).getByTestId("override")).toHaveTextContent("Overridden to Moderate by dana: large effect");
     expect(within(defects).getByRole("heading", { level: 4 })).toHaveTextContent("Moderate");
@@ -363,6 +402,7 @@ describe("Certainty (adapted from GRADE)", () => {
         <Page />
       </CanWrite.Provider>,
     );
+    await tab(/^Certainty/);
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     await userEvent.type(within(defects).getByLabelText("Reason for Defects"), "why");
     expect(within(defects).getByRole("button", { name: "Override" })).toBeDisabled();
@@ -374,6 +414,7 @@ describe("Certainty (adapted from GRADE)", () => {
   it("shows the API's reason when an override is refused", async () => {
     server({ view: rated([row("O1")]) }, { "/projects/demo/certainty/override": "no certainty row for outcome O1" });
     render(<Page />);
+    await tab(/^Certainty/);
     const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
     await userEvent.type(within(defects).getByLabelText("Reason for Defects"), "why");
     await userEvent.click(within(defects).getByRole("button", { name: "Override" }));
@@ -383,8 +424,10 @@ describe("Certainty (adapted from GRADE)", () => {
   it("after sign-off the plan and certainty are shown without actions", async () => {
     server({ view: rated([row("O1")]) });
     render(<Page status={{ ...STATUS, checkpoint: "done", status: "approved", done: true }} />);
+    await tab(/^Certainty$/);
     expect(await screen.findByRole("region", { name: "Certainty of Defects" })).toBeInTheDocument();
-    expect(within(await plan()).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Override|Rate/ })).not.toBeInTheDocument();
+    await tab(/^Plan$/);
+    expect(within(await plan()).queryByRole("button")).not.toBeInTheDocument();
   });
 });
