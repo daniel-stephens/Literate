@@ -1,7 +1,12 @@
 /* The progress strip in the facts band (#1020): the band's own tokens, numbers bold and words quiet,
    the step in hand marked by a filled box with an edge (never colour alone). */
-.flow-strip { display: inline-flex; align-items: center; min-width: 0; }
-.flow-long { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 0.5rem; white-space: nowrap; }
+/* it may shrink, never wrap: whatever does not fit is clipped, so the band stays one row */
+.flow-strip { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.flow-long { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 0.5rem; min-width: 0; white-space: nowrap; overflow: hidden; }
+.flow-item { display: inline-flex; align-items: center; gap: 0.5rem; }
+/* shortened first: the done steps before the latest, then every done step */
+@media (max-width: 1440px) { .flow-item.older { display: none; } }
+@media (max-width: 1000px) { .flow-item.behind { display: none; } }
 .flow-strip b { color: var(--frame-text); font-weight: 700; font-variant-numeric: tabular-nums; }
 .flow-sep { color: var(--frame-edge); }
 .flow-step.done { color: var(--frame-soft); }

@@ -2,7 +2,6 @@
 // included → reviewed → appraised → report, from GET /flow (#965) only. A count the server leaves
 // null (a verdict the person may not see yet, or a step not reached) is never shown as a number.
 // On a phone the strip folds to one line: the step in hand and what is left (flow.css).
-import { Fragment } from "react";
 import { api, type ReviewFlow } from "../../api";
 import { useProjectLoad } from "../../data/useLoad";
 import "./flow.css";
@@ -32,6 +31,16 @@ function stateOf(step: string, checkpoint: string): StepState {
   const it = ORDER.indexOf(step);
   return at > it ? "done" : at === it ? "here" : "ahead";
 }
+
+/** A step's name while it is ahead. */
+const AHEAD: Record<Step["key"], string> = {
+  screened: "screening",
+  fulltext: "full text",
+  included: "included",
+  reviewed: "review",
+  appraised: "appraisal",
+  report: "report",
+};
 
 const REPORT_WORDS: Record<ReviewFlow["report"]["state"], (version: number | null) => string> = {
   not_started: () => "report",
@@ -80,18 +89,23 @@ export function stripSteps(flow: ReviewFlow, checkpoint: string, checkpoints: st
     left: null,
   });
   const review = flow.review;
+  // what is left in review: papers the agent has not answered and papers a person must check, once
+  const reviewLeft = review === null ? null : new Set([...review.left_to_answer.ids, ...review.left_to_check.ids]).size;
   steps.push({
     key: "reviewed",
     text:
       review === null || review.papers === 0
         ? "review"
         : review.checks === "spot"
-          ? review.left_to_check.count > 0
-            ? `spot check: ${review.left_to_check.count} left`
-            : "spot check done"
+          ? // a spot check is done only once every paper is answered and the sample is checked
+            review.left_to_answer.count > 0
+            ? `${review.answered.count} of ${review.papers} answered`
+            : review.left_to_check.count > 0
+              ? `spot check: ${review.left_to_check.count} to check`
+              : "spot check done"
           : `${review.checked.count} of ${review.papers} reviewed`,
     state: stateOf("review", checkpoint),
-    left: review === null ? null : review.left_to_check.count,
+    left: reviewLeft,
   });
   if (checkpoints.includes("appraisal")) {
     const appraisal = flow.appraisal;
@@ -102,7 +116,8 @@ export function stripSteps(flow: ReviewFlow, checkpoint: string, checkpoints: st
           ? "appraisal"
           : `${appraisal.confirmed.count} of ${appraisal.studies} appraised`,
       state: stateOf("appraisal", checkpoint),
-      left: appraisal === null ? null : appraisal.left_to_confirm.count,
+      // studies left: judged ones to confirm, and those not judged yet
+      left: appraisal === null ? null : appraisal.left_to_confirm.count + appraisal.not_judged.count,
     });
   }
   steps.push({
@@ -111,9 +126,11 @@ export function stripSteps(flow: ReviewFlow, checkpoint: string, checkpoints: st
     state: flow.report.state === "signed_off" ? "done" : stateOf("synthesis", checkpoint),
     left: null,
   });
-  // only the next step ahead is named
+  // of the steps ahead only the next is shown, by its name alone: the server sends counts for steps
+  // not reached (full text during Filter, appraisal from Review on), all of them 0
   const next = steps.findIndex((s) => s.state === "ahead");
-  return next === -1 ? steps : steps.filter((s, i) => s.state !== "ahead" || i === next);
+  const shown = next === -1 ? steps : steps.filter((s, i) => s.state !== "ahead" || i === next);
+  return shown.map((s) => (s.state === "ahead" ? { ...s, text: AHEAD[s.key], left: null } : s));
 }
 
 /** The phone's one line: the step in hand (else the last one done) and what is left in it. */
@@ -121,7 +138,7 @@ export function shortLine(steps: Step[], papers: number): string {
   const here = steps.find((s) => s.state === "here") ?? [...steps].reverse().find((s) => s.state === "done");
   if (!here) return `${papers} ${papers === 1 ? "paper" : "papers"}`;
   const text = here.text.charAt(0).toUpperCase() + here.text.slice(1);
-  return here.state === "here" && here.left !== null && here.left > 0 && !/ left$/.test(here.text)
+  return here.state === "here" && here.left !== null && here.left > 0
     ? `${text} · ${here.left} left`
     : text;
 }
@@ -167,25 +184,27 @@ export default function ProgressStrip({ slug, papers, checkpoint, checkpoints, r
   // before screening there is nothing past the library to show
   if (!isFlow(flow.data) || position(checkpoint) === -1) {
     return (
-      <span className="flow-strip" aria-label="Review progress">
+      <span className="flow-strip" role="group" aria-label="Papers at each step">
         {library}
       </span>
     );
   }
   const steps = stripSteps(flow.data, checkpoint, checkpoints);
+  // the band stays one row: the done steps before the latest go first in a narrower window (flow.css)
+  const lastDone = steps.map((s) => s.state).lastIndexOf("done");
   return (
-    <span className="flow-strip" aria-label="Review progress">
+    <span className="flow-strip" role="group" aria-label="Papers at each step">
       <span className="flow-long">
         {library}
-        {steps.map((step) => (
-          <Fragment key={step.key}>
+        {steps.map((step, i) => (
+          <span key={step.key} className={`flow-item${step.state === "done" && i < lastDone ? " older" : ""}${step.state === "done" ? " behind" : ""}`}>
             <span className="flow-sep" aria-hidden="true">
               ›
             </span>
             <span className={`flow-step ${step.state}`} aria-current={step.state === "here" ? "step" : undefined}>
               {emphasised(step.text)}
             </span>
-          </Fragment>
+          </span>
         ))}
       </span>
       <span className="flow-short">{emphasised(shortLine(steps, papers))}</span>

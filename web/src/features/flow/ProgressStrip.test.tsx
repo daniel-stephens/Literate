@@ -15,7 +15,8 @@ const AT_REVIEW: ReviewFlow = {
   full_text: { sought: ids(61), not_retrieved: ids(4), read: ids(57), excluded: [{ reason: "E1", text: "No LLM", count: 38, ids: ids(38).ids }], left: ids(0) },
   included: ids(19),
   review: { papers: 19, answered: ids(19), checked: ids(12), left_to_answer: ids(0), left_to_check: ids(7), checks: "all" },
-  appraisal: null,
+  // as the server sends it from Review on: the step is not reached, its counts all 0
+  appraisal: { studies: 17, judged: ids(0), confirmed: ids(0), left_to_confirm: ids(0), not_judged: ids(17, "s") },
   report: { version: null, state: "not_started" },
 };
 
@@ -24,7 +25,8 @@ const BLIND: ReviewFlow = {
   library: ids(40),
   duplicates_removed: 0,
   title_abstract: { screened: ids(25), excluded: null, left: ids(15) },
-  full_text: null,
+  // the server sends full text during Filter in a review that has it: nothing sought yet
+  full_text: { sought: ids(0), not_retrieved: ids(0), read: ids(0), excluded: [], left: ids(0) },
   included: null,
   review: null,
   appraisal: null,
@@ -41,7 +43,7 @@ describe("the progress strip's steps (#1020)", () => {
       ["57 read in full", "done"],
       ["19 included", "done"],
       ["12 of 19 reviewed", "here"],
-      ["appraisal", "ahead"],
+      ["appraisal", "ahead"], // its 0 counts are not shown (#1023 R1-3)
     ]);
     expect(shortLine(steps, 248)).toBe("12 of 19 reviewed · 7 left");
   });
@@ -60,14 +62,37 @@ describe("the progress strip's steps (#1020)", () => {
     expect(hidden.find((s) => s.key === "reviewed")?.text).toBe("review");
   });
 
-  it("says a spot check is one, and does not add checked and left up to the papers", () => {
-    const spot = { ...AT_REVIEW, review: { ...AT_REVIEW.review!, checked: ids(3), left_to_check: ids(2), checks: "spot" as const } };
-    const steps = stripSteps(spot, "review", SYSTEMATIC);
-    expect(steps.find((s) => s.key === "reviewed")?.text).toBe("spot check: 2 left");
-    expect(steps.map((s) => s.text).join(" ")).not.toMatch(/of 19 reviewed/);
-    expect(shortLine(steps, 248)).toBe("Spot check: 2 left"); // "left" is said once
-    const done = { ...spot, review: { ...spot.review, left_to_check: ids(0) } };
-    expect(stripSteps(done, "review", SYSTEMATIC).find((s) => s.key === "reviewed")?.text).toBe("spot check done");
+  it("says a spot check is one, and done only once every paper is answered and the sample checked (#1023 R1-1)", () => {
+    const review = (answered: number, toCheck: number) => ({
+      ...AT_REVIEW,
+      review: { ...AT_REVIEW.review!, answered: ids(answered), checked: ids(0), left_to_answer: ids(19 - answered, "a"), left_to_check: ids(toCheck, "c"), checks: "spot" as const },
+    });
+    const at = (flow: ReviewFlow) => stripSteps(flow, "review", SYSTEMATIC);
+    // just entered Review: nothing answered, and the gate has nothing to check yet
+    expect(at(review(0, 0)).find((s) => s.key === "reviewed")?.text).toBe("0 of 19 answered");
+    expect(shortLine(at(review(0, 0)), 248)).toBe("0 of 19 answered · 19 left");
+    expect(at(review(7, 2)).find((s) => s.key === "reviewed")?.text).toBe("7 of 19 answered");
+    expect(at(review(19, 2)).find((s) => s.key === "reviewed")?.text).toBe("spot check: 2 to check");
+    expect(at(review(19, 0)).find((s) => s.key === "reviewed")?.text).toBe("spot check done");
+    expect(at(review(19, 2)).map((s) => s.text).join(" ")).not.toMatch(/of 19 reviewed/);
+  });
+
+  it("counts what is left as the papers not answered and those to check, once each (#1023 R1-2)", () => {
+    // all checks: 3 of 19 answered, none checked; the gate lists the 3 answered to check
+    const partWay: ReviewFlow = {
+      ...AT_REVIEW,
+      review: { papers: 19, answered: ids(3), checked: ids(0), left_to_answer: ids(16, "a"), left_to_check: ids(3), checks: "all" },
+    };
+    expect(shortLine(stripSteps(partWay, "review", SYSTEMATIC), 248)).toBe("0 of 19 reviewed · 19 left");
+    // a paper on both lists counts once
+    const both = { ...partWay, review: { ...partWay.review!, left_to_answer: ids(16, "p"), left_to_check: ids(3, "p") } };
+    expect(shortLine(stripSteps(both, "review", SYSTEMATIC), 248)).toBe("0 of 19 reviewed · 16 left");
+    // appraisal: 3 judged, 2 confirmed, 14 not judged yet
+    const appraising: ReviewFlow = {
+      ...AT_REVIEW,
+      appraisal: { studies: 17, judged: ids(3, "s"), confirmed: ids(2, "s"), left_to_confirm: ids(1, "t"), not_judged: ids(14, "n") },
+    };
+    expect(shortLine(stripSteps(appraising, "appraisal", SYSTEMATIC), 248)).toBe("2 of 17 appraised · 15 left");
   });
 
   it("leaves out full text and appraisal in a scoping review, and follows the report to sign-off", () => {
@@ -110,7 +135,7 @@ describe("ProgressStrip in the facts band (#1020)", () => {
   it("keeps 'N papers' as its first item and marks the step in hand", async () => {
     serve(AT_REVIEW);
     render(<ProgressStrip slug="demo" papers={248} checkpoint="review" checkpoints={SYSTEMATIC} revision={0} />);
-    const strip = screen.getByLabelText("Review progress");
+    const strip = screen.getByRole("group", { name: "Papers at each step" });
     expect(within(strip).getByText("248 papers", { exact: true })).toBeInTheDocument();
     const here = await within(strip).findByText((_, el) => el?.getAttribute("aria-current") === "step");
     expect(here).toHaveTextContent("12 of 19 reviewed");
@@ -121,11 +146,11 @@ describe("ProgressStrip in the facts band (#1020)", () => {
   it("shows only 'N papers' before screening, and when the server answers something else", async () => {
     serve(AT_REVIEW);
     const { unmount } = render(<ProgressStrip slug="demo" papers={1} checkpoint="gather.upload" checkpoints={SYSTEMATIC} revision={0} />);
-    expect(screen.getByLabelText("Review progress")).toHaveTextContent(/^1 paper$/);
+    expect(screen.getByRole("group", { name: "Papers at each step" })).toHaveTextContent(/^1 paper$/);
     unmount();
     serve({ slug: "demo" });
     render(<ProgressStrip slug="demo" papers={5} checkpoint="filter" checkpoints={SYSTEMATIC} revision={0} />);
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.getByLabelText("Review progress")).toHaveTextContent(/^5 papers$/);
+    expect(screen.getByRole("group", { name: "Papers at each step" })).toHaveTextContent(/^5 papers$/);
   });
 });
