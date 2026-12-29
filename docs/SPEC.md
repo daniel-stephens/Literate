@@ -274,6 +274,11 @@ Caddy (HTTPS)  →  web: Django + django-ninja (ASGI), serves /api/* and the bui
   `app.<domain>` and `staging.<domain>`. Only Caddy listens on the internet.
 - **Deploying.** The owner deploys to AWS by hand from `docs/DEPLOY.md`. CI builds and tests the image;
   nothing deploys automatically.
+- **Importing a folder review (#980).** `python -m literate_server importproject <folder>` copies a
+  project kept in a folder into the Postgres store through the `Store` interface, all or nothing,
+  keeping its stage and each record's time and author; `--owner` names its owner, `--slug` renames
+  it (the calibration samples are drawn by slug, so they can change). Withdrawn attachments are
+  refused for now.
 
 ## 4. Non-goals
 Importing folder projects into Postgres; automatic deploys; a managed database; more than one server;

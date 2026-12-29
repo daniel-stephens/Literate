@@ -245,6 +245,29 @@ class PostgresStore:
             raise ProjectNotFoundError(f"no project {slug!r}") from exc
         return cls(root, project)
 
+    @staticmethod
+    def volume_files(root: Path, slug: str) -> set[Path]:
+        """Every file under project ``slug``'s folder of the volume ``root`` (none if it has no
+        folder): what :meth:`remove_files_since` keeps."""
+        folder = Path(root) / slug
+        return {p for p in folder.rglob("*") if p.is_file()} if folder.is_dir() else set()
+
+    @staticmethod
+    def remove_files_since(root: Path, slug: str, before: set[Path]) -> None:
+        """Remove the files written under ``slug``'s folder of the volume since ``before`` was
+        taken (:meth:`volume_files`), then the folders left empty: how an import that rolled back
+        leaves no bytes (#980). Files that were there before stay."""
+        folder = Path(root) / slug
+        for path in PostgresStore.volume_files(root, slug) - before:
+            path.unlink(missing_ok=True)
+        if not folder.is_dir():
+            return
+        for sub in sorted((p for p in folder.rglob("*") if p.is_dir()), reverse=True):
+            if not any(sub.iterdir()):
+                sub.rmdir()
+        if not any(folder.iterdir()):
+            folder.rmdir()
+
     def branch(self, name: str, by: str, note: str = "") -> PostgresStore:
         """Make an attempt (``Store.branch``) in one transaction: the attempt's slug is
         ``<root>-attempt-<n>`` (the family's first project, the lowest free ``n``). The log and
