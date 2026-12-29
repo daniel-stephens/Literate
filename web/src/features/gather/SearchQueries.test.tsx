@@ -1,7 +1,7 @@
 import { CanWrite, Held, OWN_MODEL_NEEDED, Refused, RunHeld } from "../../access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectStatus, QueryHelp } from "../../api";
 import GatherPage from "./GatherPage";
 import SearchQueries from "./SearchQueries";
@@ -217,6 +217,152 @@ describe("SearchQueries (#958)", () => {
     const region = await panel();
     await userEvent.click(within(region).getByRole("checkbox", { name: "Scopus" }));
     expect(within(region).getByRole("button", { name: "Draft the queries" })).toBeDisabled();
+  });
+});
+
+describe("editing the queries by hand (#1004)", () => {
+  const PUT = "PUT /projects/demo/query-help";
+  const V1 = WITH_PLAN.plan!;
+  const query = (database: string, text: string) => ({ database, query: text, rationale: null, check: null });
+  const version = (n: number, queries: ReturnType<typeof query>[], more: Partial<typeof V1.plan> = {}): QueryHelp => ({
+    ...HELP,
+    plan: { version: n, plan: { ...V1.plan, queries, ...more } },
+  });
+  // unsaved edits outlive the page, so each test is another person's
+  let n = 0;
+  const as = (props: Partial<Parameters<typeof SearchQueries>[0]> = {}) => show({ person: `p${n}`, ...props });
+  beforeEach(() => {
+    n += 1;
+  });
+  const click = async (name: string) => userEvent.click(await screen.findByRole("button", { name }));
+  const type = async (name: string, text: string) => {
+    const box = screen.getByRole("textbox", { name });
+    await userEvent.clear(box);
+    await userEvent.type(box, text);
+  };
+
+  it("saves changed, added and removed queries and keywords at once, on the version they were made on", async () => {
+    const two = version(3, [query("scopus", "a"), query("google_scholar", "b")]);
+    const after = version(4, [query("scopus", "a2"), query("google_scholar", "c")]);
+    const put = vi.fn(() => ({ data: after.plan }));
+    let reads = 0;
+    const calls = server({ [GET]: () => ({ data: (reads += 1) === 1 ? two : after }), [PUT]: put });
+    as();
+    await click("Edit the Scopus query");
+    expect(screen.queryByRole("button", { name: "Copy the Scopus query" })).toBeNull(); // it would copy the saved text
+    await type("Scopus query", "a2");
+    await click("Remove the Google Scholar query");
+    await click("Add a query of your own");
+    await userEvent.selectOptions(screen.getByLabelText("Database of your query 1"), "Google Scholar");
+    await type("Your query 1", "c");
+    await click("Edit the keywords");
+    await type("Keywords of concept 1", "LLM");
+    expect(screen.queryByText(/check|runs once/i)).toBeNull();
+    await click("Save the changes");
+    expect(await screen.findByText("a2")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save the changes" })).toBeNull();
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      by: `p${n}`,
+      base_version: 3,
+      queries: [
+        { database: "scopus", query: "a2", was: "a" },
+        { database: "google_scholar", query: "c", add: true },
+      ],
+      remove: [{ database: "google_scholar", query: "b" }],
+      concepts: [{ name: "Models", terms: ["LLM"] }],
+    });
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the edits when someone saved first, and moves them onto the newer version", async () => {
+    let data = version(1, [query("scopus", "a"), query("scopus", "b")]);
+    const calls = server({
+      [GET]: () => ({ data }),
+      [PUT]: () => (data.plan?.version === 1 ? { code: 200, data: {} } : { code: 409, data: { detail: "the plan was changed since v1" } }),
+    });
+    as();
+    await click("Edit the Scopus query");
+    await type("Scopus query", "mine a");
+    await click("Edit the Scopus query 2");
+    await type("Scopus query 2", "mine b");
+    data = version(2, [query("scopus", "new"), query("scopus", "b")], { by: "lee" });
+    await click("Save the changes");
+    expect(await screen.findByText(/Version 2 of the queries was saved while you were editing version 1 \(by lee\)/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Scopus query" })).toHaveValue("mine a");
+    expect(screen.getByRole("button", { name: "Save the changes" })).toBeDisabled();
+    await click("Move my changes to version 2");
+    expect(screen.getByText("new")).toBeInTheDocument(); // lee's query stays, and mine is beside it
+    expect(screen.getByRole("textbox", { name: "Your query 1" })).toHaveValue("mine a");
+    expect(screen.getByRole("textbox", { name: "Scopus query 2" })).toHaveValue("mine b");
+    await click("Save the changes");
+    await waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(2));
+    expect(calls.filter((c) => c.method === "PUT")[1].body).toMatchObject({
+      base_version: 2,
+      queries: [
+        { database: "scopus", query: "mine b", was: "b" },
+        { database: "scopus", query: "mine a", add: true },
+      ],
+    });
+  });
+
+  it("keeps the edits when a save fails, and when the person leaves and comes back", async () => {
+    server({ [GET]: () => ({ data: WITH_PLAN }), [PUT]: () => ({ code: 422, data: { detail: "the query is too long" } }) });
+    const first = as();
+    await click("Edit the Scopus query");
+    await type("Scopus query", "mine");
+    await click("Save the changes");
+    expect(await screen.findByRole("alert")).toHaveTextContent("the query is too long");
+    expect(screen.getByRole("textbox", { name: "Scopus query" })).toHaveValue("mine");
+    first.unmount();
+    as();
+    expect(await screen.findByRole("textbox", { name: "Scopus query" })).toHaveValue("mine");
+    await click("Cancel");
+    expect(screen.getByText(QUERY)).toBeInTheDocument();
+  });
+
+  it("makes saving wait for a job, and a draft wait for the edits", async () => {
+    server({ [GET]: () => ({ data: WITH_PLAN }) });
+    const at = (held: string | null) => (
+      <Held.Provider value={held}>
+        <SearchQueries slug="demo" person={`p${n}`} checkpoint="gather.upload" onChanged={() => {}} />
+      </Held.Provider>
+    );
+    const { rerender } = render(at(null));
+    await click("Edit the Scopus query");
+    await type("Scopus query", "mine");
+    expect(screen.getByRole("button", { name: "Save the changes" })).toBeEnabled();
+    await userEvent.click(screen.getByText("Change the databases or ask for a revision"));
+    expect(screen.getByRole("button", { name: "Revise the queries" })).toBeDisabled();
+    expect(screen.getByText("Save or cancel your changes to the queries first.")).toBeInTheDocument();
+    rerender(at("The agent is still working on this review."));
+    expect(screen.getByRole("button", { name: "Save the changes" })).toBeDisabled();
+    expect(screen.getByText(/You can save once it has finished/)).toBeInTheDocument();
+  });
+
+  it("keeps the edits, unsaved, when the review moves on from Upload", async () => {
+    let can = true;
+    server({ [GET]: () => ({ data: { ...WITH_PLAN, can_write: can } }) });
+    const at = (checkpoint: string) => <SearchQueries slug="demo" person={`p${n}`} checkpoint={checkpoint} onChanged={() => {}} />;
+    const { rerender } = render(at("gather.upload"));
+    await click("Edit the Scopus query");
+    await type("Scopus query", "mine");
+    can = false;
+    rerender(at("filter"));
+    expect(await screen.findByText(/The review has moved on from Upload/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save the changes" })).toBeDisabled();
+    await click("Cancel");
+    expect(screen.queryByRole("button", { name: "Edit the Scopus query" })).toBeNull();
+  });
+
+  it("offers a read-only member no edit", async () => {
+    server({ [GET]: () => ({ data: WITH_PLAN }) });
+    render(
+      <CanWrite.Provider value={false}>
+        <SearchQueries slug="demo" person="rita" checkpoint="gather.upload" onChanged={() => {}} />
+      </CanWrite.Provider>,
+    );
+    expect(await screen.findByRole("button", { name: "Edit the Scopus query" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add a query of your own" })).toBeDisabled();
   });
 });
 

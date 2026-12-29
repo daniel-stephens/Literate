@@ -2,15 +2,27 @@
 // the person picks, in that database's syntax, for the person to run there. No database is called
 // here. It is optional: nothing about it stops the library from being approved.
 import { useContext, useState } from "react";
-import { api, type HelpDatabase, type QueryPlan } from "../../api";
+import { api, type HelpDatabase, type PlanEdit, type QueryHelp, type QueryPlan } from "../../api";
 import { Held, READ_ONLY, Refused, useCanAct, useRunWait } from "../../access";
 import { useLoad } from "../../data/useLoad";
 import { useJob } from "../../useJob";
 import { Working } from "../../PaperUpload";
-import { PlanView } from "./PlanView";
+import { editsOpen, movedEdits, NO_EDITS, type PlanDraft, PlanView } from "./PlanView";
 import type { SearchToImport } from "./ImportExport";
 
 const MAX_REQUEST = 4000; // api/query_help.py DraftQueries.request
+
+const SAVE_NOTE = "Saved as a new version. No query is run.";
+const PAST_UPLOAD = "The review has moved on from Upload, so the queries can only be read. Go back to Upload to save your changes, or cancel them.";
+
+type Saved = NonNullable<QueryHelp["plan"]>;
+/** The person's open edits, and the version of the plan they were made on. */
+interface Edits {
+  base: Saved;
+  draft: PlanDraft;
+}
+// kept while the person is on another page: typed queries are not lost by leaving Gather
+const kept = new Map<string, Edits>();
 
 interface Props {
   slug: string;
@@ -37,6 +49,14 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
   const [job, setJob] = useState<{ id: string; mine: boolean } | null>(null);
   const [followed, setFollowed] = useState<string | null>(null); // the last run taken up
   const [failed, setFailed] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [mine, setMine] = useState<Saved | null>(null); // what this page saved, until it is read again
+  const [edits, setEditsHere] = useState<Edits | null>(() => kept.get(`${slug}:${person}`) ?? null);
+  const setEdits = (next: Edits | null) => {
+    if (next === null) kept.delete(`${slug}:${person}`);
+    else kept.set(`${slug}:${person}`, next);
+    setEditsHere(next);
+  };
   const named = useCanAct(person);
   const error = failed ?? help.error;
 
@@ -59,7 +79,8 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
   });
 
   const view = help.data;
-  const saved = view?.plan ?? null;
+  const read = view?.plan ?? null;
+  const saved = mine !== null && mine.version > (read?.version ?? 0) ? mine : read;
   // past Upload with nothing drafted there is nothing to show and nothing to do
   if (view === null ? error === null : saved === null && !view.can_write) return null;
 
@@ -84,6 +105,45 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
     }
   }
 
+  // edits are shown on the version they were made on, also when there is a newer one
+  const shown = edits?.base ?? saved;
+  const newer = edits !== null && saved !== null && saved.version > edits.base.version ? saved : null;
+  const sameKeywords = newer === null || JSON.stringify(newer.plan.concepts) === JSON.stringify(edits?.base.plan.concepts);
+
+  async function save(changes: PlanEdit) {
+    if (edits === null) return;
+    setFailed(null);
+    setSaving(true);
+    try {
+      setMine(await api.saveQueries(slug, person.trim(), edits.base.version, changes));
+      setEdits(null);
+    } catch (err) {
+      setFailed((err as Error).message);
+      refused(err);
+    } finally {
+      setSaving(false);
+      help.reload(); // after a refusal it may show a newer version
+    }
+  }
+
+  const move = (to: Saved) => {
+    if (edits === null) return;
+    const draft = movedEdits(edits.draft, edits.base.plan, to.plan);
+    setFailed(null);
+    setEdits(editsOpen(draft) ? { base: to, draft } : null);
+  };
+
+  // why the open edits cannot be saved now
+  const saveWait = !view?.can_write
+    ? PAST_UPLOAD
+    : saving
+      ? "Saving…"
+      : held !== null
+        ? `${held} You can save once it has finished.`
+        : newer
+          ? "Move your changes to the newer version first."
+          : null;
+
   const form = view?.can_write && (
     <div className="query-help-form">
       <fieldset>
@@ -106,7 +166,7 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
       <button
         type="button"
         className={saved ? "secondary" : undefined}
-        disabled={!named || starting || wait !== null || picks.length === 0}
+        disabled={!named || starting || edits !== null || wait !== null || picks.length === 0}
         onClick={() => void draft()}
       >
         {saved ? "Revise the queries" : "Draft the queries"}
@@ -117,6 +177,8 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
         <p className="hint">{held} You can ask for queries once it has finished.</p>
       ) : wait !== null ? (
         <p className="hint">{wait}</p>
+      ) : edits !== null ? (
+        <p className="hint">Save or cancel your changes to the queries first.</p>
       ) : (
         picks.length === 0 && <p className="hint">Pick at least one database.</p>
       )}
@@ -126,7 +188,7 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
   return (
     <section className="blind-check query-help" aria-label="Search queries">
       <h2>Search queries</h2>
-      {error && (
+      {error && !newer && (
         <p className="error" role="alert">
           {error}
         </p>
@@ -146,11 +208,37 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
           </>
         )
       )}
-      {view && saved && (
+      {newer && (
+        <div className="notice" role="status">
+          <p>
+            Version {newer.version} of the queries was saved while you were editing version {edits?.base.version}
+            {newer.plan.by && ` (by ${newer.plan.by === "query-agent" ? "the agent" : newer.plan.by})`}. Your changes are kept
+            here, and are not saved yet.
+            {edits?.draft.concepts && !sameKeywords && " It has other keywords too: saving yours replaces them."}
+          </p>
+          <button type="button" className="secondary small" onClick={() => move(newer)}>
+            Move my changes to version {newer.version}
+          </button>
+        </div>
+      )}
+      {view && saved && shown && (
         <>
           <p className="quiet">{view.not_run_here}</p>
           <PlanView
-            plan={saved.plan}
+            plan={shown.plan}
+            edit={
+              view.can_write || edits !== null
+                ? {
+                    named: named && !saving,
+                    databases,
+                    wait: saveWait,
+                    saveNote: SAVE_NOTE,
+                    draft: edits?.draft ?? NO_EDITS,
+                    setDraft: (draft) => setEdits(editsOpen(draft) ? { base: shown, draft } : null),
+                    save,
+                  }
+                : undefined
+            }
             label={label}
             about={(query, name) => (
               <AboutQuery key={query.query} query={query} name={name} database={databases.find((d) => d.id === query.database)} onImport={onImport} />

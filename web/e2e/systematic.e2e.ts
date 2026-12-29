@@ -27,6 +27,12 @@ async function searchQueries(page: Page, form: Locator): Promise<void> {
   await help.getByRole("textbox", { name: "What should change (optional)" }).fill("Add foundation models.");
   await help.getByRole("button", { name: "Revise the queries" }).click();
   await expect(help.getByText('"language model*" OR "foundation model*"', { exact: false })).toBeVisible();
+  // the person's own words, saved without running anything
+  await help.getByRole("button", { name: "Edit the PubMed query" }).click();
+  await help.getByRole("textbox", { name: "PubMed query" }).fill('"foundation model*"[ti]');
+  await help.getByRole("button", { name: "Save the changes" }).click();
+  await expect(help.getByText('"foundation model*"[ti]', { exact: true })).toBeVisible();
+  await expect(help.getByText("Edited by dana.")).toBeVisible();
   await help.getByRole("button", { name: /^Import results of the .*Scopus/ }).click();
   await expect(form.getByRole("textbox", { name: "Source" })).toHaveValue("Scopus");
   await expect(form.getByRole("textbox", { name: "Query, exactly as run" })).toHaveValue(/foundation model/);
