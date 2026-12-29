@@ -121,7 +121,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const errorThrough = useRef(0); // the last load that leaves an action's refusal on screen (#953)
   const counts = useRef({ seq: 0 });
   // Where the notice's action took the review ("checkpoint status"): given by the action's own
-  // answer where it has one (approve, send back, approve the queries), else read from the first
+  // answer where it has one (approve, send back), else read from the first
   // load of the status that started after the notice was said (#793, #887).
   const [arrived, setArrived] = useState<{ seq: number; place: string } | null>(null);
   const setNotice = useCallback((text: string | null, to?: { checkpoint: string; status: string }) => {
@@ -130,7 +130,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     setSaid({ text, seq: counts.current.seq, from: statusLoads.started() });
     setArrived(to ? { seq: counts.current.seq, place: `${to.checkpoint} ${to.status}` } : null);
   }, [statusLoads]);
-  // edits of the query plan are open on the Gather page and not saved (#243)
   const [reviewUnsaved, setReviewUnsaved] = useState(false); // unsaved work on the Review page (#316)
   const [note, setNote] = useState("");
   const [decisionSlot, setDecisionSlot] = useState<HTMLElement | null>(null); // where a page says what is left
@@ -776,7 +775,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
           {/* the dock stays a direct child of .stage-scroll: index.css drops the bottom padding with
               `.stage-scroll:has(> .dock)`, or the sticky footer would cover the last card */}
-          {/* the library's own Next approves it (and starts the searches where they are on); no
+          {/* the library's own Next approves it; no
               agent writes it, so there is nothing to send back: no second bar */}
           {/* an old review left at a search step goes back to Upload on the Gather page (#1009) */}
           {showingCurrent && awaiting && currentStage !== "gather" && (

@@ -264,7 +264,6 @@ describe("importing a database export (H8-2)", () => {
         person="dana"
         status={status}
         onChanged={() => {}}
-       
         onWentBack={() => {}}
       />,
     );

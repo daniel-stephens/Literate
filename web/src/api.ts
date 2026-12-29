@@ -436,7 +436,7 @@ export interface Paper {
 /** Sent on ``window`` when a paper's record changed in the viewer, so open library lists reload. */
 export const PAPER_CHANGED = "literate:paper-changed";
 
-/** A paper a direction's pilot search found. */
+/** A paper on an old direction, from when directions were tried in a database (taken out in #974). No page shows it. */
 export interface PilotExample {
   id: string;
   title: string;
@@ -447,7 +447,7 @@ export interface PilotExample {
   abstract: string | null;
 }
 
-/** One direction the review could take, with its pilot search. */
+/** One direction the review could take. `pilot` is null, except on directions explored before #974; no page shows it. */
 export interface Direction {
   id: string;
   title: string;
@@ -1314,7 +1314,7 @@ export const api = {
   /** Revise the draft awaiting review from the person's message (sent back now, redrafted as a job). */
   revise: (slug: string, by: string, text: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/revise`, { by, text }),
-  /** Propose directions with pilot searches (a job); the stage does not move. */
+  /** Propose directions (a job); the stage does not move. */
   explore: (slug: string, request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/explore`, { request }),
   directions: (slug: string) => call<Directions>("GET", `/projects/${enc(slug)}/checkpoints/scoping/directions`),

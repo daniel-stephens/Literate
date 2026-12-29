@@ -218,16 +218,21 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
             here, and are not saved yet.
             {edits?.draft.concepts && !sameKeywords && " It has other keywords too: saving yours replaces them."}
           </p>
-          <button type="button" className="secondary small" onClick={() => move(newer)}>
+          <button type="button" className="secondary small" disabled={saving} onClick={() => move(newer)}>
             Move my changes to version {newer.version}
           </button>
         </div>
       )}
       {stays.length > 0 && (
-        <p className="notice" role="status">
-          You removed a query for {stays.map(label).join(" and ")} that was changed in the meantime, so it is still here. Remove it
-          again if you do not want it.
-        </p>
+        <div className="notice" role="status">
+          <p>
+            You removed a query for {stays.map(label).join(" and ")} that was changed in the meantime, so it is still here. Remove
+            it again if you do not want it.
+          </p>
+          <button type="button" className="secondary small" onClick={() => setStays([])}>
+            Dismiss
+          </button>
+        </div>
       )}
       {view && saved && shown && (
         <>
@@ -243,10 +248,10 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
                     wait: saveWait,
                     draft: edits?.draft ?? NO_EDITS,
                     setDraft: (draft) => {
+                      setStays([]); // said once: the person has gone on
                       if (editsOpen(draft)) return setEdits({ base: shown, draft });
                       setEdits(null); // cancelled, or the last edit taken back
                       setFailed(null);
-                      setStays([]);
                     },
                     save,
                   }

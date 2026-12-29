@@ -352,6 +352,22 @@ describe("editing the queries by hand (#1004)", () => {
     expect(screen.getByText(/You removed a query for Scopus that was changed in the meantime, so it is still here/)).toBeInTheDocument();
     expect(screen.getByText("a2")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Keywords of concept 1" })).toHaveValue("mine");
+    await click("Remove the Scopus query"); // done as it says: it is not asked again
+    expect(screen.queryByText(/changed in the meantime/)).toBeNull();
+  });
+
+  it("lets the person dismiss the note when the removal was their only edit (#1008)", async () => {
+    let data = version(1, [query("scopus", "a"), query("google_scholar", "b")]);
+    server({ [GET]: () => ({ data }), [PUT]: () => ({ code: 409, data: { detail: "changed since v1" } }) });
+    as();
+    await click("Remove the Scopus query");
+    data = version(2, [query("scopus", "a2"), query("google_scholar", "b")]);
+    await click("Save the changes");
+    await click("Move my changes to version 2");
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.getByText(/changed in the meantime/)).toBeInTheDocument();
+    await click("Dismiss");
+    expect(screen.queryByText(/changed in the meantime/)).toBeNull();
   });
 
   it("moves removals and additions, and drops what was opened and not changed (#1008)", () => {
