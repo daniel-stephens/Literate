@@ -1,4 +1,4 @@
-"""The query plan document, the agent's output schema and seed matching (issue H2-4b)."""
+"""The query plan document and the agent's output schema (issue H2-4b)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 
-from literate.core.models import PaperRecord
 from literate.core.queryplan import (
     MAX_CONCEPTS,
     MAX_PERSPECTIVES,
@@ -16,7 +15,6 @@ from literate.core.queryplan import (
     PlannedQuery,
     QueryPlan,
     QueryPlanError,
-    found_seeds,
     normalise_title,
     plan_from_output,
     plan_from_yaml,
@@ -128,11 +126,11 @@ def test_a_plan_may_hold_several_different_queries_on_a_database() -> None:
 
 
 def test_schema_allows_one_query_per_database_at_most() -> None:
-    from literate.connectors.base import FACTORIES
+    from literate.core.databases import DATABASES
 
     queries = QUERY_AGENT_OUTPUT_SCHEMA["properties"]["queries"]
-    assert queries["maxItems"] == len(FACTORIES)
-    assert queries["items"]["properties"]["database"]["enum"] == list(FACTORIES)
+    assert queries["maxItems"] == len(DATABASES)
+    assert queries["items"]["properties"]["database"]["enum"] == list(DATABASES)
 
 
 def test_yaml_round_trip_with_checks() -> None:
@@ -165,20 +163,3 @@ def test_model_refuses_an_unknown_database() -> None:
 def test_normalise_title() -> None:
     assert normalise_title("  Café: Long-Context_Reasoning!  ") == "cafe long context reasoning"
     assert normalise_title("") == ""
-
-
-def test_found_seeds_by_doi_any_case_or_title() -> None:
-    seeds = [
-        PaperRecord(id="a", title="One", doi="10.1/ABC"),
-        PaperRecord(id="b", title="Two: a Title of Four Words"),
-        PaperRecord(id="c", title="Three", doi="10.1/zzz"),
-        PaperRecord(id="d", title="Editorial"),  # too short to match by title alone
-    ]
-    hits = [
-        PaperRecord(id="x", title="Different", doi="https://doi.org/10.1/abc"),
-        PaperRecord(id="y", title="two - a title of four words"),
-        PaperRecord(id="z", title="Three (different DOI)", doi="10.1/other"),
-        PaperRecord(id="w", title="EDITORIAL"),
-    ]
-    assert found_seeds(seeds, hits) == {"a", "b"}
-    assert found_seeds(seeds, []) == set() and found_seeds([], hits) == set()

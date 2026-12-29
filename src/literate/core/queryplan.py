@@ -1,20 +1,18 @@
-"""The query plan: concept blocks and the queries of each database, with pilot checks (SPEC §3.8),
-and the perspectives the queries leave out (H13-1). The agent drafts one query per database; a
-person may add more (H13-1b), up to :data:`MAX_QUERIES_PER_DATABASE` on one database.
+"""The query plan: concept blocks and the queries of each database (SPEC §3.8), and the
+perspectives the queries leave out (H13-1). The agent drafts one query per database; a person may
+add more (H13-1b), up to :data:`MAX_QUERIES_PER_DATABASE` on one database.
 
-The query agent drafts it at ``gather.search`` and the store keeps every version as
-``searches/plan.vNNN.yaml``. The agent submits concepts and queries only
-(:data:`QUERY_AGENT_OUTPUT_SCHEMA`); the checks — each query's pilot run, the database's total and
-which seed papers it found — were filled in by code (the search step, taken out in #973), never by
-the model; query help's plans (#958) have none. Seed papers are matched by DOI
-(case-insensitive) or by normalised title.
+Query help (#958) drafts it, and the store keeps every version. The agent submits concepts and
+queries only (:data:`QUERY_AGENT_OUTPUT_SCHEMA`). Plans stored by ``gather.search`` (taken out in
+#973) as ``searches/plan.vNNN.yaml`` also hold checks — each query's pilot run, the database's
+total and which seed papers it found, with the plan's seeds and recall — filled in by code; they
+are still read as written. Matching seeds to search results went with the connectors (#974).
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable
 from typing import Annotated, Any, Literal
 
 import jsonschema
@@ -28,9 +26,7 @@ from pydantic import (
     model_validator,
 )
 
-from literate.connectors.base import FACTORIES, strip_doi
 from literate.core.databases import DATABASES
-from literate.core.models import PaperRecord
 
 MAX_CONCEPTS = 8
 MAX_TERMS = 30
@@ -42,9 +38,6 @@ MAX_QUERY = 1000
 MAX_TEXT = 1000
 _NOT_BLANK = r"\S"
 _ERROR_CHARS = 300
-MIN_TITLE_WORDS = 4
-"""A seed is matched by title alone only if its normalised title has this many words: a short or
-generic title ("Introduction", "Editorial") would match unrelated papers and inflate recall."""
 
 Term = Annotated[str, StringConstraints(min_length=1, max_length=MAX_TERM, pattern=_NOT_BLANK)]
 QueryText = Annotated[
@@ -90,7 +83,8 @@ class Perspective(_Frozen):
 
 
 class PilotCheck(_Frozen):
-    """What running a planned query once showed (filled in by code)."""
+    """What running a planned query once showed (filled in by code); only in plans stored by
+    ``gather.search`` before #973, read as written."""
 
     run_id: str
     status: Literal["ok", "skipped", "failed"]
@@ -238,11 +232,11 @@ QUERY_AGENT_OUTPUT_SCHEMA: dict[str, Any] = {
         "queries": {
             "type": "array",
             "minItems": 1,
-            "maxItems": len(FACTORIES),
+            "maxItems": len(DATABASES),
             "items": {
                 "type": "object",
                 "properties": {
-                    "database": {"type": "string", "enum": list(FACTORIES)},
+                    "database": {"type": "string", "enum": list(DATABASES)},
                     "query": _string(MAX_QUERY),
                     "rationale": _string(MAX_TEXT),
                 },
@@ -270,9 +264,11 @@ QUERY_AGENT_OUTPUT_SCHEMA: dict[str, Any] = {
     "required": ["concepts", "queries"],
     "additionalProperties": False,
 }
-"""What the query agent submits. One query per database: the run's output rules send a repeated
-database back for correction (query help's output rules, #960), and :func:`plan_from_output` is
-the final check. Only a person adds a second query on a database."""
+"""What the query agent submits, on any database of :data:`~literate.core.databases.DATABASES`;
+query help narrows the enum to the databases the person picked
+(:func:`literate.stages.query_help.output_schema`). One query per database: the run's output rules
+send a repeated database back for correction (query help's output rules, #960), and
+:func:`plan_from_output` is the final check. Only a person adds a second query on a database."""
 
 
 def own_queries(plan: QueryPlan) -> list[PlannedQuery]:
@@ -341,7 +337,7 @@ def plan_from_output(output: Any, protocol_version: int) -> QueryPlan:
         raise QueryPlanError(f"invalid query agent output: {_short(exc)}") from exc
 
 
-# ---- seed matching -------------------------------------------------------------------------------
+# ---- titles --------------------------------------------------------------------------------------
 
 
 def normalise_title(title: str) -> str:
@@ -349,21 +345,3 @@ def normalise_title(title: str) -> str:
     text = unicodedata.normalize("NFKD", title)
     text = "".join(c for c in text if not unicodedata.combining(c)).casefold()
     return " ".join(re.sub(r"[^\w\s]|_", " ", text).split())
-
-
-def _keys(record: PaperRecord) -> set[str]:
-    keys = set()
-    doi = strip_doi(record.doi)
-    if doi:
-        keys.add("doi:" + doi.casefold())
-    title = normalise_title(record.title)
-    if len(title.split()) >= MIN_TITLE_WORDS:
-        keys.add("title:" + title)
-    return keys
-
-
-def found_seeds(seeds: Iterable[PaperRecord], hits: Iterable[PaperRecord]) -> set[str]:
-    """Ids of the ``seeds`` found in ``hits``: same DOI (any case), or the same normalised title
-    when it has at least :data:`MIN_TITLE_WORDS` words."""
-    hit_keys = set().union(*(_keys(h) for h in hits))
-    return {seed.id for seed in seeds if _keys(seed) & hit_keys}

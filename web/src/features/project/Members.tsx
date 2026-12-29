@@ -71,57 +71,59 @@ export default function Members({ slug, onChanged }: Props) {
       {members === null ? (
         !error && <p className="quiet">Loading…</p>
       ) : (
-        <table className="data">
-          <thead>
-            <tr>
-              <th scope="col">Person</th>
-              <th scope="col">Role</th>
-              {owner && (
-                <th scope="col">
-                  <span className="visually-hidden">Remove</span>
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((member) => (
-              <tr key={member.username}>
-                <td>{member.username}</td>
-                <td>
-                  {owner ? (
-                    <select
-                      aria-label={`Role of ${member.username}`}
-                      value={member.role}
-                      disabled={busy}
-                      onChange={(e) => void change(() => api.setMember(slug, member.username, e.target.value as Role))}
-                    >
-                      {ROLES.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    labelOf(member.role)
-                  )}
-                </td>
+        <div className="wide-table">
+          <table className="data">
+            <thead>
+              <tr>
+                <th scope="col">Person</th>
+                <th scope="col">Role</th>
                 {owner && (
-                  <td>
-                    <button
-                      type="button"
-                      className="secondary"
-                      aria-label={`Remove ${member.username}`}
-                      disabled={busy}
-                      onClick={() => void change(() => api.removeMember(slug, member.username))}
-                    >
-                      Remove
-                    </button>
-                  </td>
+                  <th scope="col">
+                    <span className="visually-hidden">Remove</span>
+                  </th>
                 )}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {members.map((member) => (
+                <tr key={member.username}>
+                  <td>{member.username}</td>
+                  <td>
+                    {owner ? (
+                      <select
+                        aria-label={`Role of ${member.username}`}
+                        value={member.role}
+                        disabled={busy}
+                        onChange={(e) => void change(() => api.setMember(slug, member.username, e.target.value as Role))}
+                      >
+                        {ROLES.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      labelOf(member.role)
+                    )}
+                  </td>
+                  {owner && (
+                    <td>
+                      <button
+                        type="button"
+                        className="secondary"
+                        aria-label={`Remove ${member.username}`}
+                        disabled={busy}
+                        onClick={() => void change(() => api.removeMember(slug, member.username))}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {owner ? (
         <form className="add-member" onSubmit={add}>

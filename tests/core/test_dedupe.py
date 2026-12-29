@@ -11,6 +11,7 @@ from literate.core.dedupe import (
     merge_records,
     normalise_doi,
     same_paper,
+    strip_doi,
     titles_match,
 )
 from literate.core.models import PaperRecord
@@ -140,3 +141,20 @@ def test_one_arxiv_doi_on_both_still_matches_and_two_arxiv_dois_need_the_title()
     v1 = rec("a", year=2024, doi=doi)
     other = rec("b", "Something else entirely", year=2024, doi="10.48550/arXiv.2402.05678")
     assert not same_paper(v1, other)  # different arXiv DOIs and different titles
+
+
+@pytest.mark.parametrize(
+    ("value", "doi"),
+    [
+        ("https://doi.org/10.1/X", "10.1/X"),
+        ("http://dx.doi.org/10.1/x", "10.1/x"),
+        ("DOI:10.1/x", "10.1/x"),
+        (" 10.1/x ", "10.1/x"),
+        ("", None),
+        (None, None),
+        ("https://doi.org/", None),
+    ],
+)
+def test_strip_doi(value: str | None, doi: str | None) -> None:
+    # moved here with strip_doi from tests/connectors when the connectors were taken out (#974)
+    assert strip_doi(value) == doi

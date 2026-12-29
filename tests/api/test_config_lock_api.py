@@ -1,6 +1,6 @@
 """The configuration routes and the write lock (H10-4h, #496): on the server, a review's config
-is not changed while a run holds the project, while reading it and the connection checks, which
-take no lock, still answer; and a NUL is refused before anything is written or called."""
+is not changed while a run holds the project, while reading it and the LLM check, which take no
+lock, still answer; and a NUL is refused before anything is written or called."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from starlette.testclient import TestClient
 from literate.core.flow import ProjectFlow
 from literate.runtime.fake import FakeTurn
 from tests.api.backends import ApiBackend
-from tests.api.test_review_config_api import _factories
 from tests.api.test_runs import Runtimes, _env, _wait, client, runtimes  # noqa: F401  (fixtures)
 from tests.stages.test_filter import _output, _to_filter, label_sample
 
@@ -39,7 +38,6 @@ def test_the_config_waits_for_a_run_and_reads_and_checks_answer(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _factories(monkeypatch, {"arxiv": 5})
     _no_network_llm_check(monkeypatch)
     flow = ProjectFlow.create(tmp_path, "busy", "Busy", "scoping")
     _to_filter(flow, start=False)
@@ -60,8 +58,6 @@ def test_the_config_waits_for_a_run_and_reads_and_checks_answer(
         assert put.status_code == 409 and "in progress" in put.json()["detail"]
         assert client.get("/projects/busy/config").json()["model"] is None
         assert client.get("/config").status_code == 200
-        checked = client.post("/config/connectors/check", json={"names": ["arxiv"]})
-        assert checked.status_code == 200 and checked.json()["connectors"][0]["status"] == "ok"
         llm = client.post("/config/llm/check", json={"runtime": "local"})
         assert llm.status_code == 200 and llm.json()["active"] is True
         assert len(backend.open("busy").read("events")) == events  # nothing was written

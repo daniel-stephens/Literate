@@ -154,6 +154,8 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"stderr": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["stderr"], "level": "INFO"},
+    # request URLs may hold a model address's token: never at INFO (literate.QUIET_LOGGERS)
+    "loggers": {name: {"level": "WARNING"} for name in ("httpx", "httpx2")},
 }
 
 if not DEBUG:

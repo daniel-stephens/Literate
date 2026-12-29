@@ -1,4 +1,5 @@
-"""Scoping, explore first (H1-6): directions with pilot searches, and suggestions on a draft."""
+"""Scoping, explore first (H1-6): directions with their search queries (no pilot search since
+#974), and suggestions on a draft."""
 
 from __future__ import annotations
 
@@ -7,14 +8,12 @@ from typing import Any
 
 import pytest
 
-from literate.connectors.base import ConnectorError, ConnectorUnavailableError, SearchPage
 from literate.core.attachments import add_attachment
 from literate.core.directions import directions_from_yaml
 from literate.core.flow import ProjectFlow
 from literate.core.machine import ApprovalError, TransitionError
-from literate.core.models import ChatMessage, Event, PaperRecord
+from literate.core.models import ChatMessage, Event
 from literate.core.protocol import ProtocolError, protocol_from_yaml
-from literate.runtime.base import Message
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.explore import EXPLORED, explore_scoping
@@ -40,35 +39,6 @@ def _directions(n: int = 3, query: str = '"long context" AND angle{i}') -> dict[
     }
 
 
-class Stub:
-    """A connector that answers every query with a total and two papers, or raises."""
-
-    def __init__(self, name: str, fail: Exception | None = None) -> None:
-        self.name = name
-        self.fail = fail
-        self.queries: list[tuple[str, int]] = []
-        self.closed = False
-
-    def search_page(self, query: str, limit: int = 10) -> SearchPage:
-        self.queries.append((query, limit))
-        if self.fail is not None:
-            raise self.fail
-        records = [
-            PaperRecord(
-                id=f"{self.name}-{len(self.queries)}-{k}",
-                title=f"Paper {k}",
-                year=2024,
-                abstract="x" * 900,
-                source=self.name,
-            )
-            for k in range(2)
-        ]
-        return SearchPage(records=records, total=1000 * len(self.queries))
-
-    def close(self) -> None:
-        self.closed = True
-
-
 @pytest.fixture
 def flow(tmp_path: Path) -> ProjectFlow:
     flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
@@ -81,30 +51,16 @@ def tracker(flow: ProjectFlow) -> CostTracker:
     return CostTracker(flow.store, budget_usd=5.0)
 
 
-def test_directions_with_pilots(flow: ProjectFlow, tracker: CostTracker) -> None:
-    built: dict[str, Stub] = {}
-
-    def provider(name: str) -> Stub:
-        if name == "openalex":
-            raise ConnectorUnavailableError("off")
-        built[name] = Stub(name)
-        return built[name]
-
+def test_directions_with_their_queries(flow: ProjectFlow, tracker: CostTracker) -> None:
     runtime = FakeRuntime([FakeTurn.final(_directions(query="long context angle{i}"))], tracker)
-    outcome = explore_scoping(
-        flow, runtime, tracker, request="something on LLMs", provider=provider
-    )  # type: ignore[arg-type]
+    outcome = explore_scoping(flow, runtime, tracker, request="something on LLMs")
     assert outcome.ok and outcome.directions_version == 1
-    assert list(built) == ["semantic_scholar"]  # the next database in line, used for all
-    assert built["semantic_scholar"].closed
     saved = directions_from_yaml(flow.store.read_latest("directions")[1])  # type: ignore[index]
     assert saved.request == "something on LLMs"
     assert [d.id for d in saved.directions] == ["D1", "D2", "D3"]
-    pilot = saved.directions[1].pilot
-    assert pilot is not None and pilot.database == "semantic_scholar" and pilot.total == 2000
-    assert [e.title for e in pilot.examples] == ["Paper 0", "Paper 1"]
-    assert pilot.examples[0].abstract is not None and len(pilot.examples[0].abstract) == 601
-    assert built["semantic_scholar"].queries[0] == ("long context angle1", 3)
+    # #974: the suggested query stays; no pilot search is run
+    assert saved.directions[0].query == "long context angle1"
+    assert all(d.pilot is None for d in saved.directions)
     # advice only: the stage did not move; the person's words and a summary are in the chat
     assert flow.machine.status == "not_started"
     chat = flow.store.read("chat")
@@ -114,89 +70,23 @@ def test_directions_with_pilots(flow: ProjectFlow, tracker: CostTracker) -> None
     assert "something on LLMs" in runtime.tasks[0].messages[0].content
 
 
-@pytest.mark.parametrize("database", ["semantic_scholar", "crossref"])
-def test_the_query_is_worded_for_the_pilot_database(
-    flow: ProjectFlow, tracker: CostTracker, database: str
+def test_the_query_is_for_any_database_and_never_run(
+    flow: ProjectFlow, tracker: CostTracker
 ) -> None:
-    """#756: OpenAlex reads AND and OR; when it cannot run, the pilot goes to a database that
-    reads plain words, and the agent is told so and corrected if it writes AND anyway."""
-
-    def provider(name: str) -> Stub:
-        if name != database:
-            raise ConnectorUnavailableError("off")
-        return Stub(name)
-
-    seen: list[str] = []
-
-    def script(messages: list[Message]) -> FakeTurn:
-        rejected = [m.tool_result for m in messages if m.tool_result and m.tool_result.error]
-        if not rejected:
-            return FakeTurn.final(_directions())
-        seen.append(str(rejected[0].error))
-        return FakeTurn.final(_directions(query="long context angle{i}"))
-
-    runtime = FakeRuntime(script, tracker)
-    outcome = explore_scoping(flow, runtime, tracker, provider=provider)  # type: ignore[arg-type]
-    assert outcome.ok
-    (task,) = runtime.tasks
-    assert f"query for {database}" in task.system
-    assert ("hyphenated word with a space" in task.system) == (database == "semantic_scholar")
-    assert "no AND, OR, NOT, brackets or *" in task.system
-    assert "AND and OR are allowed" not in task.system
-    (feedback,) = seen  # the AND queries were refused once, then the plain ones passed
-    assert "/query: " in feedback and "the query holds AND" in feedback
-    assert "reads as words to match" in feedback
-
-
-def test_a_star_in_an_openalex_query_is_refused(flow: ProjectFlow, tracker: CostTracker) -> None:
-    """#756 review: OpenAlex refuses a *, so a pilot query with one would lose its count."""
-    seen: list[str] = []
-
-    def script(messages: list[Message]) -> FakeTurn:
-        rejected = [m.tool_result for m in messages if m.tool_result and m.tool_result.error]
-        if not rejected:
-            return FakeTurn.final(_directions(query="predict* angle{i}"))
-        seen.append(str(rejected[0].error))
-        return FakeTurn.final(_directions(query="predict OR prediction angle{i}"))
-
-    outcome = explore_scoping(flow, FakeRuntime(script, tracker), tracker, provider=Stub)  # type: ignore[arg-type]
-    assert outcome.ok
-    (feedback,) = seen
-    assert "holds a *, which openalex does not take" in feedback
-
-
-def test_openalex_queries_may_use_and_or(flow: ProjectFlow, tracker: CostTracker) -> None:
     runtime = FakeRuntime([FakeTurn.final(_directions())], tracker)
-    outcome = explore_scoping(flow, runtime, tracker, provider=Stub)  # type: ignore[arg-type]
-    assert outcome.ok
+    assert explore_scoping(flow, runtime, tracker).ok
     (task,) = runtime.tasks
-    assert (
-        "query for openalex" in task.system and "AND and OR are allowed, but no *." in task.system
-    )
-
-
-def test_a_pilot_that_fails_says_why(flow: ProjectFlow, tracker: CostTracker) -> None:
-    def provider(name: str) -> Stub:
-        return Stub(name, fail=ConnectorError("openalex: HTTP 503"))
-
-    runtime = FakeRuntime([FakeTurn.final(_directions(2))], tracker)
-    explore_scoping(flow, runtime, tracker, provider=provider)  # type: ignore[arg-type]
-    saved = directions_from_yaml(flow.store.read_latest("directions")[1])  # type: ignore[index]
-    assert all(d.pilot and d.pilot.reason == "openalex: HTTP 503" for d in saved.directions)
-
-
-def test_no_database_can_run(flow: ProjectFlow, tracker: CostTracker) -> None:
-    def provider(name: str) -> Stub:
-        raise ConnectorUnavailableError("turned off for this review")
-
-    runtime = FakeRuntime([FakeTurn.final(_directions(2))], tracker)
-    explore_scoping(flow, runtime, tracker, provider=provider)  # type: ignore[arg-type]
-    saved = directions_from_yaml(flow.store.read_latest("directions")[1])  # type: ignore[index]
-    reason = saved.directions[0].pilot.reason  # type: ignore[union-attr]
-    assert reason is not None and reason.startswith("no database can run for this review")
-    (task,) = runtime.tasks  # no database: the query is for any, with AND and OR, and no rules
-    assert "query for a bibliographic database" in task.system
+    assert "start searching a bibliographic" in task.system
     assert "AND and OR are allowed." in task.system and task.output_rules is None
+    assert "run once" not in task.system
+
+
+def test_a_config_stored_with_databases_does_not_stop_explore(
+    flow: ProjectFlow, tracker: CostTracker
+) -> None:
+    flow.store.write_config_text("databases: [openalex, jstor]\n")  # from before #974
+    runtime = FakeRuntime([FakeTurn.final(_directions(2))], tracker)
+    assert explore_scoping(flow, runtime, tracker).ok
 
 
 @pytest.mark.parametrize(
@@ -210,7 +100,7 @@ def test_invalid_output_writes_nothing(
     flow: ProjectFlow, tracker: CostTracker, output: dict[str, Any]
 ) -> None:
     runtime = FakeRuntime([FakeTurn.final(output)] * 3, tracker)
-    outcome = explore_scoping(flow, runtime, tracker, provider=lambda name: Stub(name))  # type: ignore[arg-type,return-value]
+    outcome = explore_scoping(flow, runtime, tracker)
     assert not outcome.ok
     assert flow.store.read_latest("directions") is None
     assert flow.machine.status == "not_started"
@@ -341,7 +231,7 @@ def test_explore_reads_the_persons_documents(flow: ProjectFlow, tracker: CostTra
         flow.store, "idea.md", b"Something about feedback in writing classes.", by="dana"
     )
     runtime = FakeRuntime([FakeTurn.final(_directions())], tracker)
-    outcome = explore_scoping(flow, runtime, tracker, provider=lambda name: Stub(name))  # type: ignore[arg-type]
+    outcome = explore_scoping(flow, runtime, tracker)
     assert outcome.ok
     first = runtime.tasks[0].messages[0].content
     assert "## idea.md\nSomething about feedback in writing" in first
@@ -370,7 +260,6 @@ def test_explore_reads_the_scoping_conversation_and_summary(
         runtime,
         tracker,
         request="something on feedback",
-        provider=lambda name: Stub(name),  # type: ignore[arg-type]
     )
     assert outcome.ok
     first = runtime.tasks[0].messages[0].content
@@ -384,7 +273,7 @@ def test_explore_reads_the_scoping_conversation_and_summary(
 
 def test_explore_without_a_conversation_has_none(flow: ProjectFlow, tracker: CostTracker) -> None:
     runtime = FakeRuntime([FakeTurn.final(_directions())], tracker)
-    explore_scoping(flow, runtime, tracker, provider=lambda name: Stub(name))  # type: ignore[arg-type]
+    explore_scoping(flow, runtime, tracker)
     first = runtime.tasks[0].messages[0].content
     assert "The conversation so far" not in first
     assert "What you understood in the interview" not in first

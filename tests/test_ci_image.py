@@ -54,7 +54,7 @@ def test_the_stack_runs_on_the_fake_runtime_and_publishes_only_the_web_port_loca
     services = _compose()["services"]
     for name in ("migrate", "e2e-user", "web", "worker"):
         env = services[name]["environment"]
-        assert env["LITERATE_RUNTIME"] == "fake" and env["LITERATE_SEARCH"] == "off", name
+        assert env["LITERATE_RUNTIME"] == "fake", name
         assert env["LITERATE_FAKE_SCRIPT"] == "/e2e/script.json", name
         assert not [key for key in env if key.endswith("_API_KEY")], name
     published = {name: service["ports"] for name, service in services.items() if "ports" in service}

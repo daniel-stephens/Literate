@@ -81,7 +81,6 @@ def server_env(database_url: str, redis_url: str, files: Path, queue: str) -> di
         LITERATE_FILES_DIR=str(files),
         LITERATE_RUNTIME="fake",
         LITERATE_FAKE_SCRIPT=str(ROOT / "web" / "e2e" / "script.json"),
-        LITERATE_SEARCH="off",
         LITERATE_AUTO_APPROVE="",
     )
     return env
