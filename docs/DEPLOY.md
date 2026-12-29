@@ -323,6 +323,38 @@ A project's owner can do the same in the web UI: the Members button above a revi
 people, adds anyone with an account, changes roles and removes people.
 Copying production into staging (section 6) replaces staging's accounts with production's.
 
+### Import a review kept in a folder
+
+A review made with the command line or the old local server lives in a folder,
+`projects/<slug>/`. `importproject` (#980) copies it into the server's database, with its PDFs on
+the files volume, and makes a user its owner. It keeps the stage and the approvals, and every
+decision, answer, chat message and event with its original time and author. Nothing in the folder
+is changed.
+
+1. Copy the folder to the server, for example
+   `rsync -a projects/<slug> ubuntu@<host>:~/import/`.
+2. On the server, copy it into the running web container and import it. The container does not
+   see the host's folders. Make the target folder first, or the copy lands its contents in
+   `/tmp/import` itself. The copy arrives owned by root, with the folder store's private file modes,
+   so hand it to the container's user (`literate`) before importing.
+   ```bash
+   prod="docker compose -f compose.prod.yaml --env-file .env.prod"
+   $prod exec -T web mkdir -p /tmp/import
+   $prod cp ~/import/<slug> web:/tmp/import/
+   $prod exec -T -u root web chown -R literate /tmp/import
+   $prod exec -T web python -m literate_server importproject /tmp/import/<slug> --owner <username>
+   $prod exec -T -u root web rm -rf /tmp/import
+   ```
+   It prints the stage and what was copied (papers, files, document versions, log records).
+   `--owner` needs an existing account (`adduser` first). Without it, only admins see the project
+   until `addmember` gives it an owner.
+
+The import is all or nothing. If anything fails, it leaves no project and no files, and says why.
+A slug already on the server is refused: `--slug <new-slug>` imports it under another name. The
+calibration and spot-check samples are drawn by slug, so under a new name they can pick other
+papers, and the command says so. Projects with withdrawn attachments are refused, naming them.
+The import is recorded in "Who did what" (`activity`).
+
 ### The admin page
 
 `https://<your host>/admin/` (H12-5a) is Django's admin site, for admins only: an active account
