@@ -43,9 +43,10 @@ export function editsOpen(d: PlanDraft): boolean {
 /**
  * The open edits of plan ``from``, on the newer plan ``to``. A changed query whose text ``to`` no longer
  * has becomes one of the person's own, beside the others; a removed one that is gone needs nothing.
- * What was opened and not changed is dropped.
+ * What was opened and not changed is dropped. ``kept`` names the databases with a query the person
+ * removed that ``to`` still has in other words: it stays, and they should be told.
  */
-export function movedEdits(draft: PlanDraft, from: QueryPlan, to: QueryPlan): PlanDraft {
+export function movedEdits(draft: PlanDraft, from: QueryPlan, to: QueryPlan): { draft: PlanDraft; kept: string[] } {
   const place = (i: number) => to.queries.findIndex((q) => q.database === from.queries[i].database && q.query === from.queries[i].query);
   const moved: PlanDraft = { ...NO_EDITS, drafts: {}, added: [...draft.added], concepts: null };
   if (draft.concepts !== null && JSON.stringify(conceptsOf(draft.concepts)) !== JSON.stringify(from.concepts)) moved.concepts = draft.concepts;
@@ -56,11 +57,16 @@ export function movedEdits(draft: PlanDraft, from: QueryPlan, to: QueryPlan): Pl
     else moved.added.push({ database: from.queries[i].database, query });
   }
   moved.removed = draft.removed.map(place).filter((i) => i >= 0);
-  return moved;
+  const reworded = (database: string) =>
+    to.queries.some((q) => q.database === database && !from.queries.some((old) => old.database === database && old.query === q.query));
+  const lost = draft.removed.filter((i) => place(i) < 0).map((i) => from.queries[i].database);
+  return { draft: moved, kept: [...new Set(lost)].filter(reworded) };
 }
 
 interface PlanEditing {
   named: boolean;
+  /** A save is on its way: nothing can be changed or cancelled until it is answered. */
+  saving?: boolean;
   /** The databases a query can be added for; without it, those of the search step. */
   databases?: { id: string; label: string }[];
   /** Why the edits cannot be saved now, null when they can. */
@@ -114,6 +120,8 @@ export function PlanView({
   const keywordsOnly = queriesTouched === 0 && concepts !== null;
   const options = edit?.databases ?? Object.keys(CONNECTOR_LABEL).map((id) => ({ id, label: connectorLabel(id) }));
   const wait = edit?.wait ?? null;
+  const note = wait ?? edit?.saveNote ?? null;
+  const locked = !edit?.named || edit.saving === true;
   const cancel = () => edit?.setDraft(NO_EDITS);
   const save = () =>
     edit?.save({
@@ -132,7 +140,7 @@ export function PlanView({
           <button
             type="button"
             className="link"
-            disabled={!edit.named}
+            disabled={locked}
             onClick={() => setConcepts(plan.concepts.map((c) => ({ name: c.name, terms: c.terms.join("\n") })))}
           >
             Edit the keywords
@@ -153,22 +161,22 @@ export function PlanView({
             const set = (change: Partial<ConceptDraft>) => setConcepts(concepts.map((c, n) => (n === i ? { ...c, ...change } : c)));
             return (
               <li key={i}>
-                <input aria-label={`Concept ${i + 1}`} disabled={!edit?.named} value={concept.name} onChange={(e) => set({ name: e.target.value })} />
+                <input aria-label={`Concept ${i + 1}`} disabled={locked} value={concept.name} onChange={(e) => set({ name: e.target.value })} />
                 <textarea
                   aria-label={`Keywords of concept ${i + 1}`}
-                  disabled={!edit?.named}
+                  disabled={locked}
                   rows={Math.max(2, concept.terms.split("\n").length)}
                   value={concept.terms}
                   onChange={(e) => set({ terms: e.target.value })}
                 />
-                <button type="button" className="link" aria-label={`Remove concept ${i + 1}`} disabled={concepts.length === 1} onClick={() => setConcepts(concepts.filter((_, n) => n !== i))}>
+                <button type="button" className="link" aria-label={`Remove concept ${i + 1}`} disabled={locked || concepts.length === 1} onClick={() => setConcepts(concepts.filter((_, n) => n !== i))}>
                   Remove
                 </button>
               </li>
             );
           })}
           <li>
-            <button type="button" className="link" onClick={() => setConcepts([...concepts, { name: "", terms: "" }])}>
+            <button type="button" className="link" disabled={locked} onClick={() => setConcepts([...concepts, { name: "", terms: "" }])}>
               Add a concept
             </button>
             <span className="hint"> One keyword per line. The keywords are your record of the search's vocabulary; changing them does not change a query.</span>
@@ -189,7 +197,7 @@ export function PlanView({
                   <button
                     type="button"
                     className="link"
-                    disabled={!edit.named}
+                    disabled={locked}
                     aria-label={`Edit the ${names[i]}`}
                     onClick={() => setDrafts({ ...drafts, [i]: q.query })}
                   >
@@ -200,7 +208,7 @@ export function PlanView({
                   <button
                     type="button"
                     className="link"
-                    disabled={!edit.named || kept + added.length <= 1}
+                    disabled={locked || kept + added.length <= 1}
                     aria-label={`Remove the ${names[i]}`}
                     onClick={() => setRemoved([...removed, i])}
                   >
@@ -208,7 +216,7 @@ export function PlanView({
                   </button>
                 )}
                 {gone && (
-                  <button type="button" className="link" aria-label={`Keep the ${names[i]}`} onClick={() => setRemoved(removed.filter((n) => n !== i))}>
+                  <button type="button" className="link" aria-label={`Keep the ${names[i]}`} disabled={locked} onClick={() => setRemoved(removed.filter((n) => n !== i))}>
                     Removed when you save. Keep it
                   </button>
                 )}
@@ -217,7 +225,7 @@ export function PlanView({
                 <textarea
                   className="query-edit"
                   aria-label={names[i]}
-                  disabled={!edit.named}
+                  disabled={locked}
                   rows={3}
                   value={drafts[i]}
                   onChange={(e) => setDrafts({ ...drafts, [i]: e.target.value })}
@@ -235,38 +243,38 @@ export function PlanView({
           return (
             <li key={`new-${i}`}>
               <div className="query-head">
-                <select aria-label={`Database of your query ${i + 1}`} value={a.database} onChange={(e) => set({ database: e.target.value })}>
+                <select aria-label={`Database of your query ${i + 1}`} disabled={locked} value={a.database} onChange={(e) => set({ database: e.target.value })}>
                   {options.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.label}
                     </option>
                   ))}
                 </select>
-                <button type="button" className="link" aria-label={`Drop your query ${i + 1}`} onClick={() => setAdded(added.filter((_, n) => n !== i))}>
+                <button type="button" className="link" aria-label={`Drop your query ${i + 1}`} disabled={locked} onClick={() => setAdded(added.filter((_, n) => n !== i))}>
                   Drop
                 </button>
               </div>
-              <textarea className="query-edit" aria-label={`Your query ${i + 1}`} disabled={!edit?.named} rows={3} value={a.query} onChange={(e) => set({ query: e.target.value })} />
+              <textarea className="query-edit" aria-label={`Your query ${i + 1}`} disabled={locked} rows={3} value={a.query} onChange={(e) => set({ query: e.target.value })} />
             </li>
           );
         })}
       </ul>
       {edit && (
-        <button type="button" className="link" disabled={!edit.named} onClick={() => setAdded([...added, { database: plan.queries[0].database, query: "" }])}>
+        <button type="button" className="link" disabled={locked} onClick={() => setAdded([...added, { database: plan.queries[0].database, query: "" }])}>
           Add a query of your own
         </button>
       )}
       {edit && open && (
         <div className="query-save">
-          <button type="button" disabled={!edit.named || wait !== null || invalid || (queriesTouched === 0 && !conceptsChanged)} onClick={() => void save()}>
+          <button type="button" disabled={locked || wait !== null || invalid || (queriesTouched === 0 && !conceptsChanged)} onClick={() => void save()}>
             {edit.saveNote ? "Save the changes" : keywordsOnly ? "Save the keywords" : changed.length <= 1 && added.length + removed.length === 0 ? "Save and check the query" : "Save and check the queries"}
           </button>
-          <button type="button" className="secondary" onClick={cancel}>
+          <button type="button" className="secondary" disabled={edit.saving} onClick={cancel}>
             Cancel
           </button>
           <span className="hint">
-            {(wait ?? edit.saveNote) !== undefined && (wait ?? edit.saveNote) !== null
-              ? (wait ?? edit.saveNote)
+            {note !== null
+              ? note
               : keywordsOnly
               ? "Saving keywords runs no search."
               : "Every query runs once on its database when you save. Save before you approve."}
