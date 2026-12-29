@@ -296,6 +296,7 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(report).toContainText("following synthesis plan v1, approved by dana");
   await expect(report.getByRole("heading", { name: /^Summary of findings/ })).toBeVisible();
   await expect(report.getByRole("heading", { name: "References (1)" })).toBeVisible();
+  await expectFitsPhone(page);
   await page.getByRole("button", { name: "Approve the report" }).click();
 
   // Done: the downloads, among them the PRISMA 2020 flow and checklist, agree with the pages
