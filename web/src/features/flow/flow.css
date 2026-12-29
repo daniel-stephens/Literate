@@ -1,13 +1,15 @@
 /* The progress strip in the facts band (#1020): the band's own tokens, numbers bold and words quiet,
    the step in hand marked by a filled box with an edge (never colour alone). */
-/* the strip never wraps inside itself: shortened by the rules below, it keeps the band (which may
-   wrap) to one row from 1024px up, as systematic.e2e.ts checks with a large review's counts; once
-   alone on its line in a narrow window, what does not fit is clipped */
+/* the band is one row from 1001px up whatever the fonts: it does not wrap there, and the strip, the
+   only item that may shrink, is shortened by the rules below and clips what still does not fit
+   (systematic.e2e.ts checks it with a large review's counts). Narrower, the band wraps as before. */
+@media (min-width: 1001px) { .facts:has(.flow-strip) { flex-wrap: nowrap; } .facts:has(.flow-strip) > :not(.flow-strip) { flex: none; } }
 .flow-strip { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.flow-long { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 0.5rem; min-width: 0; white-space: nowrap; overflow: hidden; }
+/* aligned to its end: what is clipped is the oldest step, never the one in hand */
+.flow-long { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: nowrap; gap: 0.5rem; min-width: 0; white-space: nowrap; overflow: hidden; }
 .flow-item { display: inline-flex; align-items: center; gap: 0.5rem; }
 /* shortened first: the done steps before the latest, then every done step */
-@media (max-width: 1440px) { .flow-item.older { display: none; } }
+@media (max-width: 1700px) { .flow-item.older { display: none; } }
 @media (max-width: 1000px) { .flow-item.behind { display: none; } }
 .flow-strip b { color: var(--frame-text); font-weight: 700; font-variant-numeric: tabular-nums; }
 .flow-sep { color: var(--frame-edge); }

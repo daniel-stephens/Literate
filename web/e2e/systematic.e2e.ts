@@ -327,7 +327,7 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(plan.getByText("Plan v1, not approved yet.")).toBeVisible();
   const strip = page.getByRole("group", { name: "Papers at each step" });
   const band = page.getByRole("group", { name: "About this review" });
-  for (const width of [1600, 1441, 1280, 1024, 700]) {
+  for (const width of [1920, 1701, 1441, 1280, 1024, 700]) {
     await page.setViewportSize({ width, height: 800 });
     await expect(strip.locator('[aria-current="step"]')).toBeVisible();
     await expect(strip.locator('[aria-current="step"]')).toHaveText("report v12 to check");
