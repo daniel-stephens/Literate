@@ -48,6 +48,8 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
   const [job, setJob] = useState<{ id: string; mine: boolean } | null>(null);
   const [followed, setFollowed] = useState<string | null>(null); // the last run taken up
   const [failed, setFailed] = useState<string | null>(null);
+  // the answer shown when this page's last run ended: it may predate that run (#1014 R1-1)
+  const [endedOn, setEndedOn] = useState<QueryHelp | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [mine, setMine] = useState<Saved | null>(null); // what this page saved, until it is read again
   const [edits, setEditsHere] = useState<Edits | null>(() => kept.get(`${slug}:${person}`) ?? null);
@@ -58,7 +60,12 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
     setEditsHere(next);
   };
   const named = useCanAct(person);
-  const error = failed ?? help.error;
+  // the latest draft's failure, also one that ended while this page was closed (#1003): only while
+  // no draft runs, since a queued one has not cleared it on the server yet, and not from an answer
+  // read before a run this page followed had ended
+  const current = job === null && help.data !== endedOn ? help.data : null;
+  const lastFailure = current?.last_failure ? `The last draft failed: ${current.last_failure}` : null;
+  const error = failed ?? help.error ?? lastFailure;
 
   // take up a run this page did not start, so its end, and why it failed, are shown here too
   if (drafting !== null && drafting !== followed) {
@@ -70,6 +77,7 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
   useJob(slug, job?.id ?? null, (message) => {
     setJob(null);
     setFailed(message);
+    setEndedOn(help.data);
     if (message === null && job?.mine) {
       setPicked(null);
       setRequest("");

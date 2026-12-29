@@ -504,6 +504,9 @@ export interface QueryHelp {
   not_run_here: string;
   /** Whether drafting and saving are taken now. */
   can_write: boolean;
+  /** Why the latest draft failed, also one that ended with the page closed; null once a new draft
+   * starts or one went well (#1003). An older server leaves it out. */
+  last_failure?: string | null;
 }
 
 /** The latest gap analysis with the person's decision on each gap (``GET /gaps``, H13-2). */
