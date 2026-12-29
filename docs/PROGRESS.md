@@ -3,6 +3,33 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
+## Run summary, sessions 15 (2026-12-26 to 2026-12-29: head-to-head eval, query help, connectors out, the AWS pilot)
+
+**Merged (44 PRs since #917; the progress PRs #918 and #922 are left out).**
+- **The head-to-head eval** (#930 #932 #935 #937 #942 #943 #945 #949 #952 #955): answer keys for three published reviews, the screen and extract modes, repeated runs with each measure's mean and range, and an independent judge with blind rubrics.
+- **Query help and Search queries** (#959 #962 #969 #972 #1002 #1006): the agent drafts one query per picked database in that database's syntax; the person runs it, edits it by hand if they want, and imports the export.
+- **Connectors out** (#976 #979 #1001 #1007): the search, citation-searching and connector code, its evals and its config are gone from the server and the pages.
+- **Own-model server** (#993 #996 #1000): with `LITERATE_SERVER_MODELS=off` a run uses only the review's own model connection, runs are held when there is none, and the pages say who pays.
+- **Review progress** (#967 #971): the gates expose their lists, and `GET /projects/{slug}/flow` gives each count from library to report with its ids.
+- **The server and the pilot:** a folder-store review imports into Postgres (#982), each feedback note is emailed to the admin (#991), people change their own password (#997), and a phone layout (#983).
+- **Fixes, tech debt and smaller features** (#919 #920 #921 #923 #928 #929 #933 #934 #946 #947 #951 #954 #970 #985 #998): among them the chat knows the paper on screen (H5-12, H5-12b), screening agents judge what a study measures (#699), and scoping's corrections that let a draft pass (#559).
+
+**The AWS pilot (2026-12-29).**
+- A Lightsail small_3_0 at 100.58.63.2 (https://100-58-63-2.sslip.io).
+- `LITERATE_SERVER_MODELS=off`, so each review runs on its own model connection.
+- The feedback email is on.
+- NIST testers use it from 2026-12-29.
+- Two reviews were imported from the folder store.
+- The deploy kit is on the `aws_deployment` branch.
+
+**Open.**
+- #978's PlanView clean-up is #1008 (UI lane).
+- #1003, the reason a query draft failed (quality lane).
+- #1009, tech debt.
+- #987, a flaky Synthesis test.
+
+**Cost.** About **$30.05** of the $100 cap. No live run since #933.
+
 ## The demo rehearsal (2026-12-26, after the freeze)
 
 One live `make eval` on `main` (49a700d2), the owner's rehearsal run: it reached **done** on the nine benchmark papers with every metric at 1.0 (quotes checked, filter agreement and kappa, answers filled), no unfound quote and no unquoted claim, in 352 s for **$0.10**. This is one run on nine papers, against provisional labels and a provisional fixed protocol (as the result file says), so it shows the pipeline runs end to end on real model output, not the agents' accuracy: the run of 2026-12-25 on the same papers had agreement 0.78 and kappa 0.44. Result: `eval/results/2026-12-26-rehearsal-2026-12-26.json`. Run-wide spend is about **$21.60** of the $100 cap. Before it, #919 (a message right after Start scoping reaches the interview), #921 (the paper list in one query) and #920 (the finished interview folded in the chat) merged; #514 was already fixed by #774. `main` is frozen: fixes only until the demo.
@@ -680,21 +707,21 @@ Older rows: `docs/progress-archive.md`.
 
 | When | Issue | PR | Review rounds | Notes | Cost so far (USD) |
 |---|---|---|---|---|---|
-| 2026-12-26 05:17Z | #772 #801 tech debt | #888 | 2 | Quality session. A relinked study's appraisals are left behind and it is appraised again; a person's judgement comes back as earlier. | 21.50 |
-| 2026-12-26 05:23Z | #887 bug | #889 | 2 | Lead. Filter no longer stays "not started" after the agent screened: a status load is kept unless a newer one was shown. Built by a helper agent. | 21.50 |
-| 2026-12-26 05:28Z | #891 H14-2e | #892 | 1 | UI session. A folder per feature: gather. | 21.50 |
-| 2026-12-26 05:30Z | #893 H14-2e | #894 | 1 | UI session. A folder per feature: review and appraisal. | 21.50 |
-| 2026-12-26 06:11Z | #878 tech debt | #899 | 2 | Quality session. Closing a panel whose opener left the filtered table focuses the cell shown last, else the chip, else the section. | 21.50 |
-| 2026-12-26 06:16Z | #900 H14-4d | #901 | 1 | UI session. The facts band says where a review is in words; the checkpoint id is its tooltip. | 21.50 |
-| 2026-12-26 06:26Z | #895 H14-3c | #897 | 2 | Quality session. Quiet live updates: a burst of project events reloads each page once (250 ms of quiet, at most 1 s); a person's own action reloads at once. | 21.50 |
-| 2026-12-26 06:47Z | #909 bug | #910 | 1 | Quality session. The burst test waits for the shown review, not the pill's old text (#897 and #901 crossed). | 21.50 |
-| 2026-12-26 07:10Z | #904 H14-4e | #905 | 2 | UI session. Fixes from the demo walk at two window sizes; the README's quick start matches the app. | 21.50 |
-| 2026-12-26 07:10Z | #906 H14-4f | #908 | 2 | UI session. After scoping, the chat no longer reads as if the interview were still asking. | 21.50 |
-| 2026-12-26 07:23Z | #902 tech debt | #911 | 1 | Quality session. A test that Explore directions reloads the stage view at once. | 21.50 |
-| 2026-12-26 07:39Z | #890 tech debt | #898 | 4 | Quality session. The remaining loads use useLoadOrder. The fourth round was a merge re-check with no finding open. | 21.50 |
-| 2026-12-26 08:12Z | #912 H14-2e | #913 | 2 | UI session. A folder per feature: scoping. H14-2 is done. | 21.50 |
-| 2026-12-26 08:17Z | #914 tech debt | #915 | 1 | Quality session. The #887 status-overlap tests allow 3 s per wait. | 21.50 |
-| 2026-12-26 08:33Z | #903 tech debt | #917 | 1 | Quality session. The amendments history keeps its answer while a later read runs. | 21.50 |
+| 2026-12-28 23:55Z | #973 chore | #976 | 2 | Connectors out, part 1: the search and citation-searching steps go; people run the queries themselves and import the exports. | 30.05 |
+| 2026-12-29 01:55Z | #984 bug | #985 | 1 | Scrolling far in a long list no longer throws the page to its end. | 30.05 |
+| 2026-12-29 01:57Z | #980 feature | #982 | 3 | A review in the folder store can be imported into the server's Postgres store. | 30.05 |
+| 2026-12-29 02:32Z | #989 feature | #991 | 1 | Each feedback note is emailed to the admin. | 30.05 |
+| 2026-12-29 02:48Z | #981 feature | #983 | 2 | A phone layout for the header, the home page and the review's frame. | 30.05 |
+| 2026-12-29 03:00Z | #974 chore | #979 | 4 | Connectors out, part 2: the connector package, its evals and config go. The fourth round was a re-check before merge. | 30.05 |
+| 2026-12-29 04:02Z | #994 feature | #997 | 1 | People change their own password; their other sessions end. | 30.05 |
+| 2026-12-29 04:30Z | #995 feature | #996 | 2 | Agent runs are held, and say why, when a review has no model connection. | 30.05 |
+| 2026-12-29 04:30Z | #990 feature | #993 | 2 | With `LITERATE_SERVER_MODELS=off`, agent runs use only the review's own model connection. | 30.05 |
+| 2026-12-29 04:59Z | #986 tech debt | #998 | 1 | While a job runs, a page asks for one refresh at a time. | 30.05 |
+| 2026-12-29 05:13Z | #999 feature | #1000 | 1 | On an own-model server, the model bar, data use and members say who pays. | 30.05 |
+| 2026-12-29 06:12Z | #963 feature | #1002 | 2 | Gather's Search queries panel: the agent drafts a query for each picked database, for the person to run. | 30.05 |
+| 2026-12-29 06:18Z | #978 chore | #1001 | 2 | Connectors out, part 3: no database connection, connector check or pilot count on any page. | 30.05 |
+| 2026-12-29 06:44Z | #1004 feature | #1006 | 1 | The search queries can be edited by hand and saved as the next version. | 30.05 |
+| 2026-12-29 07:08Z | #1005 chore | #1007 | 1 | Connectors out, part 4: Gather's search, snowball and databases steps go. | 30.05 |
 
 ## Lead notes
 
