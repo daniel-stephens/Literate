@@ -222,6 +222,10 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect(await animation()).toBe("none");
   await page.emulateMedia({ reducedMotion: null });
+  // on a phone the decision is one compact block at the end of the page (#981)
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect((await page.getByRole("group", { name: "Your decision" }).boundingBox())!.height).toBeLessThan(330);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await expect(progress).toContainText(/1 exact\s*0 close match\s*0 wrong page\s*0 not found\s*1 not reported\s*0 checked/);
   for (const id of ["Q1", "Q2"]) {
     const question = page

@@ -1,0 +1,65 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { describe, expect, it } from "vitest";
+import AccountMenu from "./AccountMenu";
+import Dialog from "./Dialog";
+
+// jsdom loads no styles: the items are always "visible" here, so the tests read aria-expanded.
+// What is shown when is e2e/phone.e2e.ts.
+
+function WithDialog() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Feedback
+      </button>
+      {open && createPortal(<Dialog title="Feedback" onClose={() => setOpen(false)}>Text</Dialog>, document.body)}
+    </>
+  );
+}
+
+function page() {
+  render(
+    <>
+      <AccountMenu username="dana">
+        <WithDialog />
+      </AccountMenu>
+      <p>The page</p>
+    </>,
+  );
+  return screen.getByRole("button", { name: "Menu" });
+}
+
+describe("AccountMenu", () => {
+  it("opens and closes on its button, on a press outside and on Escape, which gives focus back", async () => {
+    const menu = page();
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(menu);
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(menu);
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(menu);
+    await userEvent.click(screen.getByText("The page"));
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(menu);
+    await userEvent.tab();
+    await userEvent.keyboard("{Escape}");
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    expect(menu).toHaveFocus();
+  });
+
+  it("stays open under a dialog opened from it, whose Escape closes the dialog alone", async () => {
+    const menu = page();
+    await userEvent.click(menu);
+    await userEvent.click(screen.getByRole("button", { name: "Feedback" }));
+    await userEvent.click(screen.getByText("Text"));
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Feedback" })).toHaveFocus();
+  });
+});

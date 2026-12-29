@@ -1279,6 +1279,14 @@ as before, and `DecisionSlot` (`Workbench.tsx`) says where; without a slot it is
 on Filter. While the page loads, `LoadingWork` keeps its room; Synthesis draws the report together with the plan,
 the certainty and the reporting details above it, once each has loaded or failed to.
 
+### Small screens (#981)
+
+`web/src/phone.css`, imported last by `App.tsx`, holds the rules for a narrow window. Under 880 px the
+header is one line and the account's controls are behind a Menu button (`components/AccountMenu.tsx`:
+the same elements as in a wide window, where the button is not shown). At 640 px and under, a phone, the
+work goes from edge to edge, the stages row shows every mark with only the open stage's name, and the
+decision ends the page instead of staying over it. `web/e2e/phone.e2e.ts` walks this at 390x844.
+
 ### The agent panel with a draft to check (H14-1f, #836)
 
 On Scoping while its drafted protocol awaits the person's check (`checking` in `ChatPanel.tsx`: the

@@ -67,7 +67,8 @@ export async function logIn(page: Page, user = process.env.LITERATE_E2E_USER ?? 
   await form.getByRole("textbox", { name: "Username" }).fill(user);
   await form.getByLabel("Password").fill(process.env.LITERATE_E2E_PASSWORD ?? "");
   await form.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
+  // in a narrow window Log out is behind the Menu button (#981)
+  await expect(page.getByRole("button", { name: /^(Log out|Menu)$/ })).toBeVisible();
 }
 
 /** Create a review of ``type`` from the home page and approve its settings; ``journey`` names it
