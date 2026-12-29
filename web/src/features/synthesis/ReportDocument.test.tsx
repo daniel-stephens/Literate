@@ -193,6 +193,19 @@ describe("ReportDocument", () => {
     expect(question).toHaveTextContent("Long findings.");
   });
 
+  it("lists the sections beside the report; choosing one opens it and moves there (#1032)", async () => {
+    render(<ReportDocument slug="demo" version={1} text={TEXT} citations={CITATIONS} />);
+    const contents = screen.getByRole("navigation", { name: "In this report" });
+    const report = screen.getByRole("article", { name: "Report v1" });
+    const names = within(contents).getAllByRole("button").map((b) => b.textContent);
+    expect(names).toEqual(within(report).getAllByText((_, el) => el?.matches("[data-section]") ?? false).map((h) => h.textContent));
+    const references = names.find((n) => n?.startsWith("References"))!;
+    await userEvent.click(within(contents).getByRole("button", { name: references }));
+    const summary = document.activeElement as HTMLElement;
+    expect(summary).toHaveTextContent(references);
+    expect(summary.closest("details")).toHaveAttribute("open");
+  });
+
   it("shows the references, and leaves each paper's evidence to its citation", async () => {
     server();
     show();

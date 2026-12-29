@@ -398,6 +398,24 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(report).toContainText("following synthesis plan v1, approved by dana");
   await expect(report.getByRole("heading", { name: /^Summary of findings/ })).toBeVisible();
   await expect(report.getByRole("heading", { name: "References (1)" })).toBeVisible();
+  // the contents beside the report: a section opens at the top, and the list stays in view
+  const contents = page.getByRole("navigation", { name: "In this report" });
+  await contents.getByRole("button", { name: /^Summary of findings/ }).click();
+  await expect(report.locator("details[open] > summary")).toHaveText(/^Summary of findings/);
+  await expect(report.locator("details[open] > summary")).toBeInViewport();
+  await expect(contents).toBeInViewport();
+  // a citation's evidence takes the list's place at this width, and stands beside both on a wider one
+  await contents.getByRole("button", { name: /^RQ1/ }).click();
+  await report.locator("details[open] button.cite").first().click();
+  const evidence = page.getByRole("complementary", { name: /^Evidence from / });
+  await expect(evidence).toBeVisible();
+  await expect(contents).toBeHidden();
+  await page.setViewportSize({ width: 1536, height: 864 });
+  await expect(contents).toBeVisible();
+  await expectNoSideways(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await evidence.getByRole("button", { name: "Close" }).click();
+  await expect(contents).toBeVisible();
   await expectFitsPhone(page);
   await page.getByRole("button", { name: "Approve the report" }).click();
 
