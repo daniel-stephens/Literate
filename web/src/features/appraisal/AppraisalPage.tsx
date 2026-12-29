@@ -17,7 +17,6 @@ import { useVisibleRows } from "../../components/visibleRows";
 import {
   api,
   type AppraisalCriterion,
-  type AppraisalGap,
   type AppraisalRecord,
   type AppraisalStudy,
   type AppraisalTool,
@@ -26,9 +25,24 @@ import {
 } from "../../api";
 import { NEEDS_CHECK, TabEdge, useFocusBackAcross, useTabInside } from "../../components/focus";
 import PaperSource from "../../PaperSource";
+import { JudgementFacts, OverrideForm } from "./Judgement";
+import {
+  cellSays,
+  criterionOf,
+  failed,
+  isGap,
+  isOpen,
+  needsQuote,
+  quoteFact,
+  soonest,
+  studyState,
+  toolItems,
+  withGaps,
+  type Draft,
+  type OverrideInput,
+} from "./appraisalView";
 import { Working } from "../../PaperUpload";
 import LoadingWork from "../../components/LoadingWork";
-import { CHECK_HELP, CHECK_WORDS, type AnswerFact } from "../../reviewView";
 import { CostEstimate } from "../../CostEstimate";
 import { useLoad } from "../../data/useLoad";
 import { useJob } from "../../useJob";
@@ -41,65 +55,6 @@ interface Props {
   /** Bumped by the stage view whenever something changed on the server. */
   revision: number;
   onChanged: () => void;
-}
-
-const AGENT = "appraisal-agent";
-
-/** A judgement is final once a person confirmed or made it. */
-const isOpen = (r: AppraisalRecord) => r.by === AGENT;
-const failed = (r: AppraisalRecord) => r.quote_check === "not_found" || r.quote_check === "wrong_page";
-/** An item the agent left for the person stands in the grid as a record with no judgement. */
-const GAP = "gap:";
-const isGap = (r: AppraisalRecord) => r.id.startsWith(GAP);
-
-function gapRecord(study: AppraisalStudy, gap: AppraisalGap): AppraisalRecord {
-  return {
-    id: `${GAP}${study.study_id}:${gap.item_id}`,
-    study_id: study.study_id,
-    paper_id: study.primary_report,
-    category: gap.category,
-    item_id: gap.item_id,
-    judgement: "",
-    reason: gap.reason,
-    quote: null,
-    page: null,
-    quote_check: null,
-    by: AGENT,
-    confirms: null,
-    earlier: gap.earlier,
-  };
-}
-
-/** The study with the items left for the person first among its judgements. */
-const withGaps = (study: AppraisalStudy): AppraisalStudy => ({
-  ...study,
-  judgements: [...(study.needs_person ?? []).map((g) => gapRecord(study, g)), ...study.judgements],
-});
-
-/** How soon a study needs the person: a failed quote, then an unquoted judgement, then the rest;
- * a study with nothing open last. */
-function urgency(study: AppraisalStudy): number {
-  const open = study.judgements.filter(isOpen);
-  if (open.length === 0) return 3;
-  if (open.some((r) => failed(r) || isGap(r))) return 0;
-  return open.some((r) => r.quote === null) ? 1 : 2;
-}
-
-/** The studies that need the person soonest first; those alike keep the API's order. */
-const soonest = (studies: AppraisalStudy[]): AppraisalStudy[] => [...studies].sort((a, b) => urgency(a) - urgency(b));
-
-/** What a study still waits for, or who judged it. */
-function studyState(study: AppraisalStudy): string {
-  const left = study.judgements.filter(isOpen).length;
-  if (study.judgements.length === 0) return "not appraised";
-  if (left > 0) return `${left} to confirm`;
-  const people = [...new Set(study.judgements.map((r) => r.by))];
-  return `confirmed by ${people.length > 2 ? `${people[0]} and ${people.length - 1} others` : people.join(" and ")}`;
-}
-
-/** Every item of the tool in its own order: screening questions, criteria, then each category's. */
-function toolItems(tool: AppraisalTool): AppraisalCriterion[] {
-  return [...(tool.screening?.items ?? []), ...tool.criteria, ...tool.categories.flatMap((c) => c.criteria)];
 }
 
 interface Ref {
@@ -152,8 +107,9 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   const studies = useMemo(() => view?.studies.map(withGaps) ?? [], [view]);
   const rows = useSteadyOrder(studies, (s) => s.study_id, (s) => s.judgements.some(isOpen), soonest);
   // a grid of thousands of studies draws only the rows near its view (H14-3b). The study whose cell
-  // opened the panel (or that was chosen last) stays drawn while it is open and after: the panel gives focus back to that
-  // cell when it closes (#762), even after stepping or confirming on to other studies
+  // opened the panel (or that was chosen last) stays drawn while it is open and after: the panel
+  // gives focus back to that cell when it closes (#762), even after stepping or confirming on to
+  // other studies
   const [kept, setKept] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(false);
   if ((open !== null) !== wasOpen) {
@@ -620,24 +576,6 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   );
 }
 
-export interface OverrideInput {
-  judgement: string;
-  reason: string;
-  quote: string | null;
-  paper: string | null;
-  page: number | null;
-}
-
-const criterionOf = (tool: AppraisalTool, record: AppraisalRecord): AppraisalCriterion =>
-  toolItems(tool).find((c) => c.id === record.item_id) ?? { id: record.item_id, text: "" };
-
-/** All a cell stands for, in words: its tooltip and description. */
-function cellSays(r: AppraisalRecord, labels: Map<string, string>): string {
-  if (isGap(r)) return "Needs you: the agent could not judge this";
-  const quote = r.quote_check ? `quote: ${CHECK_WORDS[r.quote_check].toLowerCase()}` : r.quote === null ? "not reported" : "";
-  return [labels.get(r.judgement) ?? r.judgement, quote, isOpen(r) ? "the agent's, not confirmed" : `by ${r.by}`].filter(Boolean).join(" · ");
-}
-
 /** A cell of the grid: the answer, with a mark for a failed quote check or one not reported. The
  * colour follows yes and no, the answers both tools share; the word says it too. */
 function CellFace({ record: r, label }: { record: AppraisalRecord; label: string }) {
@@ -740,91 +678,6 @@ function JudgementBeside({
   );
 }
 
-/** What a judgement rests on, to read: the answer, its reason, its quote and the quote's check, who
- * made it, and what a person had decided before this draft (#395), with `start` under that. */
-function JudgementFacts({ tool, record, papers, start }: { tool: AppraisalTool; record: AppraisalRecord; papers: Map<string, Paper>; start?: ReactNode }) {
-  const gap = isGap(record);
-  const labelOf = (id: string) => tool.answers.find((a) => a.id === id)?.label ?? id;
-  const label = labelOf(record.judgement);
-  // shown only beside the agent's new draft
-  const earlier = isOpen(record) ? (record.earlier ?? null) : null;
-  const earlierLabel = earlier ? labelOf(earlier.judgement) : "";
-  const earlierReport = earlier?.paper_id ?? null;
-  const sameAnswer = earlier !== null && !gap && earlier.judgement === record.judgement;
-  return (
-    <>
-      {gap ? (
-        <>
-          <p className="screen-flags">
-            <span className="chip warn">The agent could not judge this</span>
-          </p>
-          <p>
-            Why: {record.reason}. Give your own judgement with a reason, and a quote and page when the answer needs
-            one.
-          </p>
-        </>
-      ) : (
-        <>
-          {isOpen(record) && (
-            <p className="screen-flags">
-              <span className="chip warn">Needs your check</span>
-            </p>
-          )}
-          <p className="answer-text">{label}</p>
-          <p>{record.reason}</p>
-        </>
-      )}
-      {gap ? null : record.quote !== null ? (
-        <blockquote className="quote">
-          “{record.quote}”<span className="hint"> p. {record.page}</span>
-        </blockquote>
-      ) : (
-        <p className="hint">
-          No quote: the agent found this not reported in the paper. Confirm it if the paper indeed says nothing on it,
-          or give your own judgement.
-        </p>
-      )}
-      {!gap && record.quote_check && (
-        <p className={`check-line ${record.quote_check}`}>
-          <span className={`qc ${record.quote_check}`}>{CHECK_WORDS[record.quote_check]}</span> {CHECK_HELP[record.quote_check]}
-        </p>
-      )}
-      <p className="hint" hidden={gap}>
-        {isOpen(record) ? "The agent's judgement. Not checked by a person yet." : `${record.confirms ? "Confirmed" : "Judged"} by ${record.by}.`}
-      </p>
-      {earlier && (
-        <section className="earlier-judgement" aria-label="The judgement before this draft">
-          <h3>Before this draft: {earlierLabel}</h3>
-          <p className="hint">
-            {earlier.confirmed ? `${earlier.by} confirmed the agent's draft of the time` : `${earlier.by}'s own judgement`},{" "}
-            <time dateTime={earlier.at}>{new Date(earlier.at).toLocaleDateString()}</time>. The agent has judged this
-            study again since, so it no longer counts.{" "}
-            {gap ? "" : sameAnswer ? "The new draft gives the same answer." : "The new draft gives a different answer."}
-          </p>
-          <p>{earlier.reason}</p>
-          {earlier.quote !== null && (
-            <blockquote className="quote">
-              “{earlier.quote}”
-              <span className="hint">
-                {" "}
-                p. {earlier.page}
-                {earlierReport !== null && earlierReport !== record.paper_id ? `, ${papers.get(earlierReport)?.title ?? earlierReport}` : ""}
-              </span>
-            </blockquote>
-          )}
-          {earlier.quote !== null && earlier.quote_check && (
-            <p className={`check-line ${earlier.quote_check}`}>
-              <span className={`qc ${earlier.quote_check}`}>{CHECK_WORDS[earlier.quote_check]}</span> when it was checked
-              against that report.
-            </p>
-          )}
-          {start}
-        </section>
-      )}
-    </>
-  );
-}
-
 /** One judgement beside the paper: confirm it, or give your own with a reason. */
 function JudgementPanel({
   slug,
@@ -864,7 +717,7 @@ function JudgementPanel({
   const [shownPage, setShownPage] = useState(1);
   const gap = isGap(record);
   // an item the agent could not judge opens on the person's own judgement
-  const [editing, setEditing] = useState<{ judgement: string; reason: string; quote: string; page: number | null } | null>(
+  const [editing, setEditing] = useState<Draft | null>(
     (gap || startEditing) && editable ? { judgement: "", reason: "", quote: record.quote ?? "", page: record.page ?? 1 } : null,
   );
   const [refused, setRefused] = useState<string | null>(null);
@@ -894,46 +747,11 @@ function JudgementPanel({
   }, []);
 
   const paper = papers.get(report) ?? { id: report, title: report };
-  const label = tool.answers.find((a) => a.id === record.judgement)?.label ?? record.judgement;
-  // the quote is looked for only in the report it cites
-  const fact: AnswerFact | null =
-    report === record.paper_id && !gap
-      ? {
-          paper_id: record.paper_id,
-          question_id: record.item_id,
-          answer: label,
-          found: record.quote !== null,
-          quote: record.quote,
-          page: record.page,
-          quote_check: record.quote_check,
-          by: record.by,
-          verified_by: null,
-          source: isOpen(record) ? "agent" : "person",
-        }
-      : null;
+  const fact = quoteFact(tool, record, report);
   // what a person had decided before the send-back, shown only beside the agent's new draft (#395)
   const earlier = isOpen(record) ? (record.earlier ?? null) : null;
   const earlierReport = earlier?.paper_id ?? null;
   const typed = editing !== null && (editing.judgement !== "" || editing.reason.trim() !== "");
-  const needsQuote = editing ? tool.answers.find((a) => a.id === editing.judgement)?.needs_quote ?? false : false;
-  const ready =
-    editing !== null &&
-    editing.judgement !== "" &&
-    editing.reason.trim() !== "" &&
-    (!needsQuote || (editing.quote.trim() !== "" && (editing.page ?? 0) >= 1));
-
-  async function save() {
-    if (editing === null || !ready) return;
-    const input: OverrideInput = {
-      judgement: editing.judgement,
-      reason: editing.reason.trim(),
-      quote: needsQuote ? editing.quote.trim() : null,
-      paper: needsQuote ? report : null,
-      page: needsQuote ? editing.page : null,
-    };
-    setRefused(await onOverride(input));
-  }
-
   return (
     <div
       className="viewer-backdrop"
@@ -1037,73 +855,17 @@ function JudgementPanel({
               </div>
             )}
             {editing !== null && (
-              <form
-                className="correction"
-                aria-label="Your judgement"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (named && !busy) void save();
-                }}
-              >
-                <label>
-                  Judgement
-                  <select aria-label="Judgement" value={editing.judgement} onChange={(e) => setEditing({ ...editing, judgement: e.target.value })}>
-                    <option value="">Choose…</option>
-                    {tool.answers.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Reason (required)
-                  <textarea aria-label="Reason (required)" rows={3} value={editing.reason} onChange={(e) => setEditing({ ...editing, reason: e.target.value })} />
-                </label>
-                {needsQuote && (
-                  <>
-                    {study.report_ids.length > 1 && (
-                      <label>
-                        Report
-                        <select aria-label="Report" value={report} onChange={(e) => setReport(e.target.value)}>
-                          {study.report_ids.map((id) => (
-                            <option key={id} value={id}>
-                              {papers.get(id)?.title ?? id}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    <label>
-                      Quote
-                      <textarea aria-label="Quote" rows={3} value={editing.quote} onChange={(e) => setEditing({ ...editing, quote: e.target.value })} />
-                    </label>
-                    <label className="page-field">
-                      Page
-                      <input
-                        aria-label="Page"
-                        type="number"
-                        min={1}
-                        value={editing.page ?? ""}
-                        onChange={(e) => setEditing({ ...editing, page: e.target.value === "" ? null : Number(e.target.value) })}
-                      />
-                    </label>
-                  </>
-                )}
-                <p className="hint">
-                  {needsQuote
-                    ? "This answer rests on what the paper says: give the quote and its page. It is checked against the report shown."
-                    : "Say why. Your judgement is recorded with your name."}
-                </p>
-                <div className="actions">
-                  <button type="submit" disabled={!ready || !named || busy}>
-                    Save my judgement
-                  </button>
-                  <button type="button" className="secondary" onClick={() => setEditing(null)}>
-                    Cancel
-                  </button>
-                </div>
-              </form>
+              <OverrideForm
+                tool={tool}
+                reports={study.report_ids}
+                papers={papers}
+                draft={editing}
+                onDraft={setEditing}
+                report={report}
+                onReport={setReport}
+                disabled={!named || busy}
+                onSave={(input) => void onOverride(input).then(setRefused)}
+              />
             )}
             {!named && editable && <p className="hint">{cannot("confirm judgements")}</p>}
           </section>
@@ -1112,7 +874,7 @@ function JudgementPanel({
             paper={paper}
             answer={fact}
             choice={`${record.id} ${report}`}
-            canTake={editable && editing !== null && needsQuote}
+            canTake={editable && needsQuote(tool, editing)}
             named={named}
             onShown={setShownPage}
             onTake={(text, page) => setEditing((now) => (now ? { ...now, quote: text, page } : now))}
