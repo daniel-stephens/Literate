@@ -256,6 +256,7 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await page.getByRole("button", { name: "Confirm all for this study" }).click();
   await expect(appraisal).toContainText("11 of 11 judgements confirmed or overridden");
   await expect(page.getByText("Ready to approve.")).toBeVisible();
+  await expectFitsPhone(page);
   // the decision bar is drawn over the grid's sticky first column, not under it (#855): the
   // Approve button is what is at its own centre
   const approve = page.getByRole("button", { name: "Approve the appraisal" });
