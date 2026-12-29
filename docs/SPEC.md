@@ -134,7 +134,12 @@ taken out with the search steps (#973).
 `record_*` and `write_draft` write *drafts* only; nothing an agent writes is final until approved.
 
 ### 3.6 Connectors
-One `Connector` interface (`search(query, limit) -> list[PaperRecord]`, `get(id)`), ported from the
+**Taken out (#974, the owner's request of 2026-12-28):** the `literate.connectors` package, its
+check route (`POST /config/connectors/check`), the `LITERATE_SEARCH` switch, Scoping's pilot
+searches and the search evals (`make eval-search`, `make eval-replication`) are gone; no paper data
+and no query is sent to any database. `strip_doi` moved to `literate.core.dedupe`. A review
+config's `databases` and a stored direction's pilot are read and ignored, with no migration. The
+rest of this section is history. One `Connector` interface (`search(query, limit) -> list[PaperRecord]`, `get(id)`), ported from the
 prototype's `documents/services/api_clients/` (arXiv, PubMed, IEEE, ACM, Scopus) plus new OpenAlex,
 Semantic Scholar and Crossref clients. Records normalised to one `PaperRecord`; duplicates merged by DOI,
 then by normalised fuzzy title + year. Unit tests use recorded fixtures only. Keys:
@@ -168,8 +173,8 @@ An old project left awaiting review at either step can still be approved, which 
 results to the library; approving `gather.search` then closes `gather.snowball` as skipped. Every
 record a project stored while searching ran (query plans, runs, results, snowball drafts) stays
 readable, with the PRISMA counts and the search strategy built from them. The status and
-`GET /config` keep a `search` key, always `false`, until the web drops it (#974 takes the
-connectors out).
+`GET /config` keep a `search` key, always `false`, until the web drops it (#978); #974 took the
+connectors out, and `GET /config`'s `connectors` is an empty list until then too.
 
 **Query help (#958, the owner's request of 2026-12-28):** beside Upload, with searching on or off and
 never as a checkpoint, the query agent drafts from the adopted protocol the concept blocks (keywords
@@ -305,7 +310,8 @@ Report in `docs/PROGRESS.md` and `eval/results/<date>.json`:
 - *port parity:* the benchmark eval through the Django server and the Postgres store gives the same
   counts as the folder store, and rates within run-to-run noise;
 - *replication:* two or three published systematic reviews in computing or AI that list their included
-  studies: the share of those studies the app finds and keeps (SYNERGY or CLEF TAR sets if the cap allows);
+  studies: the share of those studies the app finds and keeps (SYNERGY or CLEF TAR sets if the cap
+  allows); taken out with the connectors (#974), its results stay in `eval/results/`;
 - *head to head:* published reviews in several fields, from answer keys in `eval/headtohead/`: the
   agents' screening decisions against the review's (recall, specificity, kappa with intervals), then
   extraction and synthesis rated by code and by an independent judge, with the spread over repeated
@@ -347,7 +353,8 @@ From H9 on, each item's state (todo, open, done, its issue and PR, what it depen
   and the always-visible chat panel, on the H1-4 API; `make web` starts API and UI together. Built so
   H5-2 to H5-3 only add screens.
 - H1-6a Scoping, explore first: for a person who does not yet know what they want, the agent proposes
-  2 to 4 directions, each with a pilot search (rough count, example papers); choosing one drafts the
+  2 to 4 directions, each with a pilot search (rough count, example papers; taken out in #974, each
+  keeps its suggested query); choosing one drafts the
   protocol from it. A draft offers suggested questions and criteria the person can add with one click.
   Agent, documents and API.
 - H1-6b The web side of H1-6a: direction cards, Explore in the scoping chat, + Add on suggestions.
@@ -656,7 +663,8 @@ depend on each other may be built in parallel.
   checked; a visible "the text could not be read well" flag; titles read correctly (#431).
 - H13-12 A warning when the model behind a name changes partway through a review.
 - H13-13 The evals of §6 for H13-1, -2, -5, -6, -10 and -11, the replication eval and the
-  planted-instructions eval, each with its feature.
+  planted-instructions eval, each with its feature. (The search evals, `eval-search` and
+  `eval-replication`, were taken out with the connectors in #974.)
 
 **H14 — The web UI's structure, speed and use**
 - H14-1 Real routes (a URL per project and stage) and one fixed layout: the project header and progress
