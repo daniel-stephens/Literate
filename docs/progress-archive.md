@@ -380,3 +380,47 @@ Older rows of the Merged PRs table in `docs/PROGRESS.md` (AGENTS.md §2 step 7.4
 | 2026-12-26 04:55Z | #883 H14-3b | #884 | 2 | UI session. Only the rows near the view drawn in the Review and Appraisal grids. H14-3b is done. | 21.50 |
 | 2026-12-26 05:13Z | #780 tech debt | #882 | 3 | Quality session. Synthesis tests; the reporting form keeps focus after a save. | 21.50 |
 | 2026-12-26 05:49Z | progress | #896 | 1 | Lead. Progress for the night of 2026-12-26; H14-3b done. Recorded late. | 21.50 |
+| 2026-12-26 05:17Z | #772 #801 tech debt | #888 | 2 | Quality session. A relinked study's appraisals are left behind and it is appraised again; a person's judgement comes back as earlier. | 21.50 |
+| 2026-12-26 05:23Z | #887 bug | #889 | 2 | Lead. Filter no longer stays "not started" after the agent screened: a status load is kept unless a newer one was shown. Built by a helper agent. | 21.50 |
+| 2026-12-26 05:28Z | #891 H14-2e | #892 | 1 | UI session. A folder per feature: gather. | 21.50 |
+| 2026-12-26 05:30Z | #893 H14-2e | #894 | 1 | UI session. A folder per feature: review and appraisal. | 21.50 |
+| 2026-12-26 06:11Z | #878 tech debt | #899 | 2 | Quality session. Closing a panel whose opener left the filtered table focuses the cell shown last, else the chip, else the section. | 21.50 |
+| 2026-12-26 06:16Z | #900 H14-4d | #901 | 1 | UI session. The facts band says where a review is in words; the checkpoint id is its tooltip. | 21.50 |
+| 2026-12-26 06:26Z | #895 H14-3c | #897 | 2 | Quality session. Quiet live updates: a burst of project events reloads each page once (250 ms of quiet, at most 1 s); a person's own action reloads at once. | 21.50 |
+| 2026-12-26 06:47Z | #909 bug | #910 | 1 | Quality session. The burst test waits for the shown review, not the pill's old text (#897 and #901 crossed). | 21.50 |
+| 2026-12-26 07:10Z | #904 H14-4e | #905 | 2 | UI session. Fixes from the demo walk at two window sizes; the README's quick start matches the app. | 21.50 |
+| 2026-12-26 07:10Z | #906 H14-4f | #908 | 2 | UI session. After scoping, the chat no longer reads as if the interview were still asking. | 21.50 |
+| 2026-12-26 07:23Z | #902 tech debt | #911 | 1 | Quality session. A test that Explore directions reloads the stage view at once. | 21.50 |
+| 2026-12-26 07:39Z | #890 tech debt | #898 | 4 | Quality session. The remaining loads use useLoadOrder. The fourth round was a merge re-check with no finding open. | 21.50 |
+| 2026-12-26 08:12Z | #912 H14-2e | #913 | 2 | UI session. A folder per feature: scoping. H14-2 is done. | 21.50 |
+| 2026-12-26 08:17Z | #914 tech debt | #915 | 1 | Quality session. The #887 status-overlap tests allow 3 s per wait. | 21.50 |
+| 2026-12-26 08:33Z | #903 tech debt | #917 | 1 | Quality session. The amendments history keeps its answer while a later read runs. | 21.50 |
+| 2026-12-26 09:06Z | #548 bug | #921 | 2 | The paper list reads the whole library in one query, so a 2,000-paper review opens at once. | 21.60 |
+| 2026-12-26 09:12Z | #468 bug | #919 | 1 | A message sent right after Start scoping reaches the scoping interview, not the chat agent. | 21.60 |
+| 2026-12-26 09:13Z | #907 tech debt | #920 | 2 | Once scoping is approved, the finished interview is folded in the chat. | 21.60 |
+| 2026-12-26 19:16Z | #559 bug | #923 | 2 | Scoping's corrections name every negated criterion and the real problem, so a draft that fails its checks is put right on the next try. | 30.05 |
+| 2026-12-26 21:41Z | #924 eval (part 1) | #930 | 1 | Head-to-head eval, part 1 of 2: the answer-key format, its loader and the screening scores. | 30.05 |
+| 2026-12-26 21:42Z | #756 tech debt (part) | #928 | 3 | The pilot query is worded for the database the pilot will use. The live Semantic Scholar check stays open. | 30.05 |
+| 2026-12-26 21:43Z | #314 H5-12 | #929 | 1 | The chat knows which paper is on screen in the Review workspace. | 30.05 |
+| 2026-12-26 22:47Z | #924 eval | #932 | 2 | Head-to-head eval, part 2 of 2: the screen driver, `literate eval-headtohead` and `make eval-headtohead`. | 30.05 |
+| 2026-12-26 22:56Z | #699 bug | #933 | 1 | Screening agents judge what a study measures, not its subject; #703's change, taken over from the paused eval lane. | 30.05 |
+| 2026-12-27 00:02Z | #936 test | #937 | 1 | The head-to-head budget-stop test accepts a part-way stop, so it no longer depends on the machine it runs on. | 30.05 |
+| 2026-12-27 00:20Z | #931 H5-12b | #934 | 3 | The chat does not discuss a calibration paper the person has not answered yet. | 30.05 |
+| 2026-12-27 00:35Z | #925 eval | #935 | 3 | Repeated head-to-head runs, with each measure's mean and range. | 30.05 |
+| 2026-12-27 01:11Z | #939 bug | #946 | 1 | A reference whose title already ends in a full stop gets no second one. | 30.05 |
+| 2026-12-27 01:11Z | #938 tech debt | #943 | 1 | The budget-stop test takes its budget from the run's own calls. | 30.05 |
+| 2026-12-27 01:15Z | #941 eval | #942 | 2 | Answer keys for three published reviews: Croak 2025, Mohamed 2026 and Mu 2026. | 30.05 |
+| 2026-12-27 01:28Z | #940 bug | #947 | 1 | Review's "You check" step is ticked only when nothing is left that blocks approval, calibration papers included. | 30.05 |
+| 2026-12-27 01:48Z | #944 eval | #945 | 3 | Extraction answer keys, and their scores worked out by code. | 30.05 |
+| 2026-12-27 02:03Z | #948 eval | #949 | 2 | The head-to-head judge's rubrics and a blind prompt builder. | 30.05 |
+| 2026-12-27 02:10Z | #950 test | #951 | 1 | The end-to-end tests wait for the scoping draft's job to end before they approve. | 30.05 |
+| 2026-12-27 03:00Z | #926 eval | #952 | 3 | The head-to-head extract mode: scoping and extraction on a key's included papers, scored against the key. | 30.05 |
+| 2026-12-27 04:00Z | #927 eval | #955 | 2 | The head-to-head judge runs on a result as a separate process. | 30.05 |
+| 2026-12-27 04:36Z | #953 bug | #954 | 3 | Scoping's Approve and Send back wait for the running job, and say why. | 30.05 |
+| 2026-12-28 20:09Z | #958 feature | #959 | 2 | Query help, part 1: the contract, with the ten databases it offers, its routes and shapes. | 30.05 |
+| 2026-12-28 20:12Z | #957 feature | #962 | 2 | The plan editor in its own file, and an import form that a query can fill in. | 30.05 |
+| 2026-12-28 20:43Z | #966 chore | #967 | 2 | Review progress, part 1: the review and appraisal gates expose the lists they refuse on. | 30.05 |
+| 2026-12-28 21:04Z | #960 feature | #969 | 2 | Query help, part 2: the query agent drafts one query per picked database, in that database's syntax. | 30.05 |
+| 2026-12-28 21:43Z | #964 feature | #970 | 2 | Review, Appraisal and Synthesis open on the work; what blocks approval is in one place. | 30.05 |
+| 2026-12-28 21:46Z | #965 feature | #971 | 2 | Review progress: `GET /projects/{slug}/flow` gives each count from library to report, with its ids. | 30.05 |
+| 2026-12-28 22:19Z | #961 feature | #972 | 3 | Query help, part 3: read the plan, draft it as a job, and save it. | 30.05 |
