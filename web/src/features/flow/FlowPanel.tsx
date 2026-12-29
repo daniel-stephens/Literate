@@ -119,11 +119,18 @@ interface Props {
 /** The panel: the counts by stage, and the papers of the one chosen below them. */
 export default function FlowPanel({ slug, flow, onClose }: Props) {
   const sections = flowSections(flow);
-  const [chosen, setChosen] = useState<FlowRow | null>(null);
-  // titles: the library's papers, and for a study its primary report (loaded only when there are studies)
+  // only the key is kept: the row, its count and its ids are read from the latest /flow on every
+  // render, so the list never disagrees with its count; a row gone, hidden or at 0 shows no list (#1028 R1-1)
+  const [chosenKey, setChosenKey] = useState<string | null>(null);
+  const chosen = sections.flatMap((s) => s.rows).find((r) => r.key === chosenKey && r.count !== "hidden" && r.count > 0) ?? null;
+  // titles: the library's papers, and for a study its primary report (loaded once a study count is chosen)
   const papers = useLoad(`flow-papers:${slug}`, () => api.papers(slug));
-  const hasStudies = flow.appraisal !== null && flow.appraisal.studies > 0;
-  const studies = useLoad(hasStudies ? `flow-studies:${slug}` : null, () => api.appraisal(slug));
+  const [wantStudies, setWantStudies] = useState(false);
+  const studies = useLoad(wantStudies ? `flow-studies:${slug}` : null, () => api.appraisal(slug));
+  const choose = (r: FlowRow) => {
+    if (r.studies) setWantStudies(true);
+    setChosenKey(chosenKey === r.key ? null : r.key);
+  };
   const titleOf = (id: string, study: boolean) => {
     const paperId = study ? (studies.data?.studies.find((s) => s.study_id === id)?.primary_report ?? id) : id;
     const paper = Array.isArray(papers.data?.papers) ? papers.data.papers.find((p) => p.id === paperId) : undefined;
@@ -152,7 +159,7 @@ export default function FlowPanel({ slug, flow, onClose }: Props) {
                       className="link"
                       aria-pressed={chosen?.key === r.key}
                       aria-label={`See the ${r.count} ${r.studies ? (r.count === 1 ? "study" : "studies") : r.count === 1 ? "paper" : "papers"}: ${r.label}`}
-                      onClick={() => setChosen(chosen?.key === r.key ? null : r)}
+                      onClick={() => choose(r)}
                     >
                       See
                     </button>
@@ -167,7 +174,15 @@ export default function FlowPanel({ slug, flow, onClose }: Props) {
           The report: {flow.report.version === null ? "" : `version ${flow.report.version}, `}
           {REPORT[flow.report.state]}.
         </p>
-        {chosen && <ChosenList row={chosen} titleOf={titleOf} error={papers.error} />}
+        {chosen && (
+          <ChosenList
+            row={chosen}
+            titleOf={titleOf}
+            // a failed load is said, never shown as ids in place of titles (#1028 R1-2)
+            error={papers.error ?? (chosen.studies ? studies.error : null)}
+            reading={papers.data === null || (chosen.studies === true && studies.data === null)}
+          />
+        )}
       </div>
     </Dialog>
   );
@@ -178,16 +193,19 @@ function ChosenList({
   row: chosen,
   titleOf,
   error,
+  reading,
 }: {
   row: FlowRow;
   titleOf: (id: string, study: boolean) => { title: string; year: number | null };
   error: string | null;
+  /** The titles are still being read: the ids are not shown in their place meanwhile. */
+  reading: boolean;
 }) {
   const { ref, pieces } = useVisibleRows(chosen.ids.length, { rowHeight: 30 });
   // the list opens under the counts: bring it into view when another count is chosen
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
-    section.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    section.current?.scrollIntoView?.({ block: "nearest" });
   }, [chosen.key]);
   const unit = chosen.studies ? (chosen.ids.length === 1 ? "study" : "studies") : chosen.ids.length === 1 ? "paper" : "papers";
   return (
@@ -195,9 +213,13 @@ function ChosenList({
       <h3>
         {chosen.label.charAt(0).toUpperCase() + chosen.label.slice(1)}: {chosen.ids.length} {unit}
       </h3>
-      {error && <p className="error">The titles could not be read: {error}</p>}
+      {error ? (
+        <p className="error">The titles could not be read: {error}</p>
+      ) : (
+        reading && <p className="quiet">Reading the titles…</p>
+      )}
       <ul ref={ref as RefObject<HTMLUListElement>}>
-        {pieces.map((piece) => {
+        {(error !== null || reading ? [] : pieces).map((piece) => {
           if (!("row" in piece)) return <li key={piece.key} data-spacer="true" aria-hidden="true" style={{ height: piece.room }} />;
           const id = chosen.ids[piece.row];
           const { title, year } = titleOf(id, chosen.studies ?? false);

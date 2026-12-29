@@ -255,6 +255,10 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(flowPanel.getByRole("region", { name: "The paper: included: the final set" })).toContainText("Alpha: detective stories");
   await page.setViewportSize(PHONE);
   expect((await flowPanel.boundingBox())!.width).toBe(PHONE.width);
+  expect((await flowPanel.boundingBox())!.height).toBe(PHONE.height);
+  // scrolled down to the chosen list, Close is still in reach (#1028 R1-4)
+  await flowPanel.getByRole("region", { name: "The paper: included: the final set" }).scrollIntoViewIfNeeded();
+  await expect(flowPanel.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
   await expectFitsPhone(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.keyboard.press("Escape");

@@ -34,7 +34,10 @@
 /* The Paper flow panel (#1021), on white: counts bold in ink, words soft, the chosen count marked
    by its edge and a tint, never colour alone. */
 .flow-panel { display: flex; flex-direction: column; gap: 0.9rem; }
-.modal:has(.flow-panel) { position: relative; }
+/* the heading and Close stay put and the counts scroll under them, so Close is always in reach
+   (a phone has no Escape key) and never covers a count */
+.modal:has(.flow-panel) { position: relative; overflow: hidden; }
+.flow-panel { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .flow-close { position: absolute; top: 1.15rem; right: 1.4rem; }
 .flow-section h3, .flow-chosen h3 { margin: 0 0 0.35rem; font-size: 0.95rem; }
 .flow-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.4rem; }
