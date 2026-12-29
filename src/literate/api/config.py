@@ -509,6 +509,7 @@ def cost_estimate(ctx: ApiContext, slug: str, run: str, size: int | None = None)
             return _connection_estimate(
                 ctx, store, run, config.connection, review_budget(config), size
             )
+        require_server_models()  # no estimate on a server model that would refuse the run (#990)
         name, model = resolve_agent(config, None, None)
         name = name or runtime_name_from_env()
         tracker = CostTracker(store, budget_usd=review_budget(config))

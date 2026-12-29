@@ -248,3 +248,24 @@ def test_a_chat_message_answers_409_and_writes_nothing(
     answer = client.post("projects/demo/chat", json={"text": "What should I review?"})
     assert (answer.status_code, answer.json()["detail"]) == (409, OWN_MODEL)
     assert backend.open("demo").read("chat") == []
+
+
+def test_no_cost_estimate_on_a_server_model_that_would_refuse_the_run(
+    client: ApiClient,  # noqa: F811
+    own_only: None,
+) -> None:
+    """Review of #993, R1-1."""
+    answer = client.get("projects/demo/cost-estimate", params={"run": "scoping"})
+    assert (answer.status_code, answer.json()["detail"]) == (409, OWN_MODEL)
+
+
+def test_a_server_anthropic_token_never_goes_out_with_a_connections_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of #993, R1-3: the SDK reads ANTHROPIC_AUTH_TOKEN only when no key is passed."""
+    from literate.runtime.anthropic_adapter import AnthropicRuntime
+
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "server-token")
+    runtime = AnthropicRuntime(None, api_key="person-key")  # type: ignore[arg-type]
+    assert runtime._client.auth_token is None
+    assert runtime._client.auth_headers == {"X-Api-Key": "person-key"}

@@ -129,9 +129,9 @@ POSTGRES_PASSWORD=<prod-db-password>
 DJANGO_SECRET_KEY=<prod-secret-key>
 DJANGO_ALLOWED_HOSTS=app.<domain>
 
-# Encrypts the API keys people save with their own model connections (see "Model connections")
 # Runs use each review's own model connection only; the server bills no one (see "Bring your own model")
 LITERATE_SERVER_MODELS=off
+# Encrypts the API keys people save with their own model connections (see "Model connections")
 LITERATE_KEY_SECRET=<prod-key-secret>
 # LITERATE_MODEL_HOSTS=<optional: your own model servers inside the network, e.g. gpu.lab.internal>
 

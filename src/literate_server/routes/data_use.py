@@ -123,7 +123,8 @@ CONNECTOR_URLS: dict[str, str] = {
 
 BILLING = (
     "A review's agents run on the model connection its owner chose for it, with that owner's"
-    " key: the provider bills them, whoever on the review starts the run."
+    " key: the provider bills them, whoever on the review starts the run. A model check run on"
+    " another of your own connections bills your key instead."
 )
 """Who pays for a run (#990): the connection the review's owner chose."""
 BILLING_SERVER = (
