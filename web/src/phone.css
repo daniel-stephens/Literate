@@ -22,9 +22,9 @@
   .review-name { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.1rem 0.6rem; }
   .review-name .back { align-self: center; }
   .review-name .name { display: contents; }
-  .review-name .name > [aria-current] { grid-area: 2 / 1 / 3 / 3; min-width: 0; font-size: 1rem; font-weight: 700; line-height: 1.25; }
+  .review-name .name > [aria-current] { grid-area: 2 / 1 / 3 / 3; font-size: 1rem; font-weight: 700; line-height: 1.25; }
   .review-name .attempt-of { display: none; } /* Attempts names the original; here it had no room to be read */
-  .crumbs .attempts-button.secondary { justify-self: start; padding: 0.05rem 0.4rem; font-size: 0.75rem; }
+  .crumbs .attempts-button.secondary { justify-self: start; min-height: 1.6rem; padding: 0.05rem 0.5rem; font-size: 0.8125rem; }
 
   /* Safari on iPhone zooms the page in on a field whose text is under 16px, and leaves it so */
   input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px !important; }
@@ -96,4 +96,5 @@
   .account { gap: 0.3rem; }
   .app > header > .account > button.secondary, .app > header > .account > .menu > .menu-button { padding-inline: 0.4rem; font-size: 0.8125rem; }
   .review-name { column-gap: 0.4rem; }
+  .crumbs .attempts-button.secondary { padding-inline: 0.35rem; font-size: 0.75rem; }
 }

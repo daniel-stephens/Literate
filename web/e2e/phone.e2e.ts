@@ -94,6 +94,7 @@ test("a review on a phone keeps most of the window for the work and never scroll
     const [title, attempts] = [await box(name), await box(page.getByRole("button", { name: "Attempts" }))];
     expect(title.width, `the name at ${width}px`).toBeGreaterThan(100);
     expect(title.x + title.width).toBeLessThanOrEqual(feedback);
+    expect(attempts.height, `Attempts at ${width}px`).toBeGreaterThanOrEqual(24); // for a finger (#1040)
     expect(attempts.x + attempts.width, `Attempts at ${width}px`).toBeLessThanOrEqual(feedback);
     expect((await box(page.locator(".app > header"))).height).toBeLessThan(72);
     for (const control of ["Attempts", "Feedback", "Menu"]) await expect(page.getByRole("button", { name: control })).toBeInViewport({ ratio: 1 });

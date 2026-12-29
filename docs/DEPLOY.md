@@ -370,7 +370,7 @@ docker compose -f compose.staging.yaml --env-file .env.staging exec web \
 The command asks for the name and password; nothing is written to a file or the shell history.
 Add the other people with `python -m literate_server adduser <name>` in the same way (it asks for
 the password; `--admin` makes an admin). Each person can then choose their own password: **Change
-password** in the header, in the Menu on a narrow window.
+password** in the header's Menu.
 A person sees only the projects they are a member of (H12-2); whoever creates a project owns it,
 and admins see every project. To give someone a role in a project, or give an owner to a project
 made before members existed (only admins see those), run in the same way:
