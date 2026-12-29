@@ -29,6 +29,7 @@ clock: Callable[[], datetime] = timezone.now
 WRITES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 LOGIN_ROUTE = "/auth/login"
 LOGOUT_ROUTE = "/auth/logout"
+PASSWORD_ROUTE = "/auth/password"
 LOGIN_ATTEMPT = "literate_login_attempt"
 """The request attribute where the log-in route leaves the username it was given (never the
 password), so a failure can name an account that exists."""
@@ -66,6 +67,8 @@ def _kind(route: str, status: int) -> str:
         return "login" if status < 400 else "login-refused" if status == 429 else "login-failed"
     if route == LOGOUT_ROUTE:
         return "logout"
+    if route == PASSWORD_ROUTE:
+        return "password-changed" if status < 400 else "password-refused"
     return "write"
 
 

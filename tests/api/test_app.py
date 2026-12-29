@@ -196,6 +196,7 @@ def test_no_route_lets_an_agent_advance() -> None:
     assert writes == {
         ("POST", "/auth/login"),  # a session; no project is touched (H12-1)
         ("POST", "/auth/logout"),
+        ("POST", "/auth/password"),  # one's own password; no project is touched (#994)
         ("POST", "/feedback"),  # a comment for the admins; no project is touched (H12-5b)
         # a person's own model connections; no project is touched (H13-6a)
         ("POST", "/connections"),

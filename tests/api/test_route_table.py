@@ -24,6 +24,7 @@ OWN = {
     ("DELETE", "/projects/{slug}/members/{username}"),
     ("POST", "/auth/login"),  # logins (H12-1, literate_server.auth)
     ("POST", "/auth/logout"),
+    ("POST", "/auth/password"),  # changing one's own password (#994)
     ("GET", "/auth/me"),
     ("POST", "/feedback"),  # the Feedback button (H12-5b, literate_server.routes.feedback)
     ("GET", "/connections"),  # model connections (H13-6a, literate_server.routes.connections)

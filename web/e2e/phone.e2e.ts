@@ -9,6 +9,9 @@ async function box(part: Locator) {
   return found!;
 }
 
+// a request still being answered by a test's own route when the test ends is no failure
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test("the home page on a phone: a one-line header with a Menu, and nothing over anything else", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await page.goto("/");
@@ -45,11 +48,24 @@ test("the home page on a phone: a one-line header with a Menu, and nothing over 
     page.getByRole("link", { name: "Where your papers go" }),
     page.getByRole("button", { name: "Feedback" }),
     page.getByRole("button", { name: "Model connections" }),
+    page.getByRole("button", { name: "Change password" }),
     page.getByRole("link", { name: "Admin" }),
     page.getByRole("button", { name: "Log out" }),
   ]) {
     await expect(item).toBeInViewport({ ratio: 1 });
   }
+  // a dialog opened from the menu fits too (#994); nothing is sent when the new entries differ
+  await page.getByRole("button", { name: "Change password" }).click();
+  const dialog = page.getByRole("dialog", { name: "Change password" });
+  await dialog.getByLabel("Current password").fill("the old pass phrase");
+  await dialog.getByLabel("New password", { exact: true }).fill("a new pass phrase");
+  await dialog.getByLabel("New password again").fill("a new pass phrose");
+  await dialog.getByRole("button", { name: "Change password" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("The two new passwords are not the same.");
+  await expect(dialog.getByRole("button", { name: "Change password" })).toBeInViewport({ ratio: 1 });
+  await expectNoSideways(page);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
   await expect(page.getByRole("button", { name: "Log out" })).toBeHidden();

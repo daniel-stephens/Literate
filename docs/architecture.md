@@ -803,10 +803,17 @@ account of its choosing) and Django's `login` gives a new session key and a new 
 when nobody is logged in. The event stream is a GET under the same auth, so `EventSource` sends the
 session cookie as any request does.
 
+`POST /auth/password` (`{current, new}`, #994) changes the caller's own password. A wrong current one is
+400 (a 401 would read as "logged out") and counts toward the log-in limits (429 over them); a new one
+that is the same or fails Django's validators is 400 with the reasons. `update_session_auth_hash` keeps
+this session; the others hold a hash of the old password, so Django refuses them, and an event stream
+open in one ends at its next re-check. This session gets a new key, so its own open stream ends then
+too (logged as "session or membership gone") and the browser reconnects. The dialog is `web/src/ChangePassword.tsx`.
+
 The web UI (`web/src/SignIn.tsx`, wrapping `App` in `main.tsx`) asks `/auth/me` one request at a
 time, so two answers never race to set the CSRF cookie, and shows either the log-in form or the app
 with a Log out button. `api.ts` sends the token on every write and tells `SignIn` about any 401
-outside `/auth/`, unless the request was sent before the latest log-in; when the event stream
+outside `/auth/`, unless the request was sent before the latest log-in or password change; when the event stream
 closes, `events.ts` makes one ordinary request so a 401 hidden by `EventSource` is told too. An
 `/auth/me` answer to a question asked before a log-in or log-out is ignored. When the session ends
 under the app, the form covers it and the app stays mounted, hidden and inert, so the same account
@@ -954,7 +961,8 @@ The `activity` app owns one table, `activity` (time, username or blank, client a
 `ratelimit.client_address` gives it, kind, project slug or blank, method, route as the API declares
 it, status). One middleware, `activity.record.RecordWrites` (after Django's authentication), records
 every POST, PUT, PATCH and DELETE under `/api` once the response is made: kind `write`, or `login`,
-`login-failed`, `login-refused` (429) and `logout` for the auth routes. It reads the session user
+`login-failed`, `login-refused` (429), `logout`, `password-changed` and `password-refused` for the auth
+routes. It reads the session user
 before the view (so a log-out still names who left) and never reads a body; the log-in route leaves
 the username it was given on the request, and a failure keeps it only when that account exists, so
 a password typed into the name field is never stored. `adduser` and `addmember` call
