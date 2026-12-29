@@ -474,27 +474,14 @@ export interface UploadResult {
   status: Status;
 }
 
-export interface PilotCheck {
-  run_id: string;
-  status: "ok" | "skipped" | "failed";
-  reason: string | null;
-  total: number | null;
-  returned: number;
-  found_seeds: string[];
-  missed_seeds: string[];
-}
-
 /** A query plan (``query_plan.vNNN.yaml``): concept blocks and one or more queries per database. */
 export interface QueryPlan {
   protocol_version: number;
   concepts: { name: string; terms: string[] }[];
-  queries: { database: string; query: string; rationale: string | null; check: PilotCheck | null }[];
+  queries: { database: string; query: string; rationale: string | null }[];
   notes: string | null;
   /** What the queries leave out, as the query agent sees it (H13-1); absent in older plans. */
   perspectives?: { kind: "field" | "synonyms" | "opposing" | "other"; name: string; why: string; terms: string[] }[];
-  seeds: string[];
-  recall: number | null;
-  missed_seeds: string[];
 }
 
 /** A database query help writes for (GET /query-help, #958); its label and notes live only there. */
@@ -1185,12 +1172,6 @@ export const api = {
   runGaps: (slug: string) => call<{ job_id: string }>("POST", `/projects/${enc(slug)}/gaps/run`, {}),
   decideGap: (slug: string, by: string, version: number, gap: string, decision: "accepted" | "dismissed", note: string | null) =>
     call<{ decision: string }>("POST", `/projects/${enc(slug)}/gaps/decide`, { by, version, gap, decision, note }),
-  approveQueries: (slug: string, by: string) =>
-    call<{ approved_plan: number; checkpoint: string; status: Status }>(
-      "POST",
-      `/projects/${enc(slug)}/checkpoints/gather.search/approve-queries`,
-      { by },
-    ),
   /** Upload one PDF; the server ingests it before answering. ``part`` places it in a batch (#232):
    * ``"open"`` leaves the upload step drafting (every file but the last), ``"last"`` closes the
    * batch, and the default is a file on its own. */

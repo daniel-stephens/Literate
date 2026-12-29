@@ -24,12 +24,9 @@ const WITH_PLAN: QueryHelp = {
     plan: {
       protocol_version: 1,
       concepts: [{ name: "Models", terms: ["LLM", "large language model"] }],
-      queries: [{ database: "scopus", query: QUERY, rationale: "One block.", check: null }],
+      queries: [{ database: "scopus", query: QUERY, rationale: "One block." }],
       notes: null,
       perspectives: [{ kind: "field", name: "Library science", why: "They say reading aids.", terms: [] }],
-      seeds: [],
-      recall: null,
-      missed_seeds: [],
       databases: ["scopus"],
       by: "query-agent",
     },
@@ -224,7 +221,7 @@ describe("SearchQueries (#958)", () => {
 describe("editing the queries by hand (#1004)", () => {
   const PUT = "PUT /projects/demo/query-help";
   const V1 = WITH_PLAN.plan!;
-  const query = (database: string, text: string) => ({ database, query: text, rationale: null, check: null });
+  const query = (database: string, text: string) => ({ database, query: text, rationale: null });
   const version = (n: number, queries: ReturnType<typeof query>[], more: Partial<typeof V1.plan> = {}): QueryHelp => ({
     ...HELP,
     plan: { version: n, plan: { ...V1.plan, queries, ...more } },
@@ -418,7 +415,7 @@ describe("Search queries on the Gather page", () => {
   const STATUS = { slug: "demo", checkpoint: "gather.upload", status: "awaiting_review", papers: 3, done: false, search: false } as unknown as ProjectStatus;
   const page = (held: string | null = null, checkpoint = "gather.upload") => (
     <Held.Provider value={held}>
-      <GatherPage slug="demo" person="dana" status={{ ...STATUS, checkpoint } as ProjectStatus} draft={null} onChanged={() => {}} onConfigure={() => {}} onWentBack={() => {}} />
+      <GatherPage slug="demo" person="dana" status={{ ...STATUS, checkpoint } as ProjectStatus} onChanged={() => {}} onWentBack={() => {}} />
     </Held.Provider>
   );
   const routes = {

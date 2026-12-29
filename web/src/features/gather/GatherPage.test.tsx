@@ -686,6 +686,14 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     );
   });
 
+  it.each(["gather.search", "gather.snowball"])("offers no approval at %s awaiting review: it would add papers nobody is shown (#1009)", async (step) => {
+    server({ status: off(step, "awaiting_review"), draft: { slug: "demo", checkpoint: step } });
+    await openGather();
+    expect(await screen.findByRole("button", { name: /Go back to Upload/ })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Your decision" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Approve/ })).not.toBeInTheDocument();
+  });
+
   it("tells the person at Upload that approving moves on to screening", async () => {
     server({
       status: off("gather.upload", "awaiting_review"),

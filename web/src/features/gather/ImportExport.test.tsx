@@ -263,9 +263,8 @@ describe("importing a database export (H8-2)", () => {
         slug="demo"
         person="dana"
         status={status}
-        draft={null}
         onChanged={() => {}}
-        onConfigure={() => {}}
+       
         onWentBack={() => {}}
       />,
     );

@@ -18,7 +18,6 @@ import StageProgress from "./StageProgress";
 import { DecisionSlot } from "./Workbench";
 import { linkProps } from "./routes";
 import Understanding from "./features/scoping/Understanding";
-import type { QueryEdits } from "./features/gather/GatherPage";
 import { onDemand } from "./components/onDemand";
 import type { PaperOnScreen } from "./reviewView";
 import GoBack from "./GoBack";
@@ -132,7 +131,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     setArrived(to ? { seq: counts.current.seq, place: `${to.checkpoint} ${to.status}` } : null);
   }, [statusLoads]);
   // edits of the query plan are open on the Gather page and not saved (#243)
-  const [unsavedQueries, setUnsavedQueries] = useState<QueryEdits>(false);
   const [reviewUnsaved, setReviewUnsaved] = useState(false); // unsaved work on the Review page (#316)
   const [note, setNote] = useState("");
   const [decisionSlot, setDecisionSlot] = useState<HTMLElement | null>(null); // where a page says what is left
@@ -361,9 +359,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const step = nextStep(status);
   // a drafted protocol waiting for the person's check: the state the Ink mock-up was signed off in
   const checking = tabbed && showingCurrent && awaiting && checkpoint === "scoping";
-  // gather.search is reviewed twice: first its queries (approve-queries), then their results
-  const queriesPending =
-    checkpoint === "gather.search" && awaiting && draft?.checkpoint === checkpoint && !draft.queries_approved_by;
 
   // the stages where the work comes first (#964): the title and the progress are one line, and the
   // decision bar says what is left
@@ -516,11 +511,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               slug={slug}
               person={person}
               status={status}
-              draft={showingCurrent ? draft : null}
               onChanged={() => setRevision((n) => n + 1)}
-              onConfigure={() => setView("project")}
               onOpenStage={setView}
-              onUnsavedQueries={setUnsavedQueries}
               onWentBack={(message) => {
                 setNotice(message);
                 setRevision((n) => n + 1);
@@ -786,18 +778,12 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               `.stage-scroll:has(> .dock)`, or the sticky footer would cover the last card */}
           {/* the library's own Next approves it (and starts the searches where they are on); no
               agent writes it, so there is nothing to send back: no second bar */}
-          {showingCurrent && awaiting && checkpoint !== "gather.upload" && (
+          {/* an old review left at a search step goes back to Upload on the Gather page (#1009) */}
+          {showingCurrent && awaiting && currentStage !== "gather" && (
             <div className={checking ? "dock slim" : workFirst ? "dock work" : "dock"} role="group" aria-label="Your decision">
               {working && (
                 <p className="hint dock-wide" role="status">
                   {working} You can decide once it has finished.
-                </p>
-              )}
-              {queriesPending && unsavedQueries && (
-                <p className="hint dock-wide" role="status">
-                  {unsavedQueries === "checking"
-                    ? "Your changes to the queries are being checked. Approve them once that is done."
-                    : "Save or cancel your changes to the queries before approving them."}
                 </p>
               )}
               {reviewHeld && (
@@ -808,46 +794,28 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               )}
               <div className="decide-col">
                 <div className="decide">
-                  {queriesPending ? (
-                    <button
-                      type="button"
-                      className="approve"
-                      // approving now would run the saved queries, not the ones being typed (#243)
-                      disabled={!canDecide || unsavedQueries !== false}
-                      title={unsavedQueries ? "Save or cancel your changes to the queries first." : undefined}
-                      onClick={() =>
-                        void act(
-                          () => api.approveQueries(slug, person.trim()),
-                          (done) => setNotice(`Queries of plan v${done.approved_plan} approved. Run them on the Gather page.`, done),
-                        )
-                      }
-                    >
-                      Approve queries
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="approve"
-                      disabled={!canDecide || reviewHeld}
-                      onClick={() =>
-                        void act(
-                          () => api.approve(slug, checkpoint, person.trim()),
-                          (done) => {
-                            setView(stageOf(done.checkpoint));
-                            setNotice(
-                              done.done || done.checkpoint === "done"
-                                ? "Approved. The review is complete."
-                                : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
-                              done,
-                            );
-                          },
-                          (message) => setRefusal({ checkpoint, message }),
-                        )
-                      }
-                    >
-                      {checkpoint === "project" ? "Start scoping" : approveLabel(checkpoint)}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="approve"
+                    disabled={!canDecide || reviewHeld}
+                    onClick={() =>
+                      void act(
+                        () => api.approve(slug, checkpoint, person.trim()),
+                        (done) => {
+                          setView(stageOf(done.checkpoint));
+                          setNotice(
+                            done.done || done.checkpoint === "done"
+                              ? "Approved. The review is complete."
+                              : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
+                            done,
+                          );
+                        },
+                        (message) => setRefusal({ checkpoint, message }),
+                      )
+                    }
+                  >
+                    {checkpoint === "project" ? "Start scoping" : approveLabel(checkpoint)}
+                  </button>
                 </div>
                 <p className="hint dock-note">
                   {checkpoint === "project"
