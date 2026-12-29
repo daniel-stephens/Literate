@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CanWrite } from "../../access";
 import ChatPanel from "./ChatPanel";
 import type { ChatMessage } from "../../api";
+import * as reads from "../../data/reads";
 import { FakeEventSource } from "../../setupTests";
 
 function message(role: ChatMessage["role"], text: string): ChatMessage {
@@ -70,6 +71,13 @@ afterEach(() => {
 /** The panel, which is shown on every stage unless the person hid it. */
 async function openChat() {
   await screen.findByRole("complementary", { name: "Project chat" });
+}
+
+/** Bursts of events do not wait for the reads under way, as once their wait is at its limit
+ * (BURST_HOLD_MS): the way two reads still come to overlap by events alone (#986). */
+function burstsDoNotWait() {
+  const spy = vi.spyOn(reads, "reading").mockReturnValue(false);
+  return () => spy.mockRestore(); // Vitest calls it after the test
 }
 
 describe("ChatPanel", () => {
@@ -829,6 +837,7 @@ describe("ChatPanel", () => {
 });
 
 describe("overlapping reads of the chat (#890)", () => {
+  beforeEach(burstsDoNotWait);
   it("shows a history that comes while a later read runs, and not one that comes after a later answer", async () => {
     stub(() => [200, {}]);
     const answer = vi.mocked(fetch).getMockImplementation()!;
@@ -862,6 +871,7 @@ describe("overlapping reads of the chat (#890)", () => {
 });
 
 describe("overlapping reads of the review's place (#890)", () => {
+  beforeEach(burstsDoNotWait);
   /** Hold the status reads; the n-th answers with the n-th of `answers` (a [checkpoint, status], or a code). */
   function holdStatus(answers: ([string, string] | number)[]) {
     stub(() => [200, {}]);

@@ -9,6 +9,7 @@
 // behind it (#256).
 import { useEffect, useRef } from "react";
 import { api } from "./api";
+import { onReadsEnded, reading } from "./data/reads";
 
 /** No message or ping for this long: the stream is dead though not closed, so it is replaced. */
 export const STALE_MS = 45_000;
@@ -26,6 +27,9 @@ type BurstListener = (kinds: readonly string[]) => void;
 export const BURST_QUIET_MS = 250;
 /** A burst that never goes quiet is still told this often, so a busy run keeps the page current. */
 export const BURST_MAX_MS = 1_000;
+/** A burst waits no longer than this for the reads under way: one that never ends must not stop
+ * the page from being kept current. */
+export const BURST_HOLD_MS = 30_000;
 
 interface Hub {
   listeners: Set<Listener>;
@@ -52,37 +56,91 @@ export function useProjectEvents(slug: string, onEvent: Listener): void {
 /** {@link useProjectEvents} for a reader that only re-reads: a burst of events (an agent run
  * records several at once, and every open page re-read on each, H14-3c) is told once, after
  * {@link BURST_QUIET_MS} without another, or {@link BURST_MAX_MS} after the burst began, with
- * every kind in it. A person's own action re-reads by itself and is not delayed by this. */
+ * every kind in it. While reads of the review are still under way it waits for them, up to
+ * {@link BURST_HOLD_MS}, and what is recorded meanwhile joins it: one refresh at a time, and at
+ * most one waiting, however slow the server is (#986). All readers of a review are told together.
+ * A person's own action re-reads by itself and is not delayed by this. */
 export function useProjectBursts(slug: string, onBurst: BurstListener): void {
   const handler = useRef(onBurst);
   useEffect(() => {
     handler.current = onBurst;
   });
 
-  useEffect(() => {
-    let kinds: string[] = [];
-    let quiet: ReturnType<typeof setTimeout> | null = null;
-    let longest: ReturnType<typeof setTimeout> | null = null;
-    const flush = () => {
-      if (quiet) clearTimeout(quiet);
-      if (longest) clearTimeout(longest);
-      quiet = longest = null;
-      const told = kinds;
-      kinds = [];
-      if (told.length > 0) handler.current(told);
-    };
-    const unsubscribe = subscribe(slug, (kind) => {
-      kinds.push(kind);
-      if (quiet) clearTimeout(quiet);
-      quiet = setTimeout(flush, BURST_QUIET_MS);
-      longest ??= setTimeout(flush, BURST_MAX_MS);
-    });
-    return () => {
+  useEffect(() => joinBursts(slug, (kinds) => handler.current(kinds)), [slug]);
+}
+
+/** The bursts of one review: its readers, each with the kinds it has not been told of. */
+interface Bursts {
+  readers: Map<BurstListener, string[]>;
+  quiet: ReturnType<typeof setTimeout> | null;
+  longest: ReturnType<typeof setTimeout> | null;
+  /** The burst is over and waits for the reads under way; this ends the wait. */
+  held: ReturnType<typeof setTimeout> | null;
+  /** When the wait must end, on `Date.now()`'s clock; set when it starts. */
+  until: number | null;
+  leave: () => void;
+}
+
+const bursts = new Map<string, Bursts>();
+
+function joinBursts(slug: string, reader: BurstListener): () => void {
+  const mine = bursts.get(slug) ?? startBursts(slug);
+  mine.readers.set(reader, []);
+  return () => {
+    mine.readers.delete(reader);
+    if (mine.readers.size === 0) mine.leave();
+  };
+}
+
+function startBursts(slug: string): Bursts {
+  const clear = (...timers: (ReturnType<typeof setTimeout> | null)[]) => {
+    for (const timer of timers) if (timer !== null) clearTimeout(timer);
+  };
+  const tell = () => {
+    clear(mine.quiet, mine.longest, mine.held);
+    mine.quiet = mine.longest = mine.held = mine.until = null;
+    for (const [reader, kinds] of [...mine.readers]) {
+      if (kinds.length === 0) continue;
+      mine.readers.set(reader, []);
+      reader(kinds);
+    }
+  };
+  const over = () => {
+    if (mine.held !== null) return; // already waiting: what came since goes with it
+    if (!reading(encodeURIComponent(slug))) return tell();
+    mine.until ??= Date.now() + BURST_HOLD_MS;
+    mine.held = setTimeout(tell, Math.max(0, mine.until - Date.now()));
+  };
+  const unsubscribe = subscribe(slug, (kind) => {
+    for (const kinds of mine.readers.values()) kinds.push(kind);
+    clear(mine.quiet);
+    mine.quiet = setTimeout(over, BURST_QUIET_MS);
+    mine.longest ??= setTimeout(over, BURST_MAX_MS);
+  });
+  const stopWaiting = onReadsEnded(encodeURIComponent(slug), () => {
+    if (mine.held === null) return;
+    // a read may be followed by another that needs its answer: look again once it has started
+    clear(mine.held);
+    mine.held = setTimeout(() => {
+      mine.held = null;
+      over();
+    }, 0);
+  });
+  const mine: Bursts = {
+    readers: new Map(),
+    quiet: null,
+    longest: null,
+    held: null,
+    until: null,
+    leave: () => {
       unsubscribe();
-      if (quiet) clearTimeout(quiet);
-      if (longest) clearTimeout(longest);
-    };
-  }, [slug]);
+      stopWaiting();
+      clear(mine.quiet, mine.longest, mine.held);
+      if (bursts.get(slug) === mine) bursts.delete(slug);
+    },
+  };
+  bursts.set(slug, mine);
+  return mine;
 }
 
 /** Watch `slug`'s events; returns the unsubscribe. The stream closes with the last listener. */

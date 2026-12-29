@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { BURST_MAX_MS, BURST_QUIET_MS, RETRY_MS, STALE_MS, subscribe, useProjectBursts } from "./events";
+import { startRead } from "./data/reads";
+import { BURST_HOLD_MS, BURST_MAX_MS, BURST_QUIET_MS, RETRY_MS, STALE_MS, subscribe, useProjectBursts } from "./events";
 import { FakeEventSource } from "./setupTests";
 
 let visibility: DocumentVisibilityState = "visible";
@@ -157,5 +158,88 @@ describe("bursts of events told once (H14-3c)", () => {
     unmount();
     vi.advanceTimersByTime(BURST_MAX_MS);
     expect(burst).not.toHaveBeenCalled();
+  });
+});
+
+describe("a burst waits for the reads under way (#986)", () => {
+  function reader(slug = "demo") {
+    const told = vi.fn();
+    return { told, ...renderHook(() => useProjectBursts(slug, told)) };
+  }
+
+  it("is told when the last read ends, with all that came meanwhile, as one", () => {
+    const { told, unmount } = reader();
+    const ends = [startRead("demo"), startRead("demo")];
+    for (const kind of ["agent.run", "stage.submit", "job.done"]) {
+      FakeEventSource.emit(kind);
+      vi.advanceTimersByTime(BURST_MAX_MS + BURST_QUIET_MS);
+    }
+    ends[0]();
+    vi.advanceTimersByTime(0);
+    expect(told).not.toHaveBeenCalled();
+    ends[1]();
+    vi.advanceTimersByTime(0);
+    expect(told.mock.calls).toEqual([[["agent.run", "stage.submit", "job.done"]]]);
+    vi.advanceTimersByTime(BURST_HOLD_MS);
+    expect(told).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it("waits for a read that follows from the one that ended, and not for another review's", async () => {
+    const { told, unmount } = reader();
+    const other = startRead("other");
+    const first = startRead("demo");
+    FakeEventSource.emit("agent.run");
+    vi.advanceTimersByTime(BURST_QUIET_MS);
+    first();
+    const second = startRead("demo"); // the status is in: its draft is asked for
+    vi.advanceTimersByTime(0);
+    expect(told).not.toHaveBeenCalled();
+    second();
+    vi.advanceTimersByTime(0);
+    expect(told).toHaveBeenCalledTimes(1);
+    other();
+    unmount();
+  });
+
+  it("does not wait for ever for reads that do not end, or that never leave a gap", () => {
+    const { told, unmount } = reader();
+    let end = startRead("demo");
+    FakeEventSource.emit("agent.run");
+    vi.advanceTimersByTime(BURST_QUIET_MS);
+    for (let waited = 0; waited < BURST_HOLD_MS - 1000; waited += 1000) {
+      vi.advanceTimersByTime(1000);
+      end();
+      end = startRead("demo");
+    }
+    expect(told).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    expect(told).toHaveBeenCalledTimes(1);
+    end();
+    unmount();
+  });
+
+  it("tells every reader of a review at once, so one's reads do not hold up another", () => {
+    const a = reader();
+    const b = reader();
+    a.told.mockImplementation(() => void startRead("demo"));
+    FakeEventSource.emit("agent.run");
+    vi.advanceTimersByTime(BURST_QUIET_MS);
+    expect(a.told).toHaveBeenCalledTimes(1);
+    expect(b.told).toHaveBeenCalledTimes(1);
+    a.unmount();
+    b.unmount();
+    expect(FakeEventSource.live()).toHaveLength(0);
+  });
+
+  it("tells nobody who left while it waited", () => {
+    const { told, unmount } = reader();
+    const end = startRead("demo");
+    FakeEventSource.emit("agent.run");
+    vi.advanceTimersByTime(BURST_QUIET_MS);
+    unmount();
+    end();
+    vi.advanceTimersByTime(BURST_HOLD_MS);
+    expect(told).not.toHaveBeenCalled();
   });
 });

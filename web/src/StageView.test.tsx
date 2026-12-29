@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StageView from "./StageView";
 import { spentLabel } from "./stages";
 import type { ProjectStatus } from "./api";
+import * as reads from "./data/reads";
 import { FakeEventSource } from "./setupTests";
 import { stageTitle } from "./stages";
 
@@ -77,6 +78,13 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+/** Bursts of events do not wait for the reads under way, as once their wait is at its limit
+ * (BURST_HOLD_MS): the way two reads still come to overlap by events alone (#986). */
+function burstsDoNotWait() {
+  const spy = vi.spyOn(reads, "reading").mockReturnValue(false);
+  return () => spy.mockRestore(); // Vitest calls it after the test
+}
 
 describe("StageView", () => {
   it("shows where the project is and the latest protocol", async () => {
@@ -1302,6 +1310,7 @@ describe("StageView", () => {
   });
 
   describe("loads of the status that overlap (#887)", () => {
+    beforeEach(burstsDoNotWait);
     // CI runners are slower than a laptop: the waits here allow 3 s, as DirectionCards' do (#833)
     const WAIT = { timeout: 3000 };
     // Each load reads the status, then the checkpoint's draft. Once held, every draft read waits
@@ -1423,6 +1432,7 @@ describe("StageView", () => {
   });
 
   describe("overlapping reads of a past stage and the kept draft (#890)", () => {
+    beforeEach(burstsDoNotWait);
     it("shows the kept scoping draft that comes while a later read runs, and not one that comes after a later answer", async () => {
       const later = status({ checkpoint: "gather.upload", status: "drafting", protocol_version: 1 });
       const amended = PROTOCOL + "# amended in another tab\n";
@@ -1511,6 +1521,40 @@ describe("StageView", () => {
   });
 
   describe("quiet live updates (H14-3c)", () => {
+    it("reads the review once more, not once per burst, while a read is still unanswered (#986)", async () => {
+      let version = 1;
+      const held: (() => void)[] = [];
+      let hold = false;
+      mockApi((method, path) => {
+        if (method === "GET" && path === "/projects/demo") return [200, status({ status: "drafting", protocol_version: version })];
+        return [200, { slug: "demo", checkpoint: "scoping", document: "protocol", version: null }];
+      });
+      const answer = vi.mocked(fetch).getMockImplementation()!;
+      let asked = 0;
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        if (url !== "/api/projects/demo") return answer(url, init);
+        asked += 1;
+        if (hold) await new Promise<void>((resolve) => held.push(resolve));
+        return answer(url, init);
+      });
+      render(<StageView slug="demo" person="dana" />);
+      await screen.findByText("protocol v1");
+      hold = true;
+      asked = 0;
+      for (let burst = 0; burst < 5; burst += 1) {
+        act(() => FakeEventSource.emit("agent.run"));
+        await act(() => new Promise((resolve) => setTimeout(resolve, 300))); // past BURST_QUIET_MS
+      }
+      expect(asked).toBe(1); // five bursts: the first is being answered, the others wait as one
+      version = 2;
+      hold = false;
+      await act(async () => held.forEach((go) => go()));
+      expect(await screen.findByText("protocol v2")).toBeInTheDocument();
+      await waitFor(() => expect(asked).toBe(2));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+      expect(asked).toBe(2);
+    });
+
     it("reads the review once for a burst of events, not once per event", async () => {
       const at = status({ checkpoint: "gather.upload", status: "drafting" });
       mockApi((method, path) => {
