@@ -88,9 +88,17 @@ test("a review on a phone keeps most of the window for the work and never scroll
   await expect(page.getByRole("heading", { name: "Gather papers", level: 1 })).toBeVisible();
   // the header is one line that leaves the review's name room beside its buttons (#1038)
   const name = page.getByRole("navigation", { name: "Where you are" }).locator("[aria-current=page]");
-  expect((await box(name)).width).toBeGreaterThan(100);
-  expect((await box(page.locator(".app > header"))).height).toBeLessThan(72);
-  for (const control of ["Attempts", "Feedback", "Menu"]) await expect(page.getByRole("button", { name: control })).toBeInViewport({ ratio: 1 });
+  for (const width of [320, 360, PHONE.width]) {
+    await page.setViewportSize({ ...PHONE, width });
+    const feedback = (await box(page.getByRole("button", { name: "Feedback" }))).x;
+    const [title, attempts] = [await box(name), await box(page.getByRole("button", { name: "Attempts" }))];
+    expect(title.width, `the name at ${width}px`).toBeGreaterThan(100);
+    expect(title.x + title.width).toBeLessThanOrEqual(feedback);
+    expect(attempts.x + attempts.width, `Attempts at ${width}px`).toBeLessThanOrEqual(feedback);
+    expect((await box(page.locator(".app > header"))).height).toBeLessThan(72);
+    for (const control of ["Attempts", "Feedback", "Menu"]) await expect(page.getByRole("button", { name: control })).toBeInViewport({ ratio: 1 });
+    await expectNoSideways(page);
+  }
   const stages = page.getByRole("navigation", { name: "Review stages" });
   // every stage is in the window, not only the first ones
   for (const name of ["Project", "Scoping", "Gather", "Filter", "Review", "Synthesis"]) {

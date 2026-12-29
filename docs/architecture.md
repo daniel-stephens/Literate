@@ -812,7 +812,7 @@ too (logged as "session or membership gone") and the browser reconnects. The dia
 
 The web UI (`web/src/SignIn.tsx`, wrapping `App` in `main.tsx`) asks `/auth/me` one request at a
 time, so two answers never race to set the CSRF cookie, and shows either the log-in form or the app
-with a Log out button. When that first check finds no server (no answer, or a 5xx without a body:
+with Log out in its Menu. When that first check finds no server (no answer, or a 5xx without a body:
 `OFFLINE`), it asks again by itself after 1, 2, 4, 8, 15 and then every 30 seconds, not while the tab
 is hidden and at once when it is shown again (#1015); any other error waits for Try again. `api.ts` sends the token on every write and tells `SignIn` about any 401
 outside `/auth/`, unless the request was sent before the latest log-in or password change; when the event stream
