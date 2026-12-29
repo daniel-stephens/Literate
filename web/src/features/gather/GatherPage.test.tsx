@@ -219,8 +219,8 @@ describe("Gather page", () => {
     );
     await openGather();
     expect(await screen.findByText(/Approves the library of 2 papers/)).toBeInTheDocument();
-    // one way to approve, its own Next, with searching on too (H14-4)
-    expect(screen.getByText(/to approve it with your name; the agent then drafts a query for each database/)).toBeInTheDocument();
+    // one way to approve, its own Next, with searching on too (H14-4); the stage's guidance is
+    // upload-only whatever an older server says (#978), and this page's search steps go next
     expect(screen.queryByRole("group", { name: "Your decision" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Next: search the databases/ }));
     expect(await screen.findByText(/unexpected POST \/projects\/demo\/checkpoints\/gather.upload\/approve/)).toBeInTheDocument();
@@ -1117,7 +1117,7 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(screen.queryByRole("heading", { name: "Search" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Snowball" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Searches can use/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Papers come in by upload only: searching the databases is switched off/)).toBeInTheDocument();
+    expect(screen.getByText(/Upload the papers for this review below\. Papers come in by upload only\./)).toBeInTheDocument();
     const library = screen.getByRole("region", { name: "Your library" });
     expect(await within(library).findByText(/Drop your PDFs here, or use Add PDFs/)).toBeInTheDocument();
   });

@@ -24,7 +24,7 @@ export default function ProjectConfig({ slug, person, spent }: { slug: string; p
     loadServerConfig()
       .then((loaded) => {
         if (!current) return;
-        if (Array.isArray(loaded?.runtimes) && Array.isArray(loaded.connectors)) setServer(loaded);
+        if (Array.isArray(loaded?.runtimes)) setServer(loaded);
         else setError(OLD_SERVER);
       })
       .catch((err: ApiError) => {

@@ -2,7 +2,6 @@ import { CanWrite } from "../../access";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import DatabaseConnection from "./DatabaseConnection";
 import LlmConnection from "./LlmConnection";
 import ProjectConfig from "./ProjectConfig";
 import type { ReviewConfig, ServerConfig } from "../../api";
@@ -105,14 +104,12 @@ describe("ProjectConfig", () => {
     render(
       <>
         <LlmConnection slug="demo" person="dana" />
-        <DatabaseConnection slug="demo" person="dana" />
         <ProjectConfig slug="demo" person="dana" spent={2} />
       </>,
     );
-    // the Configuration panel and the databases bar have drawn from the server's config; the LLM
-    // bar's button is there whatever it says, so it only shows that bar is on the page
+    // the Configuration panel has drawn from the server's config; the LLM bar's button is there
+    // whatever it says, so it only shows that bar is on the page
     expect(await screen.findByText(/the server's default/)).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Manage…" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Change…" })).toBeInTheDocument();
     const asked = vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/config");
     expect(asked).toHaveLength(1);

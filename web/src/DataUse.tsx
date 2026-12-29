@@ -67,7 +67,7 @@ export default function DataUsePage() {
 }
 
 function Facts({ facts }: { facts: DataUse }) {
-  const { providers, stages, search, storage, policy } = facts;
+  const { providers, stages, storage, policy } = facts;
   return (
     <>
       <section aria-labelledby="data-use-policy">
@@ -116,27 +116,8 @@ function Facts({ facts }: { facts: DataUse }) {
 
       <section aria-labelledby="data-use-search">
         <h2 id="data-use-search">Searches</h2>
-        {!search.enabled ? (
-          <p>Searching is switched off on this server: no query is sent to any database.</p>
-        ) : search.databases.length === 0 ? (
-          <p>Searching is on, but no database can be reached from this server.</p>
-        ) : (
-          <>
-            <p>
-              A search sends its queries to these databases. Citation searching also sends OpenAlex and Semantic Scholar the identifiers
-              (DOI, arXiv or database id) of the papers in the library, uploaded ones included, so these services
-              can tell which papers are in the review. No paper's text is sent to them.
-            </p>
-            <p>The databases:</p>
-            <ul>
-              {search.databases.map((d) => (
-                <li key={d.name}>
-                  {d.name} at <code>{d.host}</code>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
+        {/* searching was taken out (#973, #974): nothing goes to a database, whatever an older server says */}
+        <p>Literate searches no database: papers come in by upload, and no query or paper identifier is sent to one.</p>
       </section>
 
       <section aria-labelledby="data-use-storage">

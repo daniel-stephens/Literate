@@ -279,7 +279,7 @@ describe("StageView", () => {
     expect(calls).toContainEqual(["POST", "/projects/demo/checkpoints/project/approve", { by: "dana" }]);
   });
 
-  it("shows no database panel on the Project page while searching is off (H2-16b)", async () => {
+  it("shows no database panel on the Project page, whatever an older server says about searching (#978)", async () => {
     for (const search of [true, false]) {
       mockApi((_method, path) => {
         if (path === "/projects/demo") return [200, status({ checkpoint: "project", search })];
@@ -291,8 +291,8 @@ describe("StageView", () => {
       });
       const { unmount } = render(<StageView slug="demo" person="dana" />);
       await screen.findByRole("heading", { level: 1, name: "Project settings" });
-      if (search) expect(await screen.findByRole("region", { name: "Databases" })).toBeInTheDocument();
-      else expect(screen.queryByRole("region", { name: "Databases" })).toBeNull();
+      await screen.findByRole("region", { name: "LLM connection" }); // the settings have drawn
+      expect(screen.queryByRole("region", { name: "Databases" })).toBeNull();
       unmount();
     }
   });
