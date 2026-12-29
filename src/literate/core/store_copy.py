@@ -86,11 +86,9 @@ def copy_project(
     write = write_version or _store_writer(target)
     counts = CopyCounts()
 
-    withdrawn = [
-        path
-        for path, _ in source.layout_files(["attachments"])
-        if path.startswith("attachments/withdrawn/")
-    ]
+    # attachments are small (notes and protocols the person gave the agents): read once, together
+    attachment_bytes = dict(source.layout_files(["attachments"]))
+    withdrawn = [path for path in attachment_bytes if path.startswith("attachments/withdrawn/")]
     if withdrawn:
         raise CopyError(
             "the project has withdrawn attachments, which the copy does not carry over yet: "
@@ -140,7 +138,6 @@ def copy_project(
         target.add_file(name, source.read_file(name))
         counts.files += 1
 
-    attachment_bytes = dict(source.layout_files(["attachments"]))
     for name in source.list_attachments():
         data = attachment_bytes.get(f"attachments/files/{name}")
         if data is None:

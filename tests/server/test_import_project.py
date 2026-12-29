@@ -15,7 +15,7 @@ from django.test import override_settings
 from literate.api.projects import status_view
 from literate.core.flowcounts import review_flow
 from literate.core.prisma import prisma_flow
-from literate.core.store import LOGS, DocumentKind, ProjectStore
+from literate.core.store import LOGS, REPORT_ARTIFACTS, DocumentKind, ProjectStore
 from literate.core.store_api import Store
 from tests.fixtures.searched_project import load_searched
 from tests.stages import test_appraisal
@@ -48,6 +48,16 @@ def _reads(store: Store) -> dict[str, Any]:
         "prisma": prisma_flow(store).model_dump(),
         "pages": {p: [x.model_dump() for x in store.read_pages(p)] for p in _with_text(store)},
         "files": {name: store.read_file(name) for name in store.list_files()},
+        "attachments": {
+            name: (store.read_attachment_text(name), dict(store.layout_files(["attachments"])))
+            for name in store.list_attachments()
+        },
+        "reports": {
+            name: store.read_report_artifact_bytes(name)
+            for name in sorted(REPORT_ARTIFACTS)
+            if store.report_artifact_info(name) is not None
+        },
+        "config": store.read_config_text(),
     }
 
 
@@ -79,6 +89,10 @@ def test_an_imported_project_reads_the_same(db: None, tmp_path: Path, which: str
     else:
         flow = test_appraisal.at_appraisal(tmp_path / "folders")
         flow.store.add_file("a.pdf", b"%PDF-1.4 the report of paper a")
+        # review of #982, R1-4: one of each record the fixtures lack
+        flow.store.add_attachment("guide.txt", b"screen for agents only", "screen for agents only")
+        flow.store.write_report_artifact("prisma.md", "# PRISMA\n4 records")
+        flow.store.write_config_text("runtime: fake\n")
         folder = tmp_path / "folders" / flow.store.slug
     source = ProjectStore.open(folder.parent, folder.name)
     files = tmp_path / "files"
@@ -89,6 +103,9 @@ def test_an_imported_project_reads_the_same(db: None, tmp_path: Path, which: str
     assert target.meta == source.meta  # the stage, its approvals and the creation time
     assert target.read_config_text() == source.read_config_text()
     assert f"Imported {source.slug} at {source.meta.current_stage}" in said
+    if which == "appraisal":  # the comparison above held these, not empty lists
+        assert _reads(target)["attachments"] and _reads(target)["reports"]
+        assert target.read_config_text() == "runtime: fake\n"
 
 
 def test_log_records_keep_their_times_and_actors(db: None, tmp_path: Path) -> None:
@@ -155,13 +172,11 @@ def test_a_failure_part_way_keeps_nothing(
     def add_file(self: PostgresStore, name: str, data: bytes) -> Any:
         calls.append(name)
         if len(calls) == 2:
-            from literate.core.store import StoreError
-
-            raise StoreError("the volume is full")
+            raise OSError(28, "No space left on device")
         return real(self, name, data)
 
     monkeypatch.setattr(PostgresStore, "add_file", add_file)
-    with pytest.raises(CommandError, match="nothing imported: the volume is full"):
+    with pytest.raises(CommandError, match="nothing imported: .*No space left on device"):
         _import(tmp_path / "folders" / "sys", files)
     assert not Project.objects.filter(slug="sys").exists()
     assert [p for p in files.rglob("*") if p.is_file()] == [earlier]
@@ -182,3 +197,27 @@ def test_a_folder_that_is_not_a_project_is_refused(db: None, tmp_path: Path) -> 
     (tmp_path / "folders" / "empty").mkdir(parents=True)
     with pytest.raises(CommandError, match="is not a project folder"):
         _import(tmp_path / "folders" / "empty", tmp_path / "files")
+
+
+def test_a_refused_import_leaves_another_imports_files_alone(
+    db: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #982, R1-2: an import refused for its slug takes nothing away under that slug's
+    folder, even bytes the project's own writer adds while it runs."""
+    from literate_server.store.postgres import PostgresStore
+
+    load_searched(tmp_path / "folders")
+    folder, files = tmp_path / "folders" / "demo", tmp_path / "files"
+    _import(folder, files)
+    real = PostgresStore.create.__func__  # type: ignore[attr-defined]
+    meanwhile = files / "demo" / "blobs" / "written-meanwhile"
+
+    def create(cls: type[PostgresStore], root: Path, slug: str, *args: Any) -> Any:
+        meanwhile.parent.mkdir(parents=True, exist_ok=True)
+        meanwhile.write_bytes(b"the live project's upload")  # while the second import runs
+        return real(cls, root, slug, *args)
+
+    monkeypatch.setattr(PostgresStore, "create", classmethod(create))
+    with pytest.raises(CommandError, match="already exists"):
+        _import(folder, files)
+    assert meanwhile.read_bytes() == b"the live project's upload"

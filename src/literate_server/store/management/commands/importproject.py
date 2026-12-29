@@ -6,10 +6,11 @@ Every record is read and written through the ``Store`` interface
 (:func:`literate.core.store_copy.copy_project`). The records keep their own times and actors;
 document versions keep the time the folder stored them, and the project its creation time. The
 import is all or nothing: one database transaction, and the bytes it wrote to the volume are
-removed if it fails. An existing slug is refused; ``--slug`` gives the project another. The
-calibration and spot-check samples are drawn in an order seeded by the slug
-(:mod:`literate.core.calibration`), so under another slug they can hold other papers: the
-command says so.
+taken away again if it fails (:meth:`PostgresStore.creating`), while the transaction still holds
+the slug, so a refused or failed import never touches another project's bytes. An existing
+slug is refused; ``--slug`` gives the project another. The calibration and spot-check samples
+are drawn in an order seeded by the slug (:mod:`literate.core.calibration`), so under another
+slug they can hold other papers: the command says so.
 ``--owner`` makes that user its owner; without it the project has no member and only superusers
 see it until ``addmember`` gives it one.
 """
@@ -55,33 +56,30 @@ def import_project(
     slug = slug or source.slug
     validate_slug(slug)
     meta = source.meta
-    before = PostgresStore.volume_files(root, slug)
-    try:
-        with transaction.atomic():
-            target = PostgresStore.create(
-                root, slug, meta.name, meta.review_type, meta.settings_bundle
+    with (
+        transaction.atomic(),
+        PostgresStore.creating(
+            root, slug, meta.name, meta.review_type, meta.settings_bundle
+        ) as target,
+    ):
+        project_id = m.Project.objects.get(slug=slug).pk
+
+        def write_version(
+            kind: DocumentKind, number: int, text: str, time: datetime | None
+        ) -> None:
+            # inserted with its time: the table is append-only, so it cannot be set later
+            fields: dict[str, Any] = {"created": time} if time is not None else {}
+            m.DocumentVersion.objects.create(
+                project_id=project_id, kind=kind, number=number, text=text, **fields
             )
-            project_id = m.Project.objects.get(slug=slug).pk
 
-            def write_version(
-                kind: DocumentKind, number: int, text: str, time: datetime | None
-            ) -> None:
-                # inserted with its time: the table is append-only, so it cannot be set later
-                fields: dict[str, Any] = {"created": time} if time is not None else {}
-                m.DocumentVersion.objects.create(
-                    project_id=project_id, kind=kind, number=number, text=text, **fields
-                )
-
-            counts = copy_project(source, target, write_version)
-            row = m.Project.objects.get(pk=project_id)
-            row.created = meta.created
-            row.meta = {**row.meta, "created": meta.created.isoformat()}
-            row.save(update_fields=["created", "meta"])
-            if owner is not None:
-                add_member(slug, owner, OWNER)
-    except BaseException:
-        PostgresStore.remove_files_since(root, slug, before)
-        raise
+        counts = copy_project(source, target, write_version)
+        row = m.Project.objects.get(pk=project_id)
+        row.created = meta.created
+        row.meta = {**row.meta, "created": meta.created.isoformat()}
+        row.save(update_fields=["created", "meta"])
+        if owner is not None:
+            add_member(slug, owner, OWNER)
     return PostgresStore.open(root, slug), counts
 
 
@@ -114,7 +112,11 @@ class Command(BaseCommand):
             )
         except ProjectNotFoundError as exc:
             raise CommandError(f"{folder} is not a project folder: {exc}") from None
-        except (StoreError, ValueError) as exc:
+        except (
+            StoreError,
+            ValueError,
+            OSError,
+        ) as exc:  # OSError: a full volume, an unreadable file
             raise CommandError(f"nothing imported: {exc}") from None
         record(
             "importproject",

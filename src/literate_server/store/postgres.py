@@ -22,7 +22,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from functools import partial
 from itertools import count
 from pathlib import Path, PurePosixPath
@@ -178,6 +179,25 @@ def _copy_rows(table: type[Model], source: int, target: int, **where: object) ->
     table.objects.bulk_create([table(project_id=target, **row) for row in rows], batch_size=500)
 
 
+def _volume_files(folder: Path) -> set[Path]:
+    """Every file under ``folder`` (none if it does not exist)."""
+    return {p for p in folder.rglob("*") if p.is_file()} if folder.is_dir() else set()
+
+
+def _discard_new_files(folder: Path, before: set[Path]) -> None:
+    """Take away the files under ``folder`` that are not in ``before``, then the folders left
+    empty; the files that were there before stay."""
+    for path in _volume_files(folder) - before:
+        path.unlink(missing_ok=True)
+    if not folder.is_dir():
+        return
+    for sub in sorted((p for p in folder.rglob("*") if p.is_dir()), reverse=True):
+        if not any(sub.iterdir()):
+            sub.rmdir()
+    if not any(folder.iterdir()):
+        folder.rmdir()
+
+
 def _sha256_of(path: Path) -> str:
     """The SHA-256 of a file's bytes, read in chunks."""
     with path.open("rb") as handle:
@@ -245,28 +265,30 @@ class PostgresStore:
             raise ProjectNotFoundError(f"no project {slug!r}") from exc
         return cls(root, project)
 
-    @staticmethod
-    def volume_files(root: Path, slug: str) -> set[Path]:
-        """Every file under project ``slug``'s folder of the volume ``root`` (none if it has no
-        folder): what :meth:`remove_files_since` keeps."""
-        folder = Path(root) / slug
-        return {p for p in folder.rglob("*") if p.is_file()} if folder.is_dir() else set()
-
-    @staticmethod
-    def remove_files_since(root: Path, slug: str, before: set[Path]) -> None:
-        """Remove the files written under ``slug``'s folder of the volume since ``before`` was
-        taken (:meth:`volume_files`), then the folders left empty: how an import that rolled back
-        leaves no bytes (#980). Files that were there before stay."""
-        folder = Path(root) / slug
-        for path in PostgresStore.volume_files(root, slug) - before:
-            path.unlink(missing_ok=True)
-        if not folder.is_dir():
-            return
-        for sub in sorted((p for p in folder.rglob("*") if p.is_dir()), reverse=True):
-            if not any(sub.iterdir()):
-                sub.rmdir()
-        if not any(folder.iterdir()):
-            folder.rmdir()
+    @classmethod
+    @contextmanager
+    def creating(
+        cls,
+        root: Path,
+        slug: str,
+        name: str,
+        review_type: str,
+        settings_bundle: str | None = None,
+    ) -> Iterator[PostgresStore]:
+        """:meth:`create` a project for a block that fills it, such as an import (#980): if the
+        block raises, the bytes written under the project's folder of the volume since it was
+        created are taken away again, and the error goes on. Run it inside the caller's
+        transaction, which then rolls the rows back while it still holds the slug, so no other
+        writer can have added bytes under that folder meanwhile. A slug already taken raises
+        :class:`ProjectExistsError` before anything is noted, and so takes nothing away.
+        """
+        store = cls.create(root, slug, name, review_type, settings_bundle)
+        before = _volume_files(Path(root) / slug)
+        try:
+            yield store
+        except BaseException:
+            _discard_new_files(Path(root) / slug, before)
+            raise
 
     def branch(self, name: str, by: str, note: str = "") -> PostgresStore:
         """Make an attempt (``Store.branch``) in one transaction: the attempt's slug is

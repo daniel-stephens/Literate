@@ -346,12 +346,16 @@ is changed.
 1. Copy the folder to the server, for example
    `rsync -a projects/<slug> ubuntu@<host>:~/import/`.
 2. On the server, copy it into the running web container and import it. The container does not
-   see the host's folders.
+   see the host's folders. Make the target folder first, or the copy lands its contents in
+   `/tmp/import` itself. The copy arrives owned by root, with the folder store's private file modes,
+   so hand it to the container's user (`literate`) before importing.
    ```bash
-   docker compose -f compose.prod.yaml --env-file .env.prod cp ~/import/<slug> web:/tmp/import/
-   docker compose -f compose.prod.yaml --env-file .env.prod exec -T web \
-     python -m literate_server importproject /tmp/import/<slug> --owner <username>
-   docker compose -f compose.prod.yaml --env-file .env.prod exec -T -u root web rm -rf /tmp/import
+   prod="docker compose -f compose.prod.yaml --env-file .env.prod"
+   $prod exec -T web mkdir -p /tmp/import
+   $prod cp ~/import/<slug> web:/tmp/import/
+   $prod exec -T -u root web chown -R literate /tmp/import
+   $prod exec -T web python -m literate_server importproject /tmp/import/<slug> --owner <username>
+   $prod exec -T -u root web rm -rf /tmp/import
    ```
    It prints the stage and what was copied (papers, files, document versions, log records).
    `--owner` needs an existing account (`adduser` first). Without it, only admins see the project
