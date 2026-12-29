@@ -94,8 +94,8 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
         <div>
           <h2>Not sure what to review yet?</h2>
           <p className="hint">
-            The agent can suggest a few directions, each with a suggested search. Say what interests you in the chat and press <strong>Explore</strong>, or start from
-            the project brief alone.
+            The agent can suggest a few directions, each with a suggested search. Say what interests
+            you in the chat and press <strong>Explore</strong>, or start from the project brief alone.
           </p>
         </div>
         <button type="button" className="secondary" disabled={busy || job !== null || held !== null} title={held ?? undefined} onClick={() => void explore()}>
