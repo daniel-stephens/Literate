@@ -421,10 +421,18 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(report.getByRole("heading", { name: "References (1)" })).toBeVisible();
   // the contents beside the report: a section opens at the top, and the list stays in view
   const contents = page.getByRole("navigation", { name: "In this report" });
+  await page.setViewportSize({ width: 1280, height: 480 }); // short, so the section starts off screen
+  const findings = report.locator("summary").filter({ hasText: /^Summary of findings/ });
+  await expect(findings).not.toBeInViewport();
   await contents.getByRole("button", { name: /^Summary of findings/ }).click();
-  await expect(report.locator("details[open] > summary")).toHaveText(/^Summary of findings/);
-  await expect(report.locator("details[open] > summary")).toBeInViewport();
+  await expect(findings).toBeInViewport({ ratio: 1 });
+  expect(await page.locator(".stage-scroll").evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
   await expect(contents).toBeInViewport();
+  const table = report.getByRole("table");
+  await expect(table.getByRole("row", { name: /^O1\. Accuracy on long documents One benchmark reports/ })).toBeVisible();
+  await expect(report).not.toContainText("|---");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expectFitsPhone(page); // the table scrolls in its own box
   // a citation's evidence takes the list's place at this width, and stands beside both on a wider one
   await contents.getByRole("button", { name: /^RQ1/ }).click();
   await report.locator("details[open] button.cite").first().click();
