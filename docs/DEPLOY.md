@@ -285,7 +285,8 @@ once everyone has entered their keys again.
 
 With `LITERATE_SERVER_MODELS=off`, the server runs no model of its own and never bills its operator
 (#990). Every agent run (scoping, chat, query help, screening, full text, review, appraisal,
-synthesis and the rest) uses the model connection the review's owner chose, on that owner's key.
+synthesis and the rest) uses the model connection the review's owner chose, on that owner's key,
+except a model check on Filter, which can name another of your own connections and bills your key.
 
 - The settings page offers none of the server's runtimes (OpenAI, Anthropic, local, the CLI ones).
 - The check of the server's own models is refused.

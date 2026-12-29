@@ -281,7 +281,7 @@ Caddy (HTTPS)  →  web: Django + django-ninja (ASGI), serves /api/* and the bui
   nothing deploys automatically.
 - **Bring your own model (#990).** `LITERATE_SERVER_MODELS=off` (the AWS server) runs no model of
   the server's own: every agent run uses the model connection the review's owner chose, on that
-  owner's key, or is refused (409, "add your own model under Model connections and choose it for
+  owner's key (a model check may name another of the caller's own connections), or is refused (409, "add your own model under Model connections and choose it for
   this review"). `GET /config` then lists no runtimes and says `server_models: false`. Whatever the
   mode, a connection never falls back to a server key or the server's default local address.
 - **Importing a folder review (#980).** `python -m literate_server importproject <folder>` copies a
