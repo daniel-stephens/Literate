@@ -210,10 +210,41 @@ describe("SearchQueries (#958)", () => {
   });
 
   it("shows nothing for an older server without the field, or a draft that went well (#1003)", async () => {
-    server({ [GET]: () => ({ data: WITH_PLAN }) });
+    for (const help of [WITH_PLAN, { ...WITH_PLAN, last_failure: null }]) {
+      server({ [GET]: () => ({ data: help }) });
+      const { unmount } = show();
+      const region = await panel();
+      expect(await within(region).findByText(QUERY)).toBeInTheDocument();
+      expect(within(region).queryByRole("alert")).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("does not show the old failure after a new draft went well, while the plan is read again (#1014 R1-1)", async () => {
+    let state = "running";
+    server({
+      [GET]: () => ({ data: { ...WITH_PLAN, last_failure: "max_turns: no answer" } }),
+      [RUN]: () => ({ code: 202, data: { job_id: "job-q" } }),
+      [JOB]: () => ({ data: state === "running" ? { job_id: "job-q", state } : { job_id: "job-q", state, result: { ok: true } } }),
+    });
+    // the first read carries the old failure; the read after the run is still on its way
+    const real = fetch;
+    let gets = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const read = url.endsWith("/query-help") && (init?.method ?? "GET") === "GET";
+        if (read && ++gets > 1) return new Promise<Response>(() => {});
+        return real(url, init);
+      }),
+    );
     show();
     const region = await panel();
-    expect(await within(region).findByText(QUERY)).toBeInTheDocument();
+    expect(await within(region).findByRole("alert")).toHaveTextContent("The last draft failed: max_turns: no answer");
+    await userEvent.click(within(region).getByRole("button", { name: "Revise the queries" }));
+    expect(await within(region).findByText(/The agent is writing a query/)).toBeInTheDocument();
+    state = "done";
+    await waitFor(() => expect(within(region).queryByText(/The agent is writing a query/)).not.toBeInTheDocument(), { timeout: 3000 });
     expect(within(region).queryByRole("alert")).not.toBeInTheDocument();
   });
 
