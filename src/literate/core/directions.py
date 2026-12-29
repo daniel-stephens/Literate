@@ -1,10 +1,13 @@
 """Directions a review could take, for a person who does not yet know what they want (H1-6).
 
 Before a protocol is drafted, the scoping agent may propose a few directions: each a review
-question, what it would find, who it helps and how wide it is, with a search query. Code then runs
-that query once as a pilot, so each direction shows a rough paper count and example papers. A
-directions version (``protocol/directions.vNNN.yaml``) is advice: choosing one starts a normal
-scoping draft with it; nothing here moves the stage.
+question, what it would find, who it helps and how wide it is, with a search query the person
+could start from. A directions version (``protocol/directions.vNNN.yaml``) is advice: choosing
+one starts a normal scoping draft with it; nothing here moves the stage.
+
+Until #974 code ran each direction's query once on a database as a pilot (:class:`Pilot`: a rough
+paper count and example papers). The connectors were taken out on 2026-12-28: a new direction has
+no pilot, and a direction stored with one still loads, its pilot read as it was written.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ class _Frozen(BaseModel):
 
 
 class Example(_Frozen):
-    """A paper the pilot search found, as the database gave it."""
+    """A paper a pilot search found, as the database gave it (stored before #974)."""
 
     id: str
     title: str
@@ -46,7 +49,10 @@ class Example(_Frozen):
 
 
 class Pilot(_Frozen):
-    """One search for a direction's query: total hits and first papers, or why it did not run."""
+    """One search for a direction's query: total hits and first papers, or why it did not run.
+
+    Only in directions stored before #974, which took the pilot searches out: read, never written.
+    """
 
     database: str | None = None
     total: int | None = Field(default=None, ge=0)
@@ -67,6 +73,7 @@ class Direction(_Frozen):
     scope: Scope
     query: Annotated[str, StringConstraints(min_length=1, max_length=500, pattern=r"\S")]
     pilot: Pilot | None = None
+    """The pilot search of a direction stored before #974; ``None`` in every new direction."""
 
 
 class Directions(_Frozen):
@@ -110,7 +117,7 @@ DIRECTIONS_OUTPUT_SCHEMA: dict[str, Any] = {
 
 
 def directions_from_output(output: Any, request: str) -> Directions:
-    """The agent's output as :class:`Directions`, without pilots yet.
+    """The agent's output as :class:`Directions` (no pilots: none is run since #974).
 
     Raises:
         DirectionsError: the output breaks :data:`DIRECTIONS_OUTPUT_SCHEMA` or the model.
@@ -164,5 +171,5 @@ def draft_request(direction: Direction) -> str:
         f"It should find: {direction.finds}\n"
         f"Useful for: {direction.helps}\n"
         f"Scope: {direction.scope}\n"
-        f"Pilot query the person saw counts for: {direction.query}"
+        f"Suggested search query: {direction.query}"
     )

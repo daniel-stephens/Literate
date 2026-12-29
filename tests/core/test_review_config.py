@@ -1,23 +1,21 @@
-"""A review's runtime, model, databases and budget: config.yaml, its events, how runs read it."""
+"""A review's runtime, model and budget: config.yaml, its events, how runs read it."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
+import yaml
 
-from literate.connectors.base import ConnectorUnavailableError
 from literate.core.machine import ApprovalError
 from literate.core.models import CostRecord
 from literate.core.review_config import (
     CONFIG_EVENT,
-    TURNED_OFF,
     ReviewConfig,
     ReviewConfigError,
     load_config,
     resolve_agent,
     review_budget,
-    review_connectors,
     runtime_options,
     save_config,
 )
@@ -30,16 +28,12 @@ def store(tmp_path: Path) -> ProjectStore:
 
 
 def test_no_file_is_the_server_default(store: ProjectStore) -> None:
-    assert load_config(store) == ReviewConfig(runtime=None, model=None, databases=None)
+    assert load_config(store) == ReviewConfig(runtime=None, model=None)
 
 
 def test_save_writes_the_file_and_an_event(store: ProjectStore) -> None:
-    saved = save_config(
-        store,
-        {"runtime": "openai", "model": " gpt-4.1 ", "databases": ["openalex", "arxiv", "arxiv"]},
-        by="dana",
-    )
-    assert saved == ReviewConfig(runtime="openai", model="gpt-4.1", databases=("arxiv", "openalex"))
+    saved = save_config(store, {"runtime": "openai", "model": " gpt-4.1 "}, by="dana")
+    assert saved == ReviewConfig(runtime="openai", model="gpt-4.1")
     assert load_config(ProjectStore.open(store.path.parent, "demo")) == saved
     event = store.read("events")[-1]
     assert event.kind == CONFIG_EVENT and event.by == "dana"
@@ -47,7 +41,7 @@ def test_save_writes_the_file_and_an_event(store: ProjectStore) -> None:
         "runtime": "openai",
         "model": "gpt-4.1",
         "base_url": None,
-        "databases": ["arxiv", "openalex"],
+        "databases": None,
         "connection": None,
         "budget_usd": None,
     }
@@ -61,7 +55,6 @@ def test_blank_values_are_the_default(store: ProjectStore) -> None:
     ("values", "message"),
     [
         ({"runtime": "gpt"}, "unknown runtime 'gpt'"),
-        ({"databases": ["arxiv", "jstor"]}, "unknown database jstor"),
         ({"temperature": 0}, "Extra inputs"),
     ],
 )
@@ -106,33 +99,20 @@ def test_resolve_agent(
     assert resolve_agent(config, *asked) == expected
 
 
-def test_turned_off_databases_are_unavailable(
-    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    built: list[str] = []
-
-    class Stub:
-        def close(self) -> None:
-            pass
-
-    def fake_connector_for(name: str) -> Stub:
-        built.append(name)
-        return Stub()
-
-    monkeypatch.setattr("literate.core.review_config.connector_for", fake_connector_for)
-    save_config(store, {"databases": ["arxiv"]}, by="dana")
-    provider = review_connectors(store)
-    with pytest.raises(ConnectorUnavailableError, match=TURNED_OFF):
-        provider("pubmed")
-    assert isinstance(provider("arxiv"), Stub)
-    assert built == ["arxiv"]  # a turned-off database is never built
+@pytest.mark.parametrize(
+    "databases", [["arxiv", "openalex"], ["jstor"], [], "arxiv", {"any": "shape"}, None]
+)
+def test_a_config_stored_with_databases_still_loads(store: ProjectStore, databases: object) -> None:
+    # #974: the connectors were taken out with no migration; the old value is read and ignored
+    store.write_config_text(yaml.safe_dump({"model": "gpt-4.1", "databases": databases}))
+    config = load_config(store)
+    assert config == ReviewConfig(model="gpt-4.1") and config.databases is None
 
 
-def test_every_database_when_none_chosen(
-    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: name)
-    assert review_connectors(store)("scopus") == "scopus"  # type: ignore[comparison-overlap]
+def test_databases_sent_with_a_change_are_ignored(store: ProjectStore) -> None:
+    saved = save_config(store, {"model": "gpt-4.1", "databases": ["jstor"]}, by="dana")
+    assert saved.databases is None
+    assert store.read("events")[-1].data["databases"] is None
 
 
 def test_a_local_address_is_an_http_url(store: ProjectStore) -> None:

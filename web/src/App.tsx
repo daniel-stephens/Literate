@@ -10,6 +10,7 @@ import Attempts, { AttemptOf, familyOrder } from "./features/project/Attempts";
 import ChatPanel from "./features/chat/ChatPanel";
 import { DataUseLink } from "./DataUse";
 import FeedbackButton from "./Feedback";
+import ChangePasswordButton from "./ChangePassword";
 import ModelConnectionsButton from "./features/project/ModelConnections";
 import { legacyHashRoute, linkProps, navigate, parseRoute, useRoute, type Route } from "./routes";
 import type { Session } from "./SignIn";
@@ -133,6 +134,7 @@ export default function App({ session }: { session?: Session }) {
             <DataUseLink project={slug} />
             <FeedbackButton project={slug} />
             <ModelConnectionsButton />
+            <ChangePasswordButton />
             {session.account.admin && <a href="/admin/">Admin</a>}
             <button type="button" onClick={session.logOut}>
               Log out

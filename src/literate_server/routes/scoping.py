@@ -107,7 +107,7 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
 
     @api.post("/projects/{slug}/checkpoints/scoping/explore", response={202: dict[str, Any]})
     def explore_job(request: HttpRequest, slug: str, body: ExploreIn) -> Status[dict[str, Any]]:
-        """Propose directions with pilot searches, as a background job; the stage does not move."""
+        """Propose directions with search queries, as a background job; the stage does not move."""
         return Status(202, routes.explore_job(ctx, slug, body))
 
     @api.get("/projects/{slug}/checkpoints/scoping/directions")

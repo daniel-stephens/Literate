@@ -12,7 +12,8 @@ from starlette.testclient import TestClient
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from tests.api.backends import ApiBackend
-from tests.stages.test_explore import Stub, _directions
+from tests.core.test_directions import STORED_WITH_PILOTS
+from tests.stages.test_explore import _directions
 from tests.stages.test_scoping import _output as scoping_output
 
 HUMAN = "dana"
@@ -32,7 +33,6 @@ class Factory:
 @pytest.fixture(autouse=True)
 def _env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LITERATE_RUNTIME", "fake")
-    monkeypatch.setattr("literate.core.review_config.connector_for", lambda name: Stub(name))
 
 
 @pytest.fixture
@@ -70,8 +70,8 @@ def test_explore_then_draft_a_direction(client: TestClient, factory: Factory) ->
     assert _wait(client, started.json()["job_id"])["result"]["ok"] is True
     found = client.get("/projects/demo/checkpoints/scoping/directions").json()
     assert found["version"] == 1 and found["request"] == "not sure"
-    assert found["directions"][0]["pilot"]["database"] == "openalex"
-    assert found["directions"][0]["pilot"]["total"] == 1000
+    assert found["directions"][0]["pilot"] is None  # no pilot search since #974
+    assert found["directions"][0]["query"]
     assert client.get("/projects/demo").json()["status"] == "not_started"  # advice only
 
     factory.turns = [FakeTurn.final(scoping_output())]
@@ -82,6 +82,18 @@ def test_explore_then_draft_a_direction(client: TestClient, factory: Factory) ->
     assert client.get("/projects/demo").json()["status"] == "awaiting_review"
     again = client.post("/projects/demo/checkpoints/scoping/directions/D1/draft", json={})
     assert again.status_code == 409  # a draft awaits review: send it back first
+
+
+def test_directions_stored_with_pilots_read_and_draft(
+    backend: ApiBackend, client: TestClient, factory: Factory
+) -> None:
+    backend.open("demo").write_version("directions", STORED_WITH_PILOTS)  # from before #974
+    found = client.get("/projects/demo/checkpoints/scoping/directions").json()
+    assert found["version"] == 1 and found["directions"][0]["pilot"]["total"] == 2000
+    factory.turns = [FakeTurn.final(scoping_output())]
+    drafted = client.post("/projects/demo/checkpoints/scoping/directions/D1/draft", json={})
+    assert drafted.status_code == 202
+    assert _wait(client, drafted.json()["job_id"])["result"]["protocol_version"] == 1
 
 
 def test_unknown_direction(client: TestClient, factory: Factory) -> None:

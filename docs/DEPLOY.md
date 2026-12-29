@@ -119,9 +119,6 @@ LITERATE_IMAGE=literate:prod
 LITERATE_ENV_FILE=.env.prod
 LITERATE_WEB_WORKERS=2
 LITERATE_WORKER_CONCURRENCY=2
-# Only lets Scoping's Explore pilot counts reach the databases (Gather no longer searches, #973)
-LITERATE_SEARCH=on
-
 POSTGRES_DB=literate
 POSTGRES_USER=literate
 POSTGRES_PASSWORD=<prod-db-password>
@@ -143,11 +140,6 @@ LITERATE_KEY_SECRET=<prod-key-secret>
 # API keys passed into both web and worker via env_file
 OPENAI_API_KEY=<key>
 # ANTHROPIC_API_KEY=<optional>
-# OPENALEX_EMAIL=<optional>
-# SEMANTIC_SCHOLAR_API_KEY=<optional>
-# PUBMED_API_KEY=<optional>
-# IEEE_API_KEY=<optional>
-# SCOPUS_API_KEY=<optional>
 ```
 
 ### `.env.staging`
@@ -156,9 +148,6 @@ LITERATE_IMAGE=literate:staging
 LITERATE_ENV_FILE=.env.staging
 LITERATE_WEB_WORKERS=2
 LITERATE_WORKER_CONCURRENCY=2
-# Only lets Scoping's Explore pilot counts reach the databases (Gather no longer searches, #973)
-LITERATE_SEARCH=on
-
 POSTGRES_DB=literate
 POSTGRES_USER=literate
 POSTGRES_PASSWORD=<staging-db-password>
@@ -170,13 +159,12 @@ DJANGO_ALLOWED_HOSTS=staging.<domain>
 OPENAI_API_KEY=<key>
 ```
 
-`LITERATE_SEARCH=on` now only lets Scoping's Explore run a one-query pilot count on the
-databases: Gather's search and citation-searching steps were taken out on 2026-12-28 (#973), and
-researchers import the export of each search they run themselves (query help drafts the queries).
-The pilots send a query, and no paper, to OpenAlex, arXiv, PubMed, Semantic Scholar or Crossref
-(the optional keys and `OPENALEX_EMAIL` above raise their rate limits); the "Where your papers go"
-page lists them. The connectors and this switch go in #974. Change it in the `.env` file and
-restart the web and worker services together.
+There is no database search setting any more: the server calls no bibliographic database. Gather's
+search and citation-searching steps (#973), then the connectors, Scoping's pilot counts and the
+`LITERATE_SEARCH` switch (#974), were taken out on 2026-12-28. Researchers run each search
+themselves (query help drafts the queries) and import its export. A `LITERATE_SEARCH` line or a
+database key (`OPENALEX_EMAIL`, `IEEE_API_KEY`, `SCOPUS_API_KEY` and the like) left in an `.env`
+file is ignored.
 
 ### `deploy/caddy/.env`
 ```bash
@@ -209,7 +197,8 @@ deletes that username's rows in the admin page
 action "Delete selected". Searching `user:<name>` alone is not enough: someone who mistyped five
 times is refused by the `pair:` rows. Without a browser, the same from the shell:
 `docker compose -f compose.prod.yaml --env-file .env.prod exec db psql -U literate -c "DELETE FROM login_failures WHERE key = 'user:<name in lower case>' OR starts_with(key, 'pair:<name in lower case>@')"`.
-The admin page's own log-in form is under the same limits and counts in the same rows.
+The admin page's own log-in form is under the same limits and counts in the same rows, and so does a
+wrong current password in **Change password**: five of them also refuse a log-in from that address.
 Everyone behind one network address (an office NAT) shares the per-address count: if that refuses
 people too often, raise `LITERATE_LOGIN_MAX_FAILURES_PER_ADDRESS`. Set these in the `.env` file only to change the defaults:
 
@@ -255,8 +244,8 @@ researchers that feedback may be emailed to the admin.
 The page "Where your papers go" (`/data-use`, linked from the header and the log-in page; its
 content needs a login) tells researchers where their papers and questions are sent. The server
 builds it from its own settings at each request: the model providers it can run with and their
-hosts (`OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` change them), what each stage sends, the
-databases searches go to (only with `LITERATE_SEARCH=on`), where files are kept, and two settings
+hosts (`OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` change them), what each stage sends, that no
+paper data and no query is sent to any database (#974), where files are kept, and two settings
 that exist only for this page. Before researchers get access, confirm your organisation's rules on
 sending unpublished material to a model provider and put them in `LITERATE_DATA_POLICY`
 (SPEC §7 release gates):
@@ -353,7 +342,8 @@ docker compose -f compose.staging.yaml --env-file .env.staging exec web \
 ```
 The command asks for the name and password; nothing is written to a file or the shell history.
 Add the other people with `python -m literate_server adduser <name>` in the same way (it asks for
-the password; `--admin` makes an admin).
+the password; `--admin` makes an admin). Each person can then choose their own password: **Change
+password** in the header, in the Menu on a narrow window.
 A person sees only the projects they are a member of (H12-2); whoever creates a project owns it,
 and admins see every project. To give someone a role in a project, or give an owner to a project
 made before members existed (only admins see those), run in the same way:
@@ -431,7 +421,8 @@ server passes `/admin` and `/static` on to Django, as it does `/api`.
 ### Who did what
 
 The server records who did what in its `activity` table (H12-4b): every write under `/api`, each
-log-in (success, failure, refusal; the admin page's too) and log-out, each `adduser` and
+log-in (success, failure, refusal; the admin page's too) and log-out, each password a person
+changes or fails to change (`password-changed`, `password-refused`), each `adduser` and
 `addmember`, and each change made in the admin page, with the time,
 the username, the client address, the project, the method and route and the status. Never a
 request body, a password, an API key or a paper's text. Read it in the admin page (above), or with

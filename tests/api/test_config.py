@@ -60,14 +60,7 @@ def test_reports_readiness_without_secret_values(monkeypatch: pytest.MonkeyPatch
     assert "gpt-4o-mini" in {m["id"] for m in openai_models}  # type: ignore[attr-defined]
     assert runtimes["codex"]["reason"] == "the codex CLI is not on PATH"
     assert runtimes["claude_agent_sdk"]["ready"] is False
-    connectors = _by_name(config["connectors"])
-    assert connectors["scopus"]["ready"] is True
-    assert connectors["ieee"] == {
-        "name": "ieee",
-        "ready": False,
-        "reason": "IEEE_API_KEY is not set",
-    }
-    assert connectors["arxiv"]["ready"] is True
+    assert config["connectors"] == []  # #974: always empty, a database key or not
     assert config["default_runtime"] == "openai"
     assert config["budget_usd"] == 25.0
     assert config["auto_approve"] is False
@@ -126,15 +119,3 @@ def test_the_server_reports_the_config_and_no_secret(
     password = urlsplit(database_url).password
     assert not database_url or database_url not in response.text  # unset under a plain pytest
     assert not password or f":{password}@" not in response.text
-
-
-def test_a_broken_connector_factory_is_a_problem_not_a_500(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def broken() -> object:
-        raise RuntimeError("factory bug")
-
-    monkeypatch.setattr("literate.api.config.available_connectors", broken)
-    config = server_config(which=lambda _: None, has_module=lambda _: False)
-    assert all(not c["ready"] for c in config["connectors"])
-    assert any("factory bug" in p for p in config["problems"])

@@ -160,7 +160,8 @@ describe("Synthesis page", () => {
     server(status("sent_back", { send_back_notes: ["cite the 2024 papers too"] }), REPORT);
     await open();
     expect(await screen.findByText("cite the 2024 papers too")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run again with your notes" })).toBeEnabled();
+    // the page is hidden, its buttons too, until all of it has loaded
+    expect(await screen.findByRole("button", { name: "Run again with your notes" })).toBeEnabled();
     expect(await screen.findByTestId("earlier-report")).toHaveTextContent("Report v2, the one you sent back");
   });
 

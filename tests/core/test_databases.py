@@ -6,7 +6,6 @@ import pytest
 from pydantic import ValidationError
 
 from literate.api.query_help import DraftQueries, QueryHelpEdit, QueryHelpView
-from literate.connectors.base import FACTORIES
 from literate.core.databases import DATABASES, database_label
 from literate.core.queryplan import QUERY_AGENT_OUTPUT_SCHEMA, Concept, PlannedQuery, QueryPlan
 
@@ -16,9 +15,22 @@ ASKED = (
 )  # fmt: skip
 
 
-def test_the_list_holds_every_database_asked_for_and_every_connector() -> None:
+CONNECTORS = (
+    "arxiv",
+    "pubmed",
+    "openalex",
+    "semantic_scholar",
+    "crossref",
+    "ieee",
+    "acm",
+    "scopus",
+)
+"""The databases the connectors searched (taken out in #974): plans stored with them still load."""
+
+
+def test_the_list_holds_every_database_asked_for_and_every_old_connector() -> None:
     assert set(ASKED) <= DATABASES.keys()
-    assert set(FACTORIES) <= DATABASES.keys()
+    assert set(CONNECTORS) <= DATABASES.keys()
     labels = [info.label for info in DATABASES.values()]
     assert len(set(labels)) == len(labels)
     for info in DATABASES.values():
@@ -52,11 +64,11 @@ def test_a_plan_may_hold_a_database_without_a_connector() -> None:
         plan.model_validate({**plan.model_dump(), "databases": ["scopus", "scopus"]})
 
 
-def test_gather_search_still_takes_only_connector_databases() -> None:
-    """The query-help databases do not reach gather.search's agent."""
+def test_the_agent_schema_takes_every_database() -> None:
+    """#974: no connector list is left; query help narrows the enum to the picked databases."""
     schema = QUERY_AGENT_OUTPUT_SCHEMA["properties"]["queries"]
-    assert schema["items"]["properties"]["database"]["enum"] == list(FACTORIES)
-    assert schema["maxItems"] == len(FACTORIES)
+    assert schema["items"]["properties"]["database"]["enum"] == list(DATABASES)
+    assert schema["maxItems"] == len(DATABASES)
 
 
 def test_the_route_bodies() -> None:

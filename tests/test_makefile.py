@@ -177,7 +177,9 @@ def test_docker_web_and_worker_get_the_keys_from_an_optional_env_file() -> None:
     assert not [line for line in lines if line and not line.startswith("#")]
     settings = [line[2:] for line in lines if re.fullmatch(r"# [A-Z_]+=", line)]
     names = {line.split("=")[0] for line in settings}
-    assert {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "IEEE_API_KEY", "OPENALEX_EMAIL"} <= names
+    assert {"OPENAI_API_KEY", "ANTHROPIC_API_KEY"} <= names
+    # the connectors were taken out (#974): no database key is offered any more
+    assert not names & {"IEEE_API_KEY", "SCOPUS_API_KEY", "OPENALEX_EMAIL", "PUBMED_API_KEY"}
     assert "LITERATE_WEB_DIR=/app/web/dist" in (ROOT / "Dockerfile").read_text()
 
 

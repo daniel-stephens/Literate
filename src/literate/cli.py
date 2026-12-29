@@ -57,14 +57,6 @@ from literate.eval_headtohead import DEFAULT_MAX_USD as H2H_MAX_USD
 from literate.eval_headtohead import run_repeated, run_screen
 from literate.eval_headtohead_extract import run_extract
 from literate.eval_pdfs import run_pdf_eval
-from literate.eval_replication import (
-    DEFAULT_MAX_USD,
-    DEFAULT_SAMPLE,
-    REVIEWS,
-    fetch_review,
-    run_replication,
-)
-from literate.eval_search import run_search_evals
 from literate.evaluation import (
     CLAIM_MARKS,
     EvalError,
@@ -234,7 +226,7 @@ def cmd_status(args: argparse.Namespace, out: Output) -> int:
     out.fact("send_back_notes", notes, f"send_back_notes: {len(notes)}")
     reason = machine.failure_reason()
     out.fact("failure_reason", reason, f"failure_reason: {reason or 'none'}")
-    # always off since searching was taken out (#973); the key stays, as in the API, until #974
+    # always off since searching was taken out (#973); the key stays, as in the API, until #978
     out.fact("search", False, "search: off (papers are uploaded or imported)")
     pending = [f"{key} {version}" for key, version in ProjectFlow(store).pending_merges()]
     out.fact(
@@ -1081,83 +1073,6 @@ def cmd_eval_features(args: argparse.Namespace, out: Output) -> int:
     return EXIT_FAILED
 
 
-def cmd_eval_search(args: argparse.Namespace, out: Output) -> int:
-    """Run the query-agent and gap-analysis evals and write their result as JSON (SPEC §6).
-    Exit 1 when the run stopped, the left-out perspective was not named or the gap not found."""
-    pdfs, runtime_for, preflight = _eval_inputs(args)
-    try:
-        result = run_search_evals(
-            _root(args),
-            pdfs,
-            Path(args.labels),
-            Path(args.protocol),
-            Path(args.topic),
-            runtime_for,
-            slug=args.slug,
-            model=args.model,
-            seed=args.seed,
-            preflight=preflight,
-        )
-    except EvalError as exc:
-        raise CliError(str(exc)) from exc
-    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
-    target = Path(args.out or f"eval/results/{stamp}-{args.slug}.json")
-    try:
-        write_result(result, target)
-    except OSError as exc:
-        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
-    query, gaps = result.query, result.gaps
-    out.fact("result", str(target))
-    out.fact("stopped", result.stopped)
-    out.fact("perspective_named", None if query is None else query.perspective_named)
-    out.fact("recall", None if query is None else query.recall)
-    out.fact("left_out_recall", None if query is None else query.left_out_recall)
-    out.fact("gap_found", None if gaps is None else gaps.gap_found)
-    out.fact("false_gaps", None if gaps is None else len(gaps.false_gaps))
-    out.fact("total_cost_usd", result.total_cost_usd)
-    if result.stopped is None and query and query.perspective_named and gaps and gaps.gap_found:
-        return EXIT_OK
-    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
-    return EXIT_FAILED
-
-
-def cmd_eval_replication(args: argparse.Namespace, out: Output) -> int:
-    """Run the replication eval on published reviews (SPEC §6) and write its result as JSON; with
-    ``--fetch``, only fetch the reviews' records. Exit 1 when the run stopped."""
-    folder, keys = Path(args.folder), [k for k in args.reviews.split(",") if k]
-    try:
-        if args.fetch:
-            for key in keys:
-                out.fact(key, str(fetch_review(key, folder)))
-            return EXIT_OK
-        runtime_for, preflight = _runtimes(args)
-        result = run_replication(
-            _root(args), folder, keys, runtime_for, slug=args.slug, model=args.model,
-            seed=args.seed, sample=args.sample, max_usd=args.max_usd, preflight=preflight,
-        )  # fmt: skip
-    except EvalError as exc:
-        raise CliError(str(exc)) from exc
-    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
-    target = Path(args.out or f"eval/results/{stamp}-{args.slug}.json")
-    try:
-        write_result(result, target)
-    except OSError as exc:
-        raise CliError(f"cannot write {target}: {exc.strerror or exc}") from exc
-    out.fact("result", str(target))
-    out.fact("stopped", result.stopped)
-    for review in result.reviews:
-        out.fact(review.key, review.shares.model_dump())
-        out.fact(f"{review.key}_matched", review.matched)
-        unjudged = None if review.unjudged is None else len(review.unjudged)
-        out.fact(f"{review.key}_unjudged", unjudged)  # None: the budget stopped the screening
-    out.fact("estimate_high_usd", result.estimate_high_usd)
-    out.fact("total_cost_usd", result.total_cost_usd)
-    if result.stopped is None:
-        return EXIT_OK
-    out.flush()  # the facts are the report of a failed run; main does not flush for exit 1
-    return EXIT_FAILED
-
-
 def cmd_eval_headtohead(args: argparse.Namespace, out: Output) -> int:
     """Run the head-to-head eval's ``screen`` or ``extract`` mode on a published review's answer
     key (SPEC §6) and write its result as JSON. Exit 1 when the run stopped."""
@@ -1721,35 +1636,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", default=None, help="result file (default eval/results/<date>-features.json)"
     )
     features.set_defaults(func=cmd_eval_features)
-
-    search = sub.add_parser(
-        "eval-search", help="evaluate the query agent and the gap analysis (live)"
-    )
-    search.add_argument("--papers", required=True, help="folder of benchmark PDFs")
-    search.add_argument("--labels", required=True, help="provisional filter labels (YAML)")
-    search.add_argument("--protocol", required=True, help="the protocol the agents read")
-    search.add_argument("--topic", default="eval/search.yaml", help="the topic left out (YAML)")
-    search.add_argument("--slug", default="eval-search", help="prefix of the new projects' slugs")
-    search.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
-    search.add_argument("--model", default=DEFAULT_MODEL, help=f"model (default {DEFAULT_MODEL})")
-    search.add_argument("--seed", type=int, default=0, help="seed of the agents' runs")
-    search.add_argument(
-        "--out", default=None, help="result file (default eval/results/<date>-<slug>.json)"
-    )
-    search.set_defaults(func=cmd_eval_search)
-
-    rep = sub.add_parser("eval-replication", help="replicate published reviews (live)")
-    rep.add_argument("--reviews", default=",".join(REVIEWS), help="comma-separated SYNERGY keys")
-    rep.add_argument("--folder", default="eval/replication", help="reviews' YAML and records")
-    rep.add_argument("--fetch", action="store_true", help="only fetch the records (network)")
-    rep.add_argument("--slug", default="eval-replication", help="prefix of the new projects")
-    rep.add_argument("--runtime", default=None, help="agent runtime (default: openai)")
-    rep.add_argument("--model", default=DEFAULT_MODEL, help=f"model (default {DEFAULT_MODEL})")
-    rep.add_argument("--seed", type=int, default=0, help="seed of the sample and the agents")
-    rep.add_argument("--sample", type=int, default=DEFAULT_SAMPLE, help="excluded records screened")
-    rep.add_argument("--max-usd", type=float, default=DEFAULT_MAX_USD, help="refuse above this")
-    rep.add_argument("--out", default=None, help="result file (default eval/results/…)")
-    rep.set_defaults(func=cmd_eval_replication)
 
     h2h = sub.add_parser("eval-headtohead", help="head to head on a published review (live)")
     h2h.add_argument(

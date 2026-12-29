@@ -12,13 +12,24 @@ jobs, routes and CLI commands (`approve-queries`, `gather.searches`, `gather.edi
 `ProjectFlow.approve("gather.upload")` always closes `gather.search` and `gather.snowball` as skipped
 (`_skip_searching`, a `gather.skipped` event with `literate.core.flow.SEARCH_REMOVED`) and refuses an
 empty library; `require_searching` refuses running either step with that reason (CLI exit 2, API
-409). Gather's search steps no longer read `LITERATE_SEARCH`; the connectors (Scoping's pilot
-searches) still do until #974 takes them out. The status and `GET /config` keep `search`, always
+409). The status and `GET /config` keep `search`, always
 `false`, for the web; `search_env` is gone. What old projects stored is read as before: query plans
 (`query_plan`), full and lookup runs, merges, snowball drafts, the PRISMA identification, the search
 strategy and checklist exports, and the checkpoint views. The sections below on pilot searches,
 the query agent, approving queries and snowballing describe that code as it was, for reading those
 records; `tests/fixtures/searched/` is such a project.
+
+**Connectors taken out (#974, 2026-12-28, the owner's request).** The `literate.connectors`
+package, `POST /config/connectors/check`, the `LITERATE_SEARCH` switch, Scoping's pilot searches
+(explore drafts directions with their suggested query and runs none) and the search evals
+(`literate.eval_search`, `literate.eval_replication`, `make eval-search`, `make eval-replication`)
+were deleted; the code is in git history at `8388c695`. `strip_doi` moved to
+`literate.core.dedupe`. Nothing calls a bibliographic database: `GET /api/data-use`'s `search` is
+always `{"enabled": false, "databases": [], "note": …}` saying no paper data and no query goes to
+any database. Kept for the web until #978: `GET /config`'s `connectors` (always `[]`) and `search`
+(always `false`), and the review config's `databases` (always `null`; a stored value is read and
+ignored, with no migration). A direction stored with a pilot still loads with it. The sections on
+connectors and the search evals below describe the code as it was.
 
 - Project store (`literate.core.store`, H0-2)
 - Stage machine (`literate.core.machine`, H0-3)
@@ -37,7 +48,7 @@ records; `tests/fixtures/searched/` is such a project.
 - Uploads and background jobs (`literate.core.jobs`, `literate.ingest.upload`, H2-1b)
 - HTTP API (`literate.api`, H1-4a; on Django since H10)
 - Web UI (`web/`, H1-5a)
-- Connectors (`literate.connectors`, H2-2)
+- Connectors (`literate.connectors`, H2-2) (taken out, #974)
 - Pilot searches (`literate.tools.search_tools`, H2-4a) (taken out, #973)
 - Query agent and query plan (`literate.stages.search`, `literate.core.queryplan`, H2-4b) (taken out, #973)
 - Citation export (`literate.export.citations`, H4-4 part 1)
@@ -792,10 +803,17 @@ account of its choosing) and Django's `login` gives a new session key and a new 
 when nobody is logged in. The event stream is a GET under the same auth, so `EventSource` sends the
 session cookie as any request does.
 
+`POST /auth/password` (`{current, new}`, #994) changes the caller's own password. A wrong current one is
+400 (a 401 would read as "logged out") and counts toward the log-in limits (429 over them); a new one
+that is the same or fails Django's validators is 400 with the reasons. `update_session_auth_hash` keeps
+this session; the others hold a hash of the old password, so Django refuses them, and an event stream
+open in one ends at its next re-check. This session gets a new key, so its own open stream ends then
+too (logged as "session or membership gone") and the browser reconnects. The dialog is `web/src/ChangePassword.tsx`.
+
 The web UI (`web/src/SignIn.tsx`, wrapping `App` in `main.tsx`) asks `/auth/me` one request at a
 time, so two answers never race to set the CSRF cookie, and shows either the log-in form or the app
 with a Log out button. `api.ts` sends the token on every write and tells `SignIn` about any 401
-outside `/auth/`, unless the request was sent before the latest log-in; when the event stream
+outside `/auth/`, unless the request was sent before the latest log-in or password change; when the event stream
 closes, `events.ts` makes one ordinary request so a 401 hidden by `EventSource` is told too. An
 `/auth/me` answer to a question asked before a log-in or log-out is ignored. When the session ends
 under the app, the form covers it and the app stays mounted, hidden and inert, so the same account
@@ -943,7 +961,8 @@ The `activity` app owns one table, `activity` (time, username or blank, client a
 `ratelimit.client_address` gives it, kind, project slug or blank, method, route as the API declares
 it, status). One middleware, `activity.record.RecordWrites` (after Django's authentication), records
 every POST, PUT, PATCH and DELETE under `/api` once the response is made: kind `write`, or `login`,
-`login-failed`, `login-refused` (429) and `logout` for the auth routes. It reads the session user
+`login-failed`, `login-refused` (429), `logout`, `password-changed` and `password-refused` for the auth
+routes. It reads the session user
 before the view (so a log-out still names who left) and never reads a body; the log-in route leaves
 the username it was given on the request, and a failure keeps it only when that account exists, so
 a password typed into the name field is never stored. `adduser` and `addmember` call
@@ -959,8 +978,9 @@ config, so it cannot go stale: the ready runtimes of `literate.api.config.server
 scripted fake excluded) with each one's host (`OPENAI_BASE_URL` or `literate.api.config`'s OpenAI
 address for `openai` and `codex`, `ANTHROPIC_BASE_URL` or its Anthropic address for `anthropic` and
 `claude_agent_sdk`, `LITERATE_LOCAL_BASE_URL` for `local`) and model names; what each stage sends
-(`data_use.STAGES`, a fact of the code); the databases that can run, each host taken from its
-connector module's own URL constant; `LITERATE_FILES_DIR`, the database's host and `BACKUP_BUCKET`;
+(`data_use.STAGES`, a fact of the code); that no paper data and no query is sent to any database
+(`data_use.NO_DATABASE`; before #974, the databases that could run, with their hosts);
+`LITERATE_FILES_DIR`, the database's host and `BACKUP_BUCKET`;
 and `LITERATE_DATA_POLICY` (text, or the path of a file) as is, or a "not written yet" line. Never
 a key or a URL's credentials. The web page is `web/src/DataUse.tsx`, served at `/data-use` outside
 `SignIn` (`main.tsx` picks it by path), so the log-in page can link to it; without a session it says
@@ -1340,7 +1360,7 @@ reopens, and re-reads, when shown); a stream with no message or ping for 45 s is
 stream whose server went away behind the dev proxy otherwise hangs and queues every later request;
 and a stream the browser gave up on (`readyState` CLOSED) is reopened after 2 s, doubling to 30 s.
 The stream closes with its last listener. Tests drive a stand-in `EventSource` (`web/src/setupTests.ts`).
-## Connectors (`literate.connectors`, H2-2)
+## Connectors (`literate.connectors`, H2-2) (taken out, #974)
 
 A `Connector` (`literate.connectors.base`) has a `name`, `search(query, limit)` and `get(source_id)`,
 and returns `PaperRecord`s normalised to the library's model: id `<source>-<source id>` (characters
@@ -2228,7 +2248,7 @@ finished. `literate eval-features --papers DIR --labels FILE --protocol FILE` (m
 exits 1 when the run stopped or a section failed. `make eval-features` runs it as `make eval` runs
 the eval; it is live, capped by `LITERATE_BUDGET_USD`, and never part of `make check`.
 
-## The search evals (`literate.eval_search`, `literate eval-search`, `make eval-search`, H13-13b)
+## The search evals (`literate.eval_search`, `literate eval-search`, `make eval-search`, H13-13b) (taken out, #974)
 
 `run_search_evals(root, pdfs, labels, protocol, topic_file, runtime_for, slug=, model=, seed=)`
 evaluates the query agent (H13-1) and the gap analysis (H13-2) by leaving one topic out on
@@ -2291,7 +2311,7 @@ are still scored. `literate eval-pdfs [--out FILE]` (`make eval-pdfs`) writes `P
 `eval/results/<UTC date>-pdfs.json` and exits 1 when a file that was read fails;
 `scripts/make_eval_pdfs.py [folder]` writes the fixtures and their truth to look at.
 
-## The replication eval (`literate.eval_replication`, `literate eval-replication`, `make eval-replication`, H13-13d)
+## The replication eval (`literate.eval_replication`, `literate eval-replication`, `make eval-replication`, H13-13d) (taken out, #974)
 
 `run_replication(root, folder, keys, runtime_for, slug=, model=, seed=, sample=, max_usd=)`
 measures, on published systematic reviews, the share of their included studies the app *finds*,

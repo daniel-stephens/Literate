@@ -11,7 +11,8 @@ until the window has passed:
 The count is rows of :class:`~literate_server.accounts.models.LoginFailure` in Postgres, so every
 web process sees the same count. A successful log-in clears the failures of its username at its
 address, not the username's total nor the address's, which run out with the window. The limits
-come from the settings (``LITERATE_LOGIN_*``, :mod:`literate_server.config`). An account is never
+come from the settings (``LITERATE_LOGIN_*``, :mod:`literate_server.config`). A wrong current
+password in ``POST /api/auth/password`` counts the same way (#994). An account is never
 locked: a refused attempt is not counted, so the window ends on its own.
 """
 
@@ -110,8 +111,8 @@ def clear(username: str, address: str) -> None:
     LoginFailure.objects.filter(key=_pair(username, address)).delete()
 
 
-def too_many(seconds: int) -> str:
-    """The message of a refused log-in, saying when to try again."""
+def too_many(seconds: int, what: str = "failed log-ins") -> str:
+    """The message of a refused attempt, saying when to try again."""
     minutes = math.ceil(seconds / 60)
     when = "in a minute" if minutes <= 1 else f"in {minutes} minutes"
-    return f"Too many failed log-ins: try again {when}."
+    return f"Too many {what}: try again {when}."

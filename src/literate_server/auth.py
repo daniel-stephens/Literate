@@ -9,7 +9,8 @@ but GET, HEAD, OPTIONS, TRACE) from a logged-in session also needs the CSRF toke
 CSRF cookie the log-in form needs, and answers 401 itself when nobody is logged in.
 
 Users are created by an admin (``python -m literate_server adduser`` or ``createsuperuser``); there
-is no sign-up. The ``by`` of a write is the session's user (:mod:`literate_server.actor`).
+is no sign-up. A person changes their own password with ``POST /api/auth/password`` (#994). The
+``by`` of a write is the session's user (:mod:`literate_server.actor`).
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from __future__ import annotations
 from typing import Any
 
 from django.contrib import auth
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.http import HttpRequest, JsonResponse
 from django.middleware.csrf import get_token
 from ninja import NinjaAPI, Schema, Status
@@ -30,6 +33,8 @@ from literate_server.activity.record import LOGIN_ATTEMPT
 NOT_LOGGED_IN = "Not logged in"
 CSRF_FAILED = "The page's security token is missing or stale: reload the page and try again"
 WRONG_LOGIN = "Wrong username or password"
+WRONG_CURRENT = "That is not your current password"
+SAME_PASSWORD = "The new password is the same as the current one"
 
 
 class NotLoggedInError(AuthenticationError):
@@ -65,13 +70,20 @@ class Credentials(Schema):
     password: str
 
 
+class PasswordChange(Schema):
+    """What the change-password dialog sends."""
+
+    current: str
+    new: str
+
+
 def _account(request: HttpRequest) -> dict[str, Any]:
     user = request.user
     return {"username": user.get_username(), "admin": bool(getattr(user, "is_superuser", False))}
 
 
 def register(api: NinjaAPI) -> None:
-    """Add ``/auth/login``, ``/auth/logout`` and ``/auth/me`` to ``api``."""
+    """Add ``/auth/login``, ``/auth/logout``, ``/auth/password`` and ``/auth/me`` to ``api``."""
 
     @api.post("/auth/login", auth=None, response={200: dict[str, Any]})
     def login(request: HttpRequest, body: Credentials) -> dict[str, Any] | JsonResponse:
@@ -100,6 +112,41 @@ def register(api: NinjaAPI) -> None:
     def logout(request: HttpRequest) -> dict[str, Any]:
         """End the session (its row is deleted, the cookie cleared)."""
         auth.logout(request)
+        return {}
+
+    @api.post("/auth/password", response={200: dict[str, Any]})
+    def change_password(
+        request: HttpRequest, body: PasswordChange
+    ) -> dict[str, Any] | JsonResponse:
+        """Set the caller's own password (#994): 400 with the reason, and nothing changed, when the
+        current one is wrong, or the new one is the same or fails Django's validators. A wrong
+        current password counts toward the log-in limits, and over them the answer is 429 with
+        ``Retry-After``. This session goes on; the person's other sessions are no longer logged in,
+        as each holds a hash of the old password."""
+        user = request.user
+        if not user.is_authenticated:  # LoggedIn has refused this already; for the type checker
+            raise NotLoggedInError()
+        username, address = user.get_username(), ratelimit.client_address(request)
+        wait = ratelimit.retry_after(username, address)
+        if wait is not None:
+            return JsonResponse(
+                {"detail": ratelimit.too_many(wait, "wrong passwords")},
+                status=429,
+                headers={"Retry-After": str(wait)},
+            )
+        if not user.check_password(body.current):
+            ratelimit.record_failure(username, address)
+            raise HttpError(400, WRONG_CURRENT)
+        ratelimit.clear(username, address)
+        if body.new == body.current:
+            raise HttpError(400, SAME_PASSWORD)
+        try:
+            validate_password(body.new, user)
+        except ValidationError as exc:
+            raise HttpError(400, " ".join(exc.messages)) from None
+        user.set_password(body.new)
+        user.save(update_fields=["password"])
+        auth.update_session_auth_hash(request, user)
         return {}
 
     @api.get("/auth/me", auth=None, response={200: dict[str, Any], 401: dict[str, str]})
