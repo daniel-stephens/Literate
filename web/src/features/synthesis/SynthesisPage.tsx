@@ -12,7 +12,7 @@ import Tabs, { TabPanel, tabId } from "../../components/Tabs";
 import CertaintyPanel from "./CertaintyPanel";
 import ReportDocument from "./ReportDocument";
 import ReportingDetails from "./ReportingDetails";
-import SynthesisPlanPanel from "./SynthesisPlanPanel";
+import SynthesisPlanPanel, { outdated } from "./SynthesisPlanPanel";
 import { CostEstimate } from "../../CostEstimate";
 import { useJob } from "../../useJob";
 import { useCanAct, useRunWait, READ_ONLY } from "../../access";
@@ -41,6 +41,7 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
   const [failed, setFailed] = useState<string | null>(null); // a run that did not start or stopped
   const error = failed ?? report.error;
   const [estimatedFor, setEstimatedFor] = useState<string | null>(null); // the review whose cost estimate has loaded
+  const [drawnFor, setDrawnFor] = useState<string | null>(null); // the review whose report has been on screen
   const [tab, setTab] = useState<{ slug: string; id: string } | null>(null);
 
   const current = status.checkpoint === "synthesis";
@@ -75,8 +76,10 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
   // Drawn once, or a late answer would push down what the person is reading (#964). A load that
   // failed counts too: its error is shown, and the rest of the page.
   const ready = (draft !== null || report.error !== null) && (plan !== null || planError !== null);
-  // the estimate stands above an earlier report, so it comes first (#975)
-  const estimated = !showRun || estimatedFor === slug;
+  // the estimate stands above an earlier report, so it comes first (#975); a report already on
+  // screen stays there when it is sent back, with its open sections and the person's place
+  const estimated = !showRun || estimatedFor === slug || drawnFor === slug;
+  if (ready && text !== null && !running && estimated && drawnFor !== slug) setDrawnFor(slug);
 
   // The report first; the plan while there is none and the plan holds it back. The tab the page
   // opened on is kept, not worked out again, or approving the plan would take the person off it (#1030).
@@ -203,14 +206,16 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
 const withState = (label: string, state: string | null) => (state === null ? label : `${label} · ${state}`);
 
 /** What the plan waits for, or that it is approved. */
-function planState({ latest, approved }: SynthesisPlanView): string {
-  if (latest === null) return "to draft";
-  return approved?.version === latest.version ? "approved" : "to approve";
+function planState(view: SynthesisPlanView): string {
+  if (view.latest === null) return "to draft";
+  if (view.approved?.version !== view.latest.version) return "to approve";
+  return outdated(view) ? "to draft again" : "approved";
 }
 
-/** Whether certainty is rated under the approved plan; null before there is one. */
-function certaintyState({ approved, certainty }: SynthesisPlanView): string | null {
-  if (approved === null) return null;
+/** Whether certainty is rated under the approved plan; null before there is one that fits. */
+function certaintyState(view: SynthesisPlanView): string | null {
+  const { approved, certainty } = view;
+  if (approved === null || outdated(view)) return null;
   if (certainty === null) return "to rate";
   return certainty.plan_version === approved.version ? "rated" : "to rate again";
 }

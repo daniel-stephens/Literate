@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "../../StageView";
+import SynthesisPage from "./SynthesisPage";
 import type { ProjectStatus } from "../../api";
 import { OWN_MODEL_NEEDED } from "../../access";
 import { withoutModelConnection } from "../../runHeld.testing";
@@ -150,6 +151,19 @@ describe("Synthesis page", () => {
     expect(screen.queryByRole("article", { name: "Report v2" })).toBeNull();
     arrive();
     expect(await screen.findByRole("article", { name: "Report v2" })).toBeInTheDocument();
+  });
+
+  it("keeps the report on screen when it is sent back, while the cost estimate loads (#975)", async () => {
+    server(status("awaiting_review"), REPORT);
+    const page = (state: ProjectStatus["status"], revision: number) => (
+      <SynthesisPage slug="demo" person="dana" status={status(state)} revision={revision} onChanged={() => {}} />
+    );
+    const { rerender } = render(page("awaiting_review", 0));
+    const report = await screen.findByRole("article", { name: "Report v2" });
+    hold("/cost-estimate?run=synthesis"); // it never comes
+    rerender(page("sent_back", 1));
+    expect(await screen.findByTestId("earlier-report")).toHaveTextContent("the one you sent back");
+    expect(screen.getByRole("article", { name: "Report v2" })).toBe(report); // the same one: nothing in it is lost
   });
 
   it("runs the agent from the page, with no terminal commands", async () => {

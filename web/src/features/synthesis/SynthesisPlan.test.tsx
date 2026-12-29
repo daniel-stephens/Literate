@@ -242,6 +242,19 @@ describe("Synthesis plan (systematic)", () => {
     expect(screen.getByRole("tab", { name: "Certainty · to rate" })).toBeInTheDocument();
   });
 
+  it("says that an approved plan the protocol has outgrown is to be drafted again, and why", async () => {
+    const why = "synthesis plan v1 no longer fits protocol v2 (outcomes in no group: O3); approve a new plan";
+    const state = { view: view({ blocked: why, latest: { version: 1, plan: PLAN }, approved: APPROVED }) };
+    server(state);
+    const { unmount } = render(<Page />);
+    expect(await within(await plan()).findByText(`${why}.`)).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Report", "Plan · to draft again", "Certainty", "Reporting details"]);
+    unmount();
+    state.view = { ...state.view, latest: { version: 2, plan: PLAN } }; // drafted: it waits for a person
+    render(<Page />);
+    expect(await screen.findByRole("tab", { name: "Plan · to approve" })).toBeInTheDocument();
+  });
+
   it("a newer unapproved version says which version is approved", async () => {
     server({ view: view({ blocked: null, latest: { version: 2, plan: PLAN }, approved: APPROVED }) });
     render(<Page />);
