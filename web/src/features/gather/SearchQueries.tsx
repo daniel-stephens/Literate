@@ -3,7 +3,7 @@
 // here. It is optional: nothing about it stops the library from being approved.
 import { useContext, useState } from "react";
 import { api, type HelpDatabase, type QueryPlan } from "../../api";
-import { Held, READ_ONLY, useCanAct, useRunWait } from "../../access";
+import { Held, READ_ONLY, Refused, useCanAct, useRunWait } from "../../access";
 import { useLoad } from "../../data/useLoad";
 import { useJob } from "../../useJob";
 import { Working } from "../../PaperUpload";
@@ -15,29 +15,42 @@ const MAX_REQUEST = 4000; // api/query_help.py DraftQueries.request
 interface Props {
   slug: string;
   person: string;
+  /** Where the review is: whether queries can be drafted follows it (go back, or someone's approval). */
+  checkpoint: string;
+  /** The draft running on the server, also one started before this page was opened. */
+  drafting?: string | null;
   /** A run started or ended: the review's status, with its running job, is read again. */
   onChanged: () => void;
   /** Take a query to the import form; absent when imports are not taken now. */
   onImport?: (search: SearchToImport) => void;
 }
 
-export default function SearchQueries({ slug, person, onChanged, onImport }: Props) {
+export default function SearchQueries({ slug, person, checkpoint, drafting = null, onChanged, onImport }: Props) {
   const held = useContext(Held); // a running job: the server refuses a draft until it ends
   const wait = useRunWait(); // that, or no model connection to run on (#995)
-  // read again when a job ends, also one started before the person came back to this page
-  const help = useLoad(`query-help:${slug}`, () => api.queryHelp(slug), { revision: held ?? "" });
+  const refused = useContext(Refused);
+  // read again when the review moves and when a job ends
+  const help = useLoad(`query-help:${slug}`, () => api.queryHelp(slug), { revision: `${checkpoint}:${held ?? ""}` });
   const [picked, setPicked] = useState<string[] | null>(null); // null: the saved plan's picks
   const [request, setRequest] = useState("");
   const [starting, setStarting] = useState(false);
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [job, setJob] = useState<{ id: string; mine: boolean } | null>(null);
+  const [followed, setFollowed] = useState<string | null>(null); // the last run taken up
   const [failed, setFailed] = useState<string | null>(null);
   const named = useCanAct(person);
   const error = failed ?? help.error;
 
-  useJob(slug, jobId, (message) => {
-    setJobId(null);
+  // take up a run this page did not start, so its end, and why it failed, are shown here too
+  if (drafting !== null && drafting !== followed) {
+    setFollowed(drafting);
+    setJob({ id: drafting, mine: false });
+    setFailed(null);
+  }
+
+  useJob(slug, job?.id ?? null, (message) => {
+    setJob(null);
     setFailed(message);
-    if (message === null) {
+    if (message === null && job?.mine) {
       setPicked(null);
       setRequest("");
     }
@@ -59,10 +72,13 @@ export default function SearchQueries({ slug, person, onChanged, onImport }: Pro
     setStarting(true); // one click, one run: each run spends budget and writes a version
     try {
       const chosen = databases.filter((d) => picks.includes(d.id)).map((d) => d.id);
-      setJobId((await api.draftQueries(slug, chosen, request.trim())).job_id);
+      const { job_id: id } = await api.draftQueries(slug, chosen, request.trim());
+      setFollowed(id);
+      setJob({ id, mine: true });
       onChanged();
     } catch (err) {
       setFailed((err as Error).message);
+      refused(err); // the review moved on, or another job started: read where it is
     } finally {
       setStarting(false);
     }
@@ -115,7 +131,7 @@ export default function SearchQueries({ slug, person, onChanged, onImport }: Pro
           {error}
         </p>
       )}
-      {jobId !== null ? (
+      {job !== null ? (
         <Working text="The agent is writing a query for each database… The run goes on if you leave this page." />
       ) : (
         saved === null && (
@@ -140,7 +156,7 @@ export default function SearchQueries({ slug, person, onChanged, onImport }: Pro
               <AboutQuery key={query.query} query={query} name={name} database={databases.find((d) => d.id === query.database)} onImport={onImport} />
             )}
           />
-          {jobId === null && form && (
+          {job === null && form && (
             <details className="source">
               <summary>Change the databases or ask for a revision</summary>
               {form}

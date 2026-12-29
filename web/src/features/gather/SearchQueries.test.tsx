@@ -1,4 +1,4 @@
-import { CanWrite, Held, OWN_MODEL_NEEDED, RunHeld } from "../../access";
+import { CanWrite, Held, OWN_MODEL_NEEDED, Refused, RunHeld } from "../../access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +58,7 @@ const JOB = "GET /projects/demo/jobs/job-q";
 afterEach(() => vi.unstubAllGlobals());
 
 const show = (props: Partial<Parameters<typeof SearchQueries>[0]> = {}) =>
-  render(<SearchQueries slug="demo" person="dana" onChanged={() => {}} {...props} />);
+  render(<SearchQueries slug="demo" person="dana" checkpoint="gather.upload" onChanged={() => {}} {...props} />);
 const panel = () => screen.findByRole("region", { name: "Search queries" });
 
 describe("SearchQueries (#958)", () => {
@@ -128,7 +128,7 @@ describe("SearchQueries (#958)", () => {
     const calls = server({ [GET]: () => ({ data }) });
     const at = (held: string | null) => (
       <Held.Provider value={held}>
-        <SearchQueries slug="demo" person="dana" onChanged={() => {}} />
+        <SearchQueries slug="demo" person="dana" checkpoint="gather.upload" onChanged={() => {}} />
       </Held.Provider>
     );
     const { rerender } = render(at("The agent is still working on this review."));
@@ -147,7 +147,7 @@ describe("SearchQueries (#958)", () => {
     const onImport = vi.fn();
     render(
       <RunHeld.Provider value={OWN_MODEL_NEEDED}>
-        <SearchQueries slug="demo" person="dana" onChanged={() => {}} onImport={onImport} />
+        <SearchQueries slug="demo" person="dana" checkpoint="gather.upload" onChanged={() => {}} onImport={onImport} />
       </RunHeld.Provider>,
     );
     const help = await panel();
@@ -172,11 +172,46 @@ describe("SearchQueries (#958)", () => {
     expect(within(region).queryByRole("button", { name: /Import results/ })).toBeNull();
   });
 
+  it("follows a run it did not start, says why it failed, and keeps what is typed here", async () => {
+    let state = "running";
+    server({
+      [GET]: () => ({ data: HELP }),
+      [JOB]: () => ({ data: state === "running" ? { job_id: "job-q", state } : { job_id: "job-q", state, error: "the budget is spent" } }),
+    });
+    const at = (drafting: string | null) => (
+      <SearchQueries slug="demo" person="dana" checkpoint="gather.upload" drafting={drafting} onChanged={() => {}} />
+    );
+    const { rerender } = render(at(null));
+    const region = await panel();
+    await userEvent.type(within(region).getByRole("textbox"), "English only");
+    rerender(at("job-q"));
+    expect(within(region).getByText(/The agent is writing a query/)).toBeInTheDocument();
+    state = "failed";
+    rerender(at(null)); // the status can say the run is over before this page has asked how it went
+    expect(await within(region).findByRole("alert", undefined, { timeout: 3000 })).toHaveTextContent("the budget is spent");
+    expect(within(region).getByRole("textbox")).toHaveValue("English only");
+  });
+
+  it("has the status read again when a draft is refused", async () => {
+    server({ [GET]: () => ({ data: HELP }), [RUN]: () => ({ code: 409, data: { detail: "a job is running" } }) });
+    const refused = vi.fn();
+    render(
+      <Refused.Provider value={refused}>
+        <SearchQueries slug="demo" person="dana" checkpoint="gather.upload" onChanged={() => {}} />
+      </Refused.Provider>,
+    );
+    const region = await panel();
+    await userEvent.click(within(region).getByRole("checkbox", { name: "Scopus" }));
+    await userEvent.click(within(region).getByRole("button", { name: "Draft the queries" }));
+    expect(await within(region).findByRole("alert")).toHaveTextContent("a job is running");
+    expect(refused).toHaveBeenCalledTimes(1);
+  });
+
   it("offers a read-only member no draft", async () => {
     server({ [GET]: () => ({ data: HELP }) });
     render(
       <CanWrite.Provider value={false}>
-        <SearchQueries slug="demo" person="rita" onChanged={() => {}} />
+        <SearchQueries slug="demo" person="rita" checkpoint="gather.upload" onChanged={() => {}} />
       </CanWrite.Provider>,
     );
     const region = await panel();
@@ -187,9 +222,9 @@ describe("SearchQueries (#958)", () => {
 
 describe("Search queries on the Gather page", () => {
   const STATUS = { slug: "demo", checkpoint: "gather.upload", status: "awaiting_review", papers: 3, done: false, search: false } as unknown as ProjectStatus;
-  const page = (held: string | null = null) => (
+  const page = (held: string | null = null, checkpoint = "gather.upload") => (
     <Held.Provider value={held}>
-      <GatherPage slug="demo" person="dana" status={STATUS} draft={null} onChanged={() => {}} onConfigure={() => {}} onWentBack={() => {}} />
+      <GatherPage slug="demo" person="dana" status={{ ...STATUS, checkpoint } as ProjectStatus} draft={null} onChanged={() => {}} onConfigure={() => {}} onWentBack={() => {}} />
     </Held.Provider>
   );
   const routes = {
@@ -197,6 +232,20 @@ describe("Search queries on the Gather page", () => {
     "GET /projects/demo/imports": () => ({ data: { imports: [], missing: [] } }),
     "GET /projects/demo/papers": () => ({ data: { papers: [] } }),
   };
+
+  it("offers the form after a go back to Upload, and takes it away when the library is approved (#963)", async () => {
+    let at = "filter";
+    const calls = server({ ...routes, [GET]: () => ({ data: { ...HELP, can_write: at === "gather.upload" } }) });
+    const { rerender } = render(page(null, at));
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/query-help"))).toBe(true));
+    expect(screen.queryByRole("region", { name: "Search queries" })).toBeNull();
+    at = "gather.upload";
+    rerender(page(null, at));
+    expect(await screen.findByRole("button", { name: "Draft the queries" })).toBeInTheDocument();
+    at = "filter";
+    rerender(page(null, at));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Search queries" })).toBeNull());
+  });
 
   it("takes a query to the import form", async () => {
     server(routes);

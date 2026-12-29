@@ -115,7 +115,14 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
   );
 
   const queries = (
-    <SearchQueries slug={slug} person={person} onChanged={onChanged} onImport={current === "gather.upload" ? setToImport : undefined} />
+    <SearchQueries
+      slug={slug}
+      person={person}
+      checkpoint={status.checkpoint}
+      drafting={status.job?.name === "draft queries" ? status.job.job_id : null}
+      onChanged={onChanged}
+      onImport={current === "gather.upload" ? setToImport : undefined}
+    />
   );
 
   if (!search) {
