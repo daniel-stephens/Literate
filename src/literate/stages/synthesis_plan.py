@@ -316,16 +316,19 @@ def override_certainty(
     Raises:
         DecisionError: ``by`` is not a person.
         CertaintyError: no certainty yet, no row for the outcome, or no reason.
-        TransitionError: synthesis is approved, or no plan is approved or the approved plan no
-            longer fits the protocol (#1033). Nothing is written.
+        TransitionError: synthesis is approved, no plan is approved, the approved plan no longer
+            fits the protocol, or the latest certainty was rated under another plan (#1033).
+            Nothing is written.
     """
     require_person(by)
     if StageMachine(store).is_done:
         raise TransitionError("synthesis is approved; certainty can no longer change")
-    _current_plan(store)
+    approved = _current_plan(store)
     found = cert.latest(store)
     if found is None:
         raise cert.CertaintyError("certainty is not rated yet")
+    if found[1].plan_version != approved.version:  # rated under an older plan: re-rate first
+        raise TransitionError(f"certainty is not rated under synthesis plan v{approved.version}")
     doc = cert.with_override(found[1], outcome_id, level, reason, by)
     version = store.write_version("certainty", cert.to_yaml(doc))
     report = refresh_report(store, adopted_protocol(store))

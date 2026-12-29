@@ -332,6 +332,18 @@ def test_certainty_is_refused_under_a_plan_that_no_longer_fits(flow: ProjectFlow
         override_certainty(flow.store, "O1", "low", "small samples", by=HUMAN)
     assert cert.latest(flow.store)[0] == 1  # type: ignore[index]
     assert len(flow.store.read("events")) == events
+    # a new plan approved, but certainty not rated under it yet: no override of the old rating
+    write_plan(
+        flow.store,
+        SynthesisPlan.model_validate(
+            _plan(groups=[{**_plan()["groups"][0], "outcome_ids": ["O1"]}])
+        ),
+        by=HUMAN,
+    )
+    approve_plan(flow.store, 2, by=HUMAN)
+    with pytest.raises(TransitionError, match="certainty is not rated under synthesis plan v2"):
+        override_certainty(flow.store, "O2", "low", "small samples", by=HUMAN)
+    assert cert.latest(flow.store)[0] == 1  # type: ignore[index]
 
 
 @pytest.mark.parametrize(
