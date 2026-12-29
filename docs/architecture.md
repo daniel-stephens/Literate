@@ -1304,6 +1304,14 @@ as before, and `DecisionSlot` (`Workbench.tsx`) says where; without a slot it is
 on Filter. While the page loads, `LoadingWork` keeps its room; Synthesis draws the report together with the plan,
 the certainty and the reporting details above it, once each has loaded or failed to.
 
+### Review, paper by paper (#1013)
+
+`PaperReview.tsx` draws the list of papers, the paper and its answers. The list and the drop-down are both in the
+page and `index.css` shows one of them, by the page's width (`.screen-page` is the container). `paperState` in
+`reviewView.ts` says what a paper waits for; it and `needsFirst` leave out a hidden calibration answer's failed
+quote check, which would otherwise be told by a word or by the paper's place. The order is kept until a paper
+starts to need the person, so a save moves nothing.
+
 ### The Search queries panel (#963)
 
 `web/src/features/gather/SearchQueries.tsx`, on the Gather page between Upload and Database exports, asks
