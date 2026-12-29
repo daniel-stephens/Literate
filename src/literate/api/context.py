@@ -48,7 +48,7 @@ from literate.ingest.upload import UploadError
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.connection import ConnectionFor
 from literate.runtime.cost import CostTracker
-from literate.runtime.select import runtime_name_from_env
+from literate.runtime.select import runtime_name_from_env, server_models_enabled
 
 
 class JobNotFoundError(LookupError):
@@ -63,7 +63,38 @@ class InputError(ValueError):
     """A request the API refuses as invalid input (422)."""
 
 
+OWN_MODEL = (
+    "This server runs only on your own model: add your own model under Model connections and"
+    " choose it for this review."
+)
+"""Why a run without a model connection is refused when the server runs no model of its own."""
+
+
+class OwnModelNeededError(Exception):
+    """A run, or a check of the server's own models, on a server that runs no model of its own
+    (``LITERATE_SERVER_MODELS=off``, #990): 409, saying to add a connection."""
+
+    def __init__(self, message: str = OWN_MODEL) -> None:
+        super().__init__(message)
+
+
+def require_server_models() -> None:
+    """Refuse when the server runs no model of its own (``LITERATE_SERVER_MODELS=off``).
+
+    Raises:
+        OwnModelNeededError: it is off.
+        InputError: the setting is neither on nor off.
+    """
+    try:
+        enabled = server_models_enabled()
+    except ValueError as exc:
+        raise InputError(str(exc)) from exc
+    if not enabled:
+        raise OwnModelNeededError
+
+
 ERROR_STATUS: dict[type[Exception], int] = {
+    OwnModelNeededError: 409,
     ProjectNotFoundError: 404,
     JobNotFoundError: 404,
     RecordNotFoundError: 404,
@@ -147,7 +178,11 @@ def runtime_chooser(
     whatever the config names; the route has checked that it is the caller's own.
 
     ``check_address`` (the server's) refuses a ``local`` address in the config that may not be
-    called from the server (H13-6a2, ``decisions/608.md``); it raises ``ValueError``."""
+    called from the server (H13-6a2, ``decisions/608.md``); it raises ``ValueError``.
+
+    With ``LITERATE_SERVER_MODELS=off`` (#990) only a connection can run: a review without one,
+    or a request naming a runtime or model of the server's, raises :class:`OwnModelNeededError`
+    (409). A connection never falls back to a server key (:meth:`ModelConnection.options`)."""
 
     def runtime_for(
         store: Store, name: str | None, model: str | None, connection: int | None = None
@@ -173,6 +208,8 @@ def runtime_chooser(
             except (ValueError, RuntimeConfigError) as exc:
                 raise InputError(f"cannot start the connection {found.name!r}: {exc}") from exc
             return tracker, runtime, found.model
+        # no connection: only the server's own runtimes are left, which may be turned off (#990)
+        require_server_models()
         try:
             chosen = name or runtime_name_from_env()
             tracker = CostTracker(store, budget_usd=review_budget(config))

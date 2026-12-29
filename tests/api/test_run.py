@@ -108,7 +108,8 @@ def test_run_scoping_as_a_job(
     assert job["result"]["ok"] is True and job["result"]["protocol_version"] == 1
     assert job["result"]["stop_reason"] == "completed"
     assert client.get("/projects/demo").json()["status"] == "awaiting_review"
-    assert factory.asked == ["fake", "fake"]  # the route checks the choice; the job builds its own
+    # the route and start_job (#990) check the choice; the job builds its own
+    assert factory.asked == ["fake", "fake", "fake"]
     kinds = [e.kind for e in backend.open("demo").read("events")]
     assert "job.queued" in kinds and "job.done" in kinds and "agent.run" in kinds
 

@@ -26,7 +26,7 @@ from typing import Any, Literal
 import httpx2
 from pydantic import BaseModel, Field, field_validator
 
-from literate.api.context import ApiContext, InputError, refuse_nul
+from literate.api.context import ApiContext, InputError, refuse_nul, require_server_models
 from literate.api.projects import HumanAction
 from literate.core.cost_estimate import RUNS, estimate_run
 from literate.core.machine import auto_approve_enabled
@@ -55,7 +55,12 @@ from literate.runtime.cost import (
     budget_from_env,
 )
 from literate.runtime.scripted import script_reason
-from literate.runtime.select import RUNTIME_ENV, RUNTIME_NAMES, runtime_name_from_env
+from literate.runtime.select import (
+    RUNTIME_ENV,
+    RUNTIME_NAMES,
+    runtime_name_from_env,
+    server_models_enabled,
+)
 
 Which = Callable[[str], str | None]
 """Finds a program on ``PATH`` (:func:`shutil.which`); tests pass their own."""
@@ -142,8 +147,20 @@ def server_config(
         budget = None
         problems.append(str(exc))
 
+    try:
+        server_models = server_models_enabled()
+    except ValueError as exc:
+        server_models = False  # an unreadable switch offers nothing: say what to fix
+        problems.append(str(exc))
+    if not server_models:
+        default_runtime = None
     return {
-        "runtimes": [_runtime(name, which, has_module) for name in RUNTIME_NAMES],
+        # off (#990): the server runs no model of its own, so none is offered; runs use the
+        # review's model connection
+        "runtimes": [_runtime(n, which, has_module) for n in RUNTIME_NAMES]
+        if server_models
+        else [],
+        "server_models": server_models,
         "default_runtime": default_runtime,
         "runtime_env": RUNTIME_ENV,
         "budget_usd": budget,
@@ -335,6 +352,7 @@ def llm_check(body: LlmCheckIn) -> dict[str, Any]:
     """``POST /config/llm/check``: ask an LLM provider for its models (is the connection active,
     is the model there). Blocking: an async server runs it off its event loop."""
     refuse_nul(body)
+    require_server_models()  # it asks with the server's own keys (#990)
     return check_llm(body.runtime, body.model, body.base_url)
 
 
@@ -385,6 +403,7 @@ def cost_estimate(ctx: ApiContext, slug: str, run: str, size: int | None = None)
             return _connection_estimate(
                 ctx, store, run, config.connection, review_budget(config), size
             )
+        require_server_models()  # no estimate on a server model that would refuse the run (#990)
         name, model = resolve_agent(config, None, None)
         name = name or runtime_name_from_env()
         tracker = CostTracker(store, budget_usd=review_budget(config))

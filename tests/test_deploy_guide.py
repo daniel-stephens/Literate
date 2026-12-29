@@ -113,8 +113,12 @@ def test_the_env_files_shown_satisfy_the_servers_settings() -> None:
         environ["DATABASE_URL"] = "postgres://literate:x@db:5432/literate"
         assert load(environ).env == env
         # placeholders only: nothing that looks like a real secret is written in the guide
-        for key in ("POSTGRES_PASSWORD", "DJANGO_SECRET_KEY", "OPENAI_API_KEY"):
+        for key in ("POSTGRES_PASSWORD", "DJANGO_SECRET_KEY"):
             assert re.fullmatch(r"<[a-z-]+>", shown[key]), key
+        if name == ".env.prod":  # the server bills no one: own models only, no server key (#990)
+            assert shown["LITERATE_SERVER_MODELS"] == "off" and "OPENAI_API_KEY" not in shown
+        else:
+            assert re.fullmatch(r"<[a-z-]+>", shown["OPENAI_API_KEY"]), name
 
 
 def test_the_password_advice_is_url_safe() -> None:
