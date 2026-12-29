@@ -149,8 +149,6 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
   gap: 1.25rem;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap; /* a narrow window: the account group goes under the name, and its buttons wrap */
-  row-gap: 0.4rem;
   width: 100%;
   padding: 0.6rem 1.25rem;
   background: var(--frame);
@@ -170,12 +168,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 }
 .app > header > .account button:hover:not(:disabled), .crumbs .attempts-button.secondary:hover:not(:disabled) { background: var(--frame-pill); border-color: var(--frame-soft); }
 
-/* logins (H12-1): who is logged in, and the log-in page shown without a session */
-.account { flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.4rem 0.6rem; color: var(--frame-soft); font-size: 0.875rem; white-space: nowrap; }
-.account strong { color: var(--frame-text); }
-/* phone.css puts these behind the Menu button in a narrow window */
-.account-items { display: contents; }
-.account > .menu-button { display: none; }
+/* logins (H12-1): the log-in page shown without a session; who is logged in is AccountMenu.css */
 /* the app inside the session wrapper keeps the full height (hidden under the form while logged out) */
 /* #root is a column: a banner above the app (a log-out that failed) takes its own height and the
    app the rest, so the app's bottom is never pushed out of the window (#537) */
@@ -193,8 +186,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .sign-in-form label { display: grid; gap: 0.3rem; font-weight: 600; }
 .sign-in-form .error, .sign-in-form .hint { margin: 0; }
 
-/* the basis covers the logo, the name's least width and Attempts, so the header wraps before they collide */
-.crumbs { flex: 1 1 24rem; display: flex; align-items: center; gap: 1.25rem; min-width: 0; }
+.crumbs { flex: 1 1 0; display: flex; align-items: center; gap: 1.25rem; min-width: 0; }
 .app > header .brand { display: flex; align-items: center; gap: 0.5rem; font-size: 1.05rem; font-weight: 700; color: var(--frame-text); text-decoration: none; }
 .logo {
   width: 1.6rem;

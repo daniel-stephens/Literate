@@ -812,7 +812,7 @@ too (logged as "session or membership gone") and the browser reconnects. The dia
 
 The web UI (`web/src/SignIn.tsx`, wrapping `App` in `main.tsx`) asks `/auth/me` one request at a
 time, so two answers never race to set the CSRF cookie, and shows either the log-in form or the app
-with a Log out button. When that first check finds no server (no answer, or a 5xx without a body:
+with Log out in its Menu. When that first check finds no server (no answer, or a 5xx without a body:
 `OFFLINE`), it asks again by itself after 1, 2, 4, 8, 15 and then every 30 seconds, not while the tab
 is hidden and at once when it is shown again (#1015); any other error waits for Try again. `api.ts` sends the token on every write and tells `SignIn` about any 401
 outside `/auth/`, unless the request was sent before the latest log-in or password change; when the event stream
@@ -1350,9 +1350,9 @@ and 7 after.
 
 ### Small screens (#981)
 
-`web/src/phone.css`, imported last by `App.tsx`, holds the rules for a narrow window. Under 880 px the
-header is one line and the account's controls are behind a Menu button (`components/AccountMenu.tsx`:
-the same elements as in a wide window, where the button is not shown). At 640 px and under, a phone, the
+`web/src/phone.css`, imported last by `App.tsx`, holds the rules for a narrow window. The header is one
+line at every width, with the account's controls behind a Menu button (`components/AccountMenu.tsx`,
+#1038) and Feedback beside it; over 880 px the username shows too. At 640 px and under, a phone, the
 work goes from edge to edge, the stages row shows every mark with only the open stage's name, and the
 decision ends the page instead of staying over it. `web/e2e/phone.e2e.ts` walks this at 390x844.
 

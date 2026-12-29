@@ -129,7 +129,7 @@ describe("SignIn", () => {
     await userEvent.type(screen.getByLabelText("Password"), "right password");
     await userEvent.click(screen.getByRole("button", { name: "Log in" }));
     expect(await screen.findByRole("button", { name: "Log out" })).toBeInTheDocument();
-    expect(screen.getByText("dana")).toBeInTheDocument();
+    expect(screen.getByText("dana", { selector: "strong" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Your name")).not.toBeInTheDocument(); // the account is the person (H12-3)
     expect(calls.find((c) => c.path === "/auth/login")?.csrf).toBe("token-1");
 

@@ -191,9 +191,8 @@ docker compose -f compose.dev.yaml exec web python -m literate_server adduser da
 else asks at the terminal; it never prints it. Passwords need 12 characters or more and may not be
 common or all digits. (`make server` and the commands above need `DATABASE_URL`: `make server` sets
 it; otherwise `export DATABASE_URL=$(scripts/dev-db.sh)` first.) The web UI shows a log-in page
-until someone logs in (or after the session ends), and a Log out button in its header. A logged-in
-person changes their own password with **Change password** in the header (in the Menu on a narrow
-window); their other sessions are then logged out. Sessions last two weeks; the
+until someone logs in (or after the session ends), and **Log out** in the header's Menu. A logged-in
+person changes their own password with **Change password**, in the same Menu; their other sessions are then logged out. Sessions last two weeks; the
 session cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` outside `dev`. Writes need the CSRF
 token: `GET /api/auth/me` sets the `csrftoken` cookie and a write sends it back as `X-CSRFToken`. Behind a proxy the browser's origin
 must match the `Host` the server sees (Caddy passes it through); otherwise list the site in
