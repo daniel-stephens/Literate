@@ -1,14 +1,16 @@
 // A query plan (H2-14, H13-1c): its concepts and keywords, a query for each database and what they
-// leave out, read or edited. The open edits are held by the caller. Used by Gather's search step.
+// leave out, read or edited. The open edits are held by the caller. Used by Gather's search step and
+// by query help (SearchQueries.tsx).
+import type { ReactNode } from "react";
 import type { PlanEdit, QueryPlan } from "../../api";
 import { CONNECTOR_LABEL, connectorLabel } from "../../reviewConfig";
 
 /** The names of a plan's queries: "arXiv query", and "arXiv query 2" for a database's second. */
-function queryNames(queries: { database: string }[]): string[] {
+function queryNames(queries: { database: string }[], label: (database: string) => string): string[] {
   const seen: Record<string, number> = {};
   return queries.map((q) => {
     seen[q.database] = (seen[q.database] ?? 0) + 1;
-    return `${connectorLabel(q.database)} query${seen[q.database] > 1 ? ` ${seen[q.database]}` : ""}`;
+    return `${label(q.database)} query${seen[q.database] > 1 ? ` ${seen[q.database]}` : ""}`;
   });
 }
 
@@ -45,7 +47,19 @@ interface PlanEditing {
  * The plan. With ``edit`` (H2-14, H13-1c) the person can change the keywords, edit, add and remove
  * queries, and save every pending change at once; the server checks the queries again.
  */
-export function PlanView({ plan, edit }: { plan: QueryPlan; edit?: PlanEditing }) {
+export function PlanView({
+  plan,
+  edit,
+  label = connectorLabel,
+  about,
+}: {
+  plan: QueryPlan;
+  edit?: PlanEditing;
+  /** What a database is called. */
+  label?: (database: string) => string;
+  /** What to show under a query; `name` tells it from the others ("Scopus query 2"). */
+  about?: (query: QueryPlan["queries"][number], name: string) => ReactNode;
+}) {
   const value = edit?.draft ?? NO_EDITS;
   const { drafts, removed, added, concepts } = value;
   const change = (part: Partial<PlanDraft>) => edit?.setDraft({ ...value, ...part });
@@ -53,7 +67,7 @@ export function PlanView({ plan, edit }: { plan: QueryPlan; edit?: PlanEditing }
   const setRemoved = (next: number[]) => change({ removed: next });
   const setAdded = (next: PlanDraft["added"]) => change({ added: next });
   const setConcepts = (next: ConceptDraft[] | null) => change({ concepts: next });
-  const names = queryNames(plan.queries);
+  const names = queryNames(plan.queries, label);
   const kept = plan.queries.length - removed.length;
   const changed = plan.queries
     .map((q, i) => ({ database: q.database, query: drafts[i], was: q.query, index: i }))
@@ -136,7 +150,7 @@ export function PlanView({ plan, edit }: { plan: QueryPlan; edit?: PlanEditing }
           return (
             <li key={i} className={gone ? "query-removed" : undefined}>
               <div className="query-head">
-                <strong>{connectorLabel(q.database)}</strong>
+                <strong>{label(q.database)}</strong>
                 {q.check && <PilotLine check={q.check} />}
                 {edit && !editing && !gone && (
                   <button
@@ -178,6 +192,7 @@ export function PlanView({ plan, edit }: { plan: QueryPlan; edit?: PlanEditing }
                 <code className="query">{q.query}</code>
               )}
               {q.rationale && <p className="hint">{q.rationale}</p>}
+              {about?.(q, names[i])}
             </li>
           );
         })}

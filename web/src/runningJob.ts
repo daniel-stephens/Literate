@@ -12,6 +12,8 @@ export function runningNote(job: RunningJob): string {
       return "The agent is still exploring directions.";
     case "try the criteria":
       return "The agent is still trying the criteria on your papers.";
+    case "draft queries":
+      return "The agent is still writing your queries.";
     default:
       return "The agent is still working on this review.";
   }

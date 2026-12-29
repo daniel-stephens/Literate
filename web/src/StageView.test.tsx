@@ -616,6 +616,31 @@ describe("StageView", () => {
       expect(screen.getByText("The agent is still exploring directions. You can go on once it has finished.")).toBeInTheDocument();
     });
 
+    it("holds back what Gather writes while the queries are drafted, and says why (#963)", async () => {
+      const PAPER = { id: "p-1", title: "A paper", has_pdf: true, has_text: true };
+      const gathering = { checkpoint: "gather.upload", status: "not_started" as const, protocol_version: 1, papers: 2 };
+      const current = { status: status({ ...gathering, search: false, job: { ...DRAFTING, name: "draft queries", stage: "gather.upload" } }) };
+      const job = { ended: false };
+      const base = withJob(current, job);
+      mockApi((method, path, body) => {
+        if (path === "/projects/demo/papers") return [200, { papers: [PAPER] }];
+        if (path === "/projects/demo/checkpoints/gather.upload") return [200, { slug: "demo", checkpoint: "gather.upload", papers: [PAPER] }];
+        if (path === "/projects/demo/query-help")
+          return [200, { databases: [], plan: null, not_run_here: "No query is run here.", can_write: true }];
+        return base(method, path, body);
+      });
+      render(<StageView slug="demo" person="dana" />);
+      const next = await screen.findByRole("button", { name: "Next: screen the papers" });
+      expect(next).toBeDisabled();
+      expect(screen.getByLabelText("PDF files")).toBeDisabled();
+      expect(screen.getAllByText(/The agent is still writing your queries\./).length).toBeGreaterThan(0);
+      current.status = status({ ...gathering, search: false, job: null });
+      job.ended = true;
+      await waitFor(() => expect(next).toBeEnabled(), { timeout: 4000 });
+      expect(screen.getByLabelText("PDF files")).toBeEnabled();
+      expect(screen.queryByText(/The agent is still writing your queries\./)).toBeNull();
+    });
+
     it("says a refusal plainly, reads the status again and then waits for the job", async () => {
       const current = { status: status() };
       const job = { ended: false };

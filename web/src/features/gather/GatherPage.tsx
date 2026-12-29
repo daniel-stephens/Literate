@@ -3,8 +3,8 @@
 // page polls it and reloads when it ends. Approve and Send back stay in the decision dock.
 // While the server's searching is switched off (H2-16), Gather is the Upload step alone: a bar with
 // the one decision (move on to screening, or go back) above the library as a full-width table.
-import { useCanAct, useRunWait } from "../../access";
-import { useEffect, useState } from "react";
+import { Held, useCanAct, useRunWait } from "../../access";
+import { useContext, useEffect, useState } from "react";
 import {
   api,
   type Draft,
@@ -19,12 +19,13 @@ import {
 import { loadServerConfig } from "../../data/serverConfig";
 import { useLoad } from "../../data/useLoad";
 import GoBack from "../../GoBack";
-import ImportExport from "./ImportExport";
+import ImportExport, { type SearchToImport } from "./ImportExport";
 import PaperViewer from "../../PaperViewer";
 import { LibraryPanel, LibraryWorkspace, PaperLink, Working, type OpenPaper } from "../../PaperUpload";
 import GapAnalysis from "./GapAnalysis";
 import { editsOpen, NO_EDITS, type PlanDraft, PlanView } from "./PlanView";
 import LibraryMetadata from "./LibraryMetadata";
+import SearchQueries from "./SearchQueries";
 import { connectorLabel, useReviewConfig } from "../../reviewConfig";
 import { useJob } from "../../useJob";
 import { searchOn, stageIndex } from "../../stages";
@@ -80,6 +81,7 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobLabel, setJobLabel] = useState<string | null>(null); // what the running job is doing
   const [error, setError] = useState<string | null>(null);
+  const [toImport, setToImport] = useState<SearchToImport | null>(null); // a query whose results come next
   const [viewing, setViewing] = useState<{ paper: Paper; inLibrary: boolean } | null>(null);
   const named = useCanAct(person);
   const onOpen = (paper: Paper, inLibrary: boolean) => setViewing({ paper, inLibrary });
@@ -109,6 +111,17 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
       inLibrary={viewing.inLibrary}
       onClose={() => setViewing(null)}
       person={person}
+    />
+  );
+
+  const queries = (
+    <SearchQueries
+      slug={slug}
+      person={person}
+      checkpoint={status.checkpoint}
+      drafting={status.job?.name === "draft queries" ? status.job.job_id : null}
+      onChanged={onChanged}
+      onImport={current === "gather.upload" ? setToImport : undefined}
     />
   );
 
@@ -157,7 +170,9 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
             <NextStep {...props} search={false} onDone={() => onOpenStage?.("filter")} />
           )}
         </div>
+        {queries}
         <ImportExport
+          search={toImport}
           slug={slug}
           person={person}
           canImport={current === "gather.upload"}
@@ -222,7 +237,9 @@ export default function GatherPage({ slug, person, status, draft, onChanged, onC
           </ol>
           {/* with searching on, an empty library goes on too: the searches can fill it (H13-1d) */}
           {current === "gather.upload" && <NextStep {...props} search={search} />}
+          {queries}
           <ImportExport
+            search={toImport}
             slug={slug}
             person={person}
             canImport={current === "gather.upload"}
@@ -389,7 +406,9 @@ function NextStep({
   const awaiting = status.status === "awaiting_review";
   const [advancing, setAdvancing] = useState(false);
   const named = useCanAct(person);
+  const held = useContext(Held); // a running job: the server refuses the approval until it ends
   const runWait = useRunWait(); // with search on, the approval starts the query agent (#995)
+  const wait = search ? runWait : held;
 
   async function next() {
     setError(null);
@@ -410,7 +429,9 @@ function NextStep({
   return (
     <div className="gather-next">
       <span className="quiet">
-        {search && papers === 0 ? (
+        {held && !advancing ? (
+          <>{held} You can go on once it has finished.</>
+        ) : search && papers === 0 ? (
           <>
             Goes on without uploaded papers, with your name: the agent drafts and tests a query for each database.
             With no papers you already know, it cannot check that the queries find them, so upload a few first if you can.
@@ -422,12 +443,7 @@ function NextStep({
           </>
         )}
       </span>
-      <button
-        type="button"
-        disabled={!named || advancing || (search && runWait !== null)}
-        title={search ? (runWait ?? undefined) : undefined}
-        onClick={() => void next()}
-      >
+      <button type="button" disabled={!named || advancing || wait !== null} title={wait ?? undefined} onClick={() => void next()}>
         {search ? "Next: search the databases" : "Next: screen the papers"} <span aria-hidden="true">→</span>
       </button>
     </div>
