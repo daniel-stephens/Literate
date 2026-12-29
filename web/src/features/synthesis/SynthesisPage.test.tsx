@@ -181,8 +181,9 @@ describe("Synthesis page", () => {
   it("shows why the last run stopped, with Run again", async () => {
     server(status("failed", { failure_reason: "invalid_output: 'research_questions' is a required property" }), NO_REPORT);
     await open();
-    expect(await screen.findByText(/The last run stopped: invalid_output/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Run again" })).toBeEnabled();
+    // the page is hidden, its buttons too, until all of it has loaded
+    expect(await screen.findByRole("button", { name: "Run again" })).toBeEnabled();
+    expect(screen.getByText(/The last run stopped: invalid_output/)).toBeVisible();
   });
 
   it("shows the job's failure when the run ends badly", async () => {

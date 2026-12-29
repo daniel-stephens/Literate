@@ -1,0 +1,17 @@
+/* The contents list beside the report (#1032). What shows goes by the report's own width
+   (.report-area, index.css): below 60rem the folded sections serve as the contents. */
+.report-contents { display: none; }
+.report-doc [data-section] { scroll-margin-top: 0.5rem; }
+@container (min-width: 60rem) {
+  .report-layout:has(> .report-contents):not(.with-panel) { grid-template-columns: 12rem minmax(0, 1fr); }
+  .report-layout:not(.with-panel) > .report-contents { display: block; }
+}
+/* room for the list, the report and a citation's evidence: the work area is at most 72rem wide */
+@container (min-width: 70rem) {
+  .report-layout.with-panel:has(> .report-contents) { grid-template-columns: 12rem minmax(0, 1fr) 19rem; }
+  .report-layout.with-panel > .report-contents { display: block; }
+}
+.report-contents { position: sticky; top: 0; max-height: calc(100vh - 14rem); overflow-y: auto; }
+.report-contents ol { list-style: none; margin: 0; padding: 0; }
+.report-contents button { width: 100%; padding: 0.4rem 0.6rem; border: 0; border-radius: var(--radius); background: none; color: var(--ink-soft); font-size: 0.875rem; font-weight: 400; line-height: 1.35; text-align: left; }
+.report-contents button:hover:not(:disabled) { background: var(--paper); color: var(--ink); }
