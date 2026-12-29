@@ -151,8 +151,13 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
     return study && record ? { study, record } : null;
   };
   const opened = find(open);
-  // beside the grid: what was chosen, else the first that needs the person
-  const inHand = find(chosen) ?? find(queue.find((q) => q.open) ?? queue[0] ?? null);
+  // in hand: what was chosen, else the first that needed the person when the page opened. That one is
+  // kept, not worked out again: a reload (a colleague confirmed it, "Confirm all") must not put
+  // another judgement under the person's Confirm or their open form (#1026)
+  const [first, setFirst] = useState<Ref | null>(null);
+  const start = queue.find((q) => q.open) ?? queue[0];
+  if (find(first) === null && start) setFirst({ study: start.study, item: start.item });
+  const inHand = find(chosen) ?? find(first);
   const beside = inHand && { study: inHand.study.study_id, item: inHand.record.item_id };
   const title = useCallback((study: AppraisalStudy) => papers.get(study.primary_report)?.title ?? study.primary_report, [papers]);
 
@@ -188,7 +193,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   /** Go to the next: the one on show when it still needs the person and nothing was chosen yet. */
   function goToNext() {
     setAsked((n) => n + 1);
-    if (chosen === null && !hasSide() && beside) show(beside);
+    if (chosen === null && !hasSide() && beside && inHand && isOpen(inHand.record)) show(beside);
     else step(1);
   }
   // the chosen cell is in the grid's view, also when a step chose one further down
@@ -266,11 +271,11 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   // open override blocks it)
   const [refusedBeside, setRefusedBeside] = useState<{ of: string; why: string } | null>(null);
   const canConfirmBeside = editable && named && !busy && !editingStudy && inHand !== null && isOpen(inHand.record) && !isGap(inHand.record);
-  function confirmBeside() {
-    if (!canConfirmBeside || beside === null) return;
-    void record(() => api.confirmJudgement(slug, person.trim(), beside.study, beside.item), "Confirmed.", true).then((why) =>
-      setRefusedBeside(why === null ? null : { of: `${beside.study} ${beside.item}`, why }),
-    );
+  async function confirmBeside(): Promise<string | null> {
+    if (!canConfirmBeside || beside === null) return null;
+    const why = await record(() => api.confirmJudgement(slug, person.trim(), beside.study, beside.item), "Confirmed.", true);
+    setRefusedBeside(why === null ? null : { of: `${beside.study} ${beside.item}`, why });
+    return why;
   }
   const keys = useRef<(key: string) => void>(() => {});
   useEffect(() => {
@@ -279,7 +284,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
       if (open === null && (!hasSide() || document.querySelector('[aria-modal="true"]') !== null)) return;
       if (key === "j") step(1);
       else if (key === "k") step(-1);
-      else if (key === "c" && open === null) confirmBeside();
+      else if (key === "c" && open === null) void confirmBeside();
     };
   });
   const panelOpen = open !== null;
@@ -372,7 +377,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
           </form>
         )}
         {editable && left > 0 && (
-          <button type="button" className="secondary small" disabled={!named || busy} onClick={() => void confirmStudy(study)}>
+          <button type="button" className="secondary small" disabled={!named || busy || editingStudy} onClick={() => void confirmStudy(study)}>
             Confirm all for this study
           </button>
         )}
@@ -497,7 +502,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
             onChoose={setChosen}
             onEditing={setEditingStudy}
             onConfirm={confirmBeside}
-            onOverride={(input) => override(beside, input)}
+            onOverride={(item, input) => override({ study: beside.study, item }, input)}
           />
         ) : layout === "studies" ? (
           <p className="quiet">No study is appraised yet.</p>

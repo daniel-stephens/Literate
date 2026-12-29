@@ -9,9 +9,11 @@ import { useMemo, useState } from "react";
  */
 export function useSteadyOrder<T>(rows: T[], id: (row: T) => string, needs: (row: T) => boolean, sort: (rows: T[]) => T[]): T[] {
   const now: ReadonlySet<string> = new Set(rows.filter(needs).map(id));
-  const [order, setOrder] = useState(() => ({ ids: sort(rows).map(id), needed: now }));
-  if ([...now].some((one) => !order.needed.has(one))) setOrder({ ids: sort(rows).map(id), needed: now });
-  else if (now.size < order.needed.size) setOrder({ ids: order.ids, needed: now }); // checked: it may need them again later
+  const [kept, setOrder] = useState(() => ({ ids: sort(rows).map(id), needed: now }));
+  let order = kept;
+  if ([...now].some((one) => !kept.needed.has(one))) order = { ids: sort(rows).map(id), needed: now };
+  else if (now.size < kept.needed.size) order = { ids: kept.ids, needed: now }; // checked: it may need them again later
+  if (order !== kept) setOrder(order); // and used at once, so a caller never sees the old order with new rows
   const { ids } = order;
   return useMemo(() => {
     const place = new Map(ids.map((one, i) => [one, i]));

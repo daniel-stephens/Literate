@@ -31,8 +31,10 @@ interface Props {
   onChoose: (ref: Ref) => void;
   /** Told when a form is open, which holds the study in place. */
   onEditing: (open: boolean) => void;
-  onConfirm: () => void;
-  onOverride: (input: OverrideInput) => Promise<string | null>;
+  /** Resolves to the server's refusal, or null. */
+  onConfirm: () => Promise<string | null>;
+  /** Records the person's own judgement of ``item``. */
+  onOverride: (item: string, input: OverrideInput) => Promise<string | null>;
 }
 
 export default function StudyReview({ rows, study, ...rest }: Props) {
@@ -113,12 +115,13 @@ function StudyPanes({
   onPressed: (on: boolean) => void;
 }) {
   const records = inToolOrder(tool, study);
-  const record = records.find((r) => r.item_id === item) ?? records[0];
-  const [draft, setDraft] = useState<OverrideDraft | null>(null);
+  // the draft belongs to the item it was opened on, which stays in hand while the form is open
+  const [draft, setDraft] = useState<(OverrideDraft & { of: string }) | null>(null);
   const [taken, setTaken] = useState<string | null>(null); // another report of the study, for a quote
   const [unsaved, setUnsaved] = useState<string | null>(null); // why the server refused the person's own
   const [shownPage, setShownPage] = useState(1);
   const form = editable ? draft : null; // approved elsewhere: nothing is left to save
+  const record = records.find((r) => r.item_id === (form?.of ?? item)) ?? records[0];
   const open = form !== null;
   useEffect(() => {
     onOpen(open);
@@ -131,9 +134,9 @@ function StudyPanes({
     setTaken(null);
     setUnsaved(null);
   };
-  async function save(input: OverrideInput) {
+  async function save(of: string, input: OverrideInput) {
     onPressed(true);
-    const why = await onOverride(input);
+    const why = await onOverride(of, input);
     if (why === null) return close();
     onPressed(false);
     setUnsaved(why);
@@ -143,6 +146,7 @@ function StudyPanes({
     <div className="workspace-panes">
       <div className="workspace-paper">
         <PaperSource
+          key={report}
           slug={slug}
           paper={papers.get(report) ?? { id: report, title: report }}
           answer={quoteFact(tool, record, report)}
@@ -196,7 +200,7 @@ function StudyPanes({
                               setUnsaved(null);
                               // the quote belongs to the report it was taken from, which the save cites
                               setTaken(r.earlier.quote !== null ? r.earlier.paper_id : null);
-                              setDraft(draftOf(r.earlier, shownPage));
+                              setDraft({ ...draftOf(r.earlier, shownPage), of: r.item_id });
                             }}
                           />
                         )
@@ -213,11 +217,11 @@ function StudyPanes({
                         reports={study.report_ids}
                         papers={papers}
                         draft={form}
-                        onDraft={(next) => (next === null ? close() : setDraft(next))}
+                        onDraft={(next) => (next === null ? close() : setDraft({ ...next, of: form.of }))}
                         report={report}
                         onReport={setTaken}
                         disabled={!named || busy}
-                        onSave={(input) => void save(input)}
+                        onSave={(input) => void save(form.of, input)}
                       />
                     ) : (
                       editable && (
@@ -229,7 +233,9 @@ function StudyPanes({
                               disabled={!canConfirm}
                               onClick={() => {
                                 onPressed(true);
-                                onConfirm();
+                                void onConfirm().then((why) => {
+                                  if (why !== null) onPressed(false);
+                                });
                               }}
                             >
                               Confirm <kbd aria-hidden="true">c</kbd>
@@ -239,7 +245,7 @@ function StudyPanes({
                             type="button"
                             className="secondary small"
                             disabled={!named || busy}
-                            onClick={() => setDraft({ judgement: "", reason: "", quote: r.quote ?? "", page: r.page ?? shownPage })}
+                            onClick={() => setDraft({ of: r.item_id, judgement: "", reason: "", quote: r.quote ?? "", page: r.page ?? shownPage })}
                           >
                             {isGap(r) ? "Give your judgement" : "Change it"}
                           </button>
