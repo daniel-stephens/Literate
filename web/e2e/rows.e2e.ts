@@ -4,6 +4,9 @@
 import { expect, test } from "@playwright/test";
 import { approveProtocol, FIXTURES, startReview } from "./steps";
 
+// a request still being answered by a test's own route when the test ends is no failure
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test("a library of 3,000 papers draws only the rows near the view", async ({ page }) => {
   await startReview(page, "Scoping", "Long library");
   await approveProtocol(page);

@@ -9,6 +9,9 @@ async function box(part: Locator) {
   return found!;
 }
 
+// a request still being answered by a test's own route when the test ends is no failure
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test("the home page on a phone: a one-line header with a Menu, and nothing over anything else", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await page.goto("/");
