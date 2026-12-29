@@ -18,7 +18,6 @@ const SERVER: ServerConfig = {
   budget_env: "LITERATE_BUDGET_USD",
   fallback_price: { input_usd: 20, output_usd: 120 },
   auto_approve: false,
-  connectors: [],
   problems: [],
 };
 

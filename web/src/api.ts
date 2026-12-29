@@ -436,14 +436,6 @@ export interface Paper {
 /** Sent on ``window`` when a paper's record changed in the viewer, so open library lists reload. */
 export const PAPER_CHANGED = "literate:paper-changed";
 
-export interface SearchRunRecords {
-  run_id: string;
-  database: string;
-  query: string;
-  status: string;
-  records: Paper[];
-}
-
 /** A paper a direction's pilot search found. */
 export interface PilotExample {
   id: string;
@@ -557,47 +549,6 @@ export interface PlanEdit {
   concepts?: { name: string; terms: string[] }[];
 }
 
-export interface SearchRunRow {
-  run_id: string;
-  database: string;
-  status: string;
-  hits: number;
-  total: number | null;
-  reason: string | null;
-}
-
-export interface Identification {
-  records_from_databases: number;
-  records_from_uploads: number;
-  duplicates_removed: number;
-  records_after_duplicates_removed: number;
-  records_from_citation_searching: number;
-  /** Merged plans whose file is gone: their count comes from the merge event. */
-  missing_plans: number[];
-}
-
-export interface SnowballCandidate {
-  id: string;
-  title: string;
-  year: number | null;
-  doi: string | null;
-  venue: string | null;
-  found_by: { seed: string; direction: "references" | "citations"; database: string; run_id: string }[];
-  shown: boolean;
-  abstract: string | null;
-}
-
-/** A snowball draft (``snowball.vNNN.yaml``): the lookups, the candidates, the agent's picks. */
-export interface SnowballDraft {
-  protocol_version: number;
-  lookups: string[];
-  lookup_counts: { ok: number; failed: number; skipped: number };
-  lookup_problems: string[];
-  candidates: SnowballCandidate[];
-  selected: { id: string; reason: string }[];
-  notes: string | null;
-}
-
 export interface PricedModel {
   id: string;
   input_usd: number;
@@ -625,10 +576,6 @@ export interface ServerConfig {
   /** What a model without a price is charged (USD per 1M tokens): the most expensive tier. */
   fallback_price?: { input_usd: number; output_usd: number };
   auto_approve: boolean;
-  /** Whether searching the databases is switched on (`LITERATE_SEARCH=on`); absent from older servers. */
-  search?: boolean;
-  search_env?: string;
-  connectors: { name: string; ready: boolean; reason: string | null }[];
   problems: string[];
   /** False when the server runs no model of its own: runs use the review's model connection only
    * (`LITERATE_SERVER_MODELS=off`, #990). Absent from older servers. */
@@ -694,15 +641,6 @@ export interface LlmCheck {
   ms: number;
   /** Whether the model can call tools (Ollama says so); null when the server does not tell. */
   tools?: boolean | null;
-}
-
-/** One database's answer to a one-record live search. */
-export interface ConnectorCheck {
-  name: string;
-  status: "ok" | "failed" | "skipped";
-  reason: string | null;
-  total: number | null;
-  ms: number;
 }
 
 export interface ReportFile {
@@ -1221,12 +1159,9 @@ export const api = {
     call<ReviewConfig>("PUT", `/projects/${enc(slug)}/config`, { by, ...config }),
   checkLlm: (runtime: string | null, model: string | null, baseUrl: string | null) =>
     call<LlmCheck>("POST", "/config/llm/check", { runtime, model, base_url: baseUrl }),
-  /** Test the named databases (default: all) with a one-record live search. */
-  checkConnectors: (names?: string[]) =>
-    call<{ connectors: ConnectorCheck[] }>("POST", "/config/connectors/check", names ? { names } : {}),
   runScoping: (slug: string, request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/run`, { request }),
-  /** Run a later checkpoint's agent, or the approved queries at gather.search, as a job. */
+  /** Run a later checkpoint's agent as a job. */
   run: (slug: string, checkpoint: string, request = "") =>
     call<{ job_id: string }>(
       "POST",
@@ -1236,9 +1171,6 @@ export const api = {
   /** Return the review to an earlier checkpoint; it awaits the person's review again. */
   goBack: (slug: string, by: string, to: string, note = "") =>
     call<{ checkpoint: string; status: Status }>("POST", `/projects/${enc(slug)}/go-back`, { by, to, note }),
-  /** Save the person's changed queries: a job that checks them and writes a new plan version. */
-  editPlan: (slug: string, by: string, edit: PlanEdit) =>
-    call<{ job_id: string }>("PUT", `/projects/${enc(slug)}/checkpoints/gather.search/plan`, { by, ...edit }),
   /** The databases query help writes for and its latest plan (#958). */
   queryHelp: (slug: string) => call<QueryHelp>("GET", `/projects/${enc(slug)}/query-help`),
   /** Draft a query per picked database as a job, or revise the saved plan. */
@@ -1361,8 +1293,6 @@ export const api = {
     }
     return response.text();
   },
-  searchRun: (slug: string, runId: string) =>
-    call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
   /** One interview turn before the draft: the reply, the summary so far and whether it can draft. With `edit`, the time of one of the person's earlier answers, `text` is
    * that answer's new wording, changed in `by`'s name; the agent replies to the change. */
   talk: (slug: string, text: string, edit?: { time: string; by: string }) =>

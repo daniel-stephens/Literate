@@ -345,12 +345,6 @@ function reviewStep(status: ProjectStatus): NextStep {
   }
 }
 
-/** Whether the server searches databases; a status from an older server, without the field, does.
- * Only the Gather page still reads it, until its search steps go (#978, second PR). */
-export function searchOn(status: ProjectStatus): boolean {
-  return status.search !== false;
-}
-
 /** What to do at a gather step; the Gather page has the controls for each. */
 function gatherStep(status: ProjectStatus): NextStep {
   const { checkpoint } = status;
