@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -189,7 +189,7 @@ describe("SignIn", () => {
       renderApp();
       expect(await screen.findByRole("alert")).toHaveTextContent("Can't reach the Literate server. It may be restarting");
       expect(screen.getByRole("alert")).not.toHaveTextContent("make");
-      expect(screen.getByText("This page tries again by itself.")).toBeInTheDocument();
+      expect(screen.getByText("This page also tries again by itself.")).toBeInTheDocument();
       const asked = () => down.mock.calls.length;
       const first = asked();
       await vi.advanceTimersByTimeAsync(RETRY_MS[0]);
@@ -228,6 +228,30 @@ describe("SignIn", () => {
     }
   });
 
+  it("asks again after a proxy's 502 with no body, but not after a 500 with the server's reason (#1018 R1-1)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let proxy = true;
+      const answer = vi.fn(async () =>
+        proxy ? new Response("Bad Gateway", { status: 502 }) : new Response(JSON.stringify({ detail: "The server cannot write its files" }), { status: 500 }),
+      );
+      vi.stubGlobal("fetch", answer);
+      renderApp();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Can't reach the Literate server");
+      expect(screen.getByText("This page also tries again by itself.")).toBeInTheDocument();
+      cleanup();
+      proxy = false;
+      renderApp();
+      expect(await screen.findByRole("alert")).toHaveTextContent("The server cannot write its files");
+      expect(screen.queryByText("This page also tries again by itself.")).not.toBeInTheDocument();
+      const before = answer.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(RETRY_MS[0] * 3);
+      expect(answer.mock.calls.length).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("waits for Try again after an error that is not about reaching the server (#1015)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -235,7 +259,7 @@ describe("SignIn", () => {
       vi.stubGlobal("fetch", refused);
       renderApp();
       expect(await screen.findByRole("alert")).toHaveTextContent("Forbidden: bad origin");
-      expect(screen.queryByText("This page tries again by itself.")).not.toBeInTheDocument();
+      expect(screen.queryByText("This page also tries again by itself.")).not.toBeInTheDocument();
       const before = refused.mock.calls.length;
       await vi.advanceTimersByTimeAsync(RETRY_MS[0] * 3);
       expect(refused.mock.calls.length).toBe(before);

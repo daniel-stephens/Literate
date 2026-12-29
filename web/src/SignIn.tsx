@@ -3,7 +3,7 @@
 // later 401 (the session expired, or someone logged out in another tab) brings the page back.
 // There is no sign-up: an admin creates accounts on the server (README, "Accounts").
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, onLoggedOut, type Account } from "./api";
+import { api, ApiError, OFFLINE, onLoggedOut, type Account } from "./api";
 import { DataUseLink } from "./DataUse";
 
 /** What the app gets once someone is logged in. */
@@ -52,8 +52,9 @@ export default function SignIn({ children }: { children: (session: Session) => R
       .catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 401) settle({ kind: "out", kept: null });
         else {
-          // no answer at all, or the proxy's 5xx without one: the server is down or restarting
-          const offline = e instanceof ApiError && (e.status === 0 || e.status >= 500);
+          // no answer at all, or a 5xx without a body (a proxy's during a restart): `api.ts` says
+          // OFFLINE for exactly these. A 5xx with the server's own reason waits for Try again.
+          const offline = e instanceof ApiError && e.message === OFFLINE;
           settle({ kind: "error", message: e instanceof Error ? e.message : String(e), offline });
         }
       });
@@ -145,7 +146,7 @@ export default function SignIn({ children }: { children: (session: Session) => R
               <p className="error" role="alert">
                 {state.message}
               </p>
-              {state.offline && <p className="quiet">This page tries again by itself.</p>}
+              {state.offline && <p className="quiet">This page also tries again by itself.</p>}
               <button type="button" onClick={check}>
                 Try again
               </button>
