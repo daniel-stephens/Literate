@@ -170,7 +170,9 @@ stage machine so old projects' events replay: approving `gather.upload` always c
 skipped (a `gather.skipped` event with the reason) and goes on to `filter`, and an empty library is
 refused at that approval. Running either step is refused with the reason (CLI and API, 409).
 An old project left awaiting review at either step can still be approved, which adds its stored
-results to the library; approving `gather.search` then closes `gather.snowball` as skipped. Every
+results to the library; approving `gather.search` then closes `gather.snowball` as skipped. Only the
+CLI and the API offer that approval: the web, which does not show those results, offers going back to
+Upload (#1008). Every
 record a project stored while searching ran (query plans, runs, results, snowball drafts) stays
 readable, with the PRISMA counts and the search strategy built from them. The status and
 `GET /config` keep a `search` key, always `false`, until the web drops it (#978); #974 took the

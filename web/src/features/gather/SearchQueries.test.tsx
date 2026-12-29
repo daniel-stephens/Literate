@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectStatus, QueryHelp } from "../../api";
 import GatherPage from "./GatherPage";
+import { movedEdits, NO_EDITS } from "./PlanView";
 import SearchQueries from "./SearchQueries";
 
 const HELP: QueryHelp = {
@@ -23,12 +24,9 @@ const WITH_PLAN: QueryHelp = {
     plan: {
       protocol_version: 1,
       concepts: [{ name: "Models", terms: ["LLM", "large language model"] }],
-      queries: [{ database: "scopus", query: QUERY, rationale: "One block.", check: null }],
+      queries: [{ database: "scopus", query: QUERY, rationale: "One block." }],
       notes: null,
       perspectives: [{ kind: "field", name: "Library science", why: "They say reading aids.", terms: [] }],
-      seeds: [],
-      recall: null,
-      missed_seeds: [],
       databases: ["scopus"],
       by: "query-agent",
     },
@@ -223,7 +221,7 @@ describe("SearchQueries (#958)", () => {
 describe("editing the queries by hand (#1004)", () => {
   const PUT = "PUT /projects/demo/query-help";
   const V1 = WITH_PLAN.plan!;
-  const query = (database: string, text: string) => ({ database, query: text, rationale: null, check: null });
+  const query = (database: string, text: string) => ({ database, query: text, rationale: null });
   const version = (n: number, queries: ReturnType<typeof query>[], more: Partial<typeof V1.plan> = {}): QueryHelp => ({
     ...HELP,
     plan: { version: n, plan: { ...V1.plan, queries, ...more } },
@@ -316,8 +314,71 @@ describe("editing the queries by hand (#1004)", () => {
     first.unmount();
     as();
     expect(await screen.findByRole("textbox", { name: "Scopus query" })).toHaveValue("mine");
+    await click("Save the changes");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
     await click("Cancel");
     expect(screen.getByText(QUERY)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("lets nothing be changed or cancelled while a save is on its way (#1008)", async () => {
+    server({ [GET]: () => ({ data: WITH_PLAN }) });
+    const answers = fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (init?.method === "PUT" ? new Promise(() => {}) : answers(url, init)));
+    as();
+    await click("Edit the keywords");
+    await type("Concept 1", "Language models");
+    await click("Add a query of your own");
+    await type("Your query 1", "mine");
+    await click("Save the changes");
+    expect(await screen.findByText("Saving…")).toBeInTheDocument();
+    for (const name of ["Cancel", "Add a concept", "Drop your query 1", "Add a query of your own", "Edit the Scopus query"])
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    for (const name of ["Concept 1", "Your query 1"]) expect(screen.getByRole("textbox", { name })).toBeDisabled();
+    expect(screen.getByLabelText("Database of your query 1")).toBeDisabled();
+  });
+
+  it("says when keywords would be replaced, and when a removed query stays because it was changed (#1008)", async () => {
+    let data = version(1, [query("scopus", "a"), query("google_scholar", "b")]);
+    server({ [GET]: () => ({ data }), [PUT]: () => ({ code: 409, data: { detail: "changed since v1" } }) });
+    as();
+    await click("Remove the Scopus query");
+    await click("Edit the keywords");
+    await type("Keywords of concept 1", "mine");
+    data = version(2, [query("scopus", "a2"), query("google_scholar", "b")], { concepts: [{ name: "Models", terms: ["theirs"] }] });
+    await click("Save the changes");
+    expect(await screen.findByText(/It has other keywords too: saving yours replaces them/)).toBeInTheDocument();
+    await click("Move my changes to version 2");
+    expect(screen.getByText(/You removed a query for Scopus that was changed in the meantime, so it is still here/)).toBeInTheDocument();
+    expect(screen.getByText("a2")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Keywords of concept 1" })).toHaveValue("mine");
+    await click("Remove the Scopus query"); // done as it says: it is not asked again
+    expect(screen.queryByText(/changed in the meantime/)).toBeNull();
+  });
+
+  it("lets the person dismiss the note when the removal was their only edit (#1008)", async () => {
+    let data = version(1, [query("scopus", "a"), query("google_scholar", "b")]);
+    server({ [GET]: () => ({ data }), [PUT]: () => ({ code: 409, data: { detail: "changed since v1" } }) });
+    as();
+    await click("Remove the Scopus query");
+    data = version(2, [query("scopus", "a2"), query("google_scholar", "b")]);
+    await click("Save the changes");
+    await click("Move my changes to version 2");
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.getByText(/changed in the meantime/)).toBeInTheDocument();
+    await click("Dismiss");
+    expect(screen.queryByText(/changed in the meantime/)).toBeNull();
+  });
+
+  it("moves removals and additions, and drops what was opened and not changed (#1008)", () => {
+    const from = version(1, [query("scopus", "a"), query("pubmed", "b"), query("arxiv", "c")]).plan!.plan;
+    const to = version(2, [query("arxiv", "c"), query("pubmed", "b"), query("ieee", "z")]).plan!.plan;
+    const mine = { database: "pubmed", query: "new" };
+    const concepts = from.concepts.map((c) => ({ name: c.name, terms: c.terms.join("\n") }));
+    expect(movedEdits({ drafts: { 1: "b" }, removed: [0, 2], added: [mine], concepts }, from, to)).toEqual({
+      draft: { ...NO_EDITS, removed: [0], added: [mine] },
+      kept: [], // the Scopus query is gone in the newer version too
+    });
   });
 
   it("makes saving wait for a job, and a draft wait for the edits", async () => {
@@ -370,7 +431,7 @@ describe("Search queries on the Gather page", () => {
   const STATUS = { slug: "demo", checkpoint: "gather.upload", status: "awaiting_review", papers: 3, done: false, search: false } as unknown as ProjectStatus;
   const page = (held: string | null = null, checkpoint = "gather.upload") => (
     <Held.Provider value={held}>
-      <GatherPage slug="demo" person="dana" status={{ ...STATUS, checkpoint } as ProjectStatus} draft={null} onChanged={() => {}} onConfigure={() => {}} onWentBack={() => {}} />
+      <GatherPage slug="demo" person="dana" status={{ ...STATUS, checkpoint } as ProjectStatus} onChanged={() => {}} onWentBack={() => {}} />
     </Held.Provider>
   );
   const routes = {

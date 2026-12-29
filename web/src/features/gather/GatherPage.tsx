@@ -4,7 +4,7 @@
 // Send back stay in the decision dock.
 import { Held, useCanAct } from "../../access";
 import { useContext, useState } from "react";
-import { api, type Draft, type Paper, type ProjectStatus } from "../../api";
+import { api, type Paper, type ProjectStatus } from "../../api";
 import GoBack from "../../GoBack";
 import ImportExport, { type SearchToImport } from "./ImportExport";
 import PaperViewer from "../../PaperViewer";
@@ -14,27 +14,16 @@ import LibraryMetadata from "./LibraryMetadata";
 import SearchQueries from "./SearchQueries";
 import { stageIndex } from "../../stages";
 
-/** Edits of the query plan that are not saved: open in the form, or being checked by a save. Gather
- * no longer edits a plan (#1005), so it is always ``false``; the decision dock still reads it. */
-export type QueryEdits = false | "open" | "checking";
-
 interface Props {
   slug: string;
   person: string;
   status: ProjectStatus;
-  /** The current checkpoint's draft (what ``literate show`` prints); Gather no longer reads it. */
-  draft: Draft | null;
   /** Something changed on the server: reload the status and the draft. */
   onChanged: () => void;
-  /** Open the Project page. Unused since the databases line went (#1005). */
-  onConfigure?: () => void;
   /** The person went back to a finished step: reload and say so. */
   onWentBack: (message: string) => void;
   /** Show another stage's page, such as Filter once the library is approved (H9-1c). */
   onOpenStage?: (stage: string) => void;
-  /** Told whether edits of the query plan are open and unsaved (#243). Unused since Gather's plan
-   * form went (#1005): the edits are never open. */
-  onUnsavedQueries?: (edits: QueryEdits) => void;
 }
 
 export default function GatherPage({ slug, person, status, onChanged, onWentBack, onOpenStage }: Props) {

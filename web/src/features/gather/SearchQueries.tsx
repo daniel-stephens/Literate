@@ -12,7 +12,6 @@ import type { SearchToImport } from "./ImportExport";
 
 const MAX_REQUEST = 4000; // api/query_help.py DraftQueries.request
 
-const SAVE_NOTE = "Saving makes a new version. No query is run.";
 const PAST_UPLOAD = "The review has moved on from Upload, so the queries can only be read. Go back to Upload to save your changes, or cancel them.";
 
 type Saved = NonNullable<QueryHelp["plan"]>;
@@ -52,6 +51,7 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
   const [saving, setSaving] = useState(false);
   const [mine, setMine] = useState<Saved | null>(null); // what this page saved, until it is read again
   const [edits, setEditsHere] = useState<Edits | null>(() => kept.get(`${slug}:${person}`) ?? null);
+  const [stays, setStays] = useState<string[]>([]); // databases whose removed query came back reworded
   const setEdits = (next: Edits | null) => {
     if (next === null) kept.delete(`${slug}:${person}`);
     else kept.set(`${slug}:${person}`, next);
@@ -117,6 +117,7 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
     try {
       setMine(await api.saveQueries(slug, person.trim(), edits.base.version, changes));
       setEdits(null);
+      setStays([]);
     } catch (err) {
       setFailed((err as Error).message);
       refused(err);
@@ -128,8 +129,9 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
 
   const move = (to: Saved) => {
     if (edits === null) return;
-    const draft = movedEdits(edits.draft, edits.base.plan, to.plan);
+    const { draft, kept: stillThere } = movedEdits(edits.draft, edits.base.plan, to.plan);
     setFailed(null);
+    setStays(stillThere);
     setEdits(editsOpen(draft) ? { base: to, draft } : null);
   };
 
@@ -216,8 +218,19 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
             here, and are not saved yet.
             {edits?.draft.concepts && !sameKeywords && " It has other keywords too: saving yours replaces them."}
           </p>
-          <button type="button" className="secondary small" onClick={() => move(newer)}>
+          <button type="button" className="secondary small" disabled={saving} onClick={() => move(newer)}>
             Move my changes to version {newer.version}
+          </button>
+        </div>
+      )}
+      {stays.length > 0 && (
+        <div className="notice" role="status">
+          <p>
+            You removed a query for {stays.map(label).join(" and ")} that was changed in the meantime, so it is still here. Remove
+            it again if you do not want it.
+          </p>
+          <button type="button" className="secondary small" onClick={() => setStays([])}>
+            Dismiss
           </button>
         </div>
       )}
@@ -229,12 +242,17 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
             edit={
               view.can_write || edits !== null
                 ? {
-                    named: named && !saving,
+                    named,
+                    saving,
                     databases,
                     wait: saveWait,
-                    saveNote: SAVE_NOTE,
                     draft: edits?.draft ?? NO_EDITS,
-                    setDraft: (draft) => setEdits(editsOpen(draft) ? { base: shown, draft } : null),
+                    setDraft: (draft) => {
+                      setStays([]); // said once: the person has gone on
+                      if (editsOpen(draft)) return setEdits({ base: shown, draft });
+                      setEdits(null); // cancelled, or the last edit taken back
+                      setFailed(null);
+                    },
                     save,
                   }
                 : undefined

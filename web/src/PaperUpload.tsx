@@ -144,8 +144,8 @@ export default function PaperUpload({ slug, person, papers, onChanged }: Omit<Up
         onOpen={(paper) => setViewing(paper)}
       >
         <p className="quiet">
-          Add the PDFs you already have to the library now, or during Gather. They are the seed papers the searches
-          are checked against, and the agents can read them.
+          Add the PDFs you already have to the library now, or during Gather. They are screened with the rest
+          of the library, and the agents can read them.
         </p>
       </LibraryPanel>
       {viewing && (

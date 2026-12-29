@@ -286,6 +286,8 @@ describe("Gather page", () => {
     });
     render(<StageView slug="demo" person="dana" />);
     expect(await screen.findByRole("heading", { name: /^Your papers/ })).toBeInTheDocument();
+    expect(screen.getByText(/They are screened with the rest\s+of the library/)).toBeInTheDocument();
+    expect(screen.queryByText(/searches|seed paper/)).toBeNull(); // no search is run or checked (#973)
     project.status = { ...project.status, papers: 1 };
     project.library = [{ id: "p-1", title: "Early paper", year: 2024, source: "upload", found_via: "upload", has_pdf: true }];
     await userEvent.upload(screen.getByLabelText("PDF files"), [new File(["%PDF-1"], "early.pdf", { type: "application/pdf" })]);
@@ -684,6 +686,14 @@ describe("Gather page with searching switched off (H2-16b)", () => {
         ["/projects/demo/go-back", { by: "dana", to: "gather.upload", note: "" }],
       ]),
     );
+  });
+
+  it.each(["gather.search", "gather.snowball"])("offers no approval at %s awaiting review: it would add papers nobody is shown (#1009)", async (step) => {
+    server({ status: off(step, "awaiting_review"), draft: { slug: "demo", checkpoint: step } });
+    await openGather();
+    expect(await screen.findByRole("button", { name: /Go back to Upload/ })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Your decision" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Approve/ })).not.toBeInTheDocument();
   });
 
   it("tells the person at Upload that approving moves on to screening", async () => {
