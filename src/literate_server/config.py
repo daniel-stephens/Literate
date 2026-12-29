@@ -6,8 +6,9 @@ a missing or malformed setting raises ``ConfigError`` with a plain message namin
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -45,6 +46,62 @@ class ServerConfig:
     login_window_seconds: int = 900
     trusted_proxy: bool = False
     activity_days: int = 365
+    feedback_email: tuple[str, ...] = ()
+    """Who each feedback note is emailed to (``LITERATE_FEEDBACK_EMAIL``, #989); none: no email."""
+    email: EmailConfig | None = None
+    """The SMTP server the emails go through; ``None`` when ``EMAIL_HOST`` is unset."""
+
+
+@dataclass(frozen=True)
+class EmailConfig:
+    """Django's SMTP settings (#989): ``EMAIL_HOST``, ``EMAIL_PORT`` (default 587),
+    ``EMAIL_HOST_USER``, ``EMAIL_HOST_PASSWORD``, ``EMAIL_USE_TLS`` (default on) and
+    ``DEFAULT_FROM_EMAIL``, the sender."""
+
+    host: str
+    port: int
+    user: str
+    password: str = field(repr=False)
+    use_tls: bool
+    default_from: str
+
+
+ADDRESS = re.compile(r"[^@\s,<>]+@[^@\s,<>]+\.[^@\s,<>]+")
+"""One plain email address (``name@host.tld``), no display name."""
+
+
+def _addresses(environ: Mapping[str, str], name: str) -> tuple[str, ...]:
+    found = tuple(a.strip() for a in environ.get(name, "").split(",") if a.strip())
+    for address in found:
+        if not ADDRESS.fullmatch(address):
+            raise ConfigError(
+                f"{name} must list email addresses such as admin@example.org, comma-separated,"
+                f" not {address!r}"
+            )
+    return found
+
+
+def _email(environ: Mapping[str, str], feedback: tuple[str, ...], dev: bool) -> EmailConfig | None:
+    host = environ.get("EMAIL_HOST", "").strip()
+    sender = environ.get("DEFAULT_FROM_EMAIL", "").strip()
+    if feedback and not dev and not (host and sender):
+        raise ConfigError(
+            "LITERATE_FEEDBACK_EMAIL is set, so EMAIL_HOST and DEFAULT_FROM_EMAIL are needed to"
+            " send the emails (see docs/DEPLOY.md)"
+        )
+    if not host:
+        return None
+    if sender and not ADDRESS.fullmatch(sender.rsplit("<", 1)[-1].rstrip(">").strip()):
+        raise ConfigError(f"DEFAULT_FROM_EMAIL must be an email address, not {sender!r}")
+    tls = environ.get("EMAIL_USE_TLS", "").strip()
+    return EmailConfig(
+        host=host,
+        port=_positive(environ, "EMAIL_PORT", 587),
+        user=environ.get("EMAIL_HOST_USER", "").strip(),
+        password=environ.get("EMAIL_HOST_PASSWORD", ""),
+        use_tls=True if not tls else _flag(environ, "EMAIL_USE_TLS"),
+        default_from=sender,
+    )
 
 
 TRUE = ("1", "true", "yes", "on")
@@ -96,6 +153,9 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
     comma-separated) a logged-in browser may send writes from besides the server's own address
     (H12-1); behind Caddy the server's own address already matches, so it is needed only when the
     browser's origin differs from the ``Host`` the server sees.
+
+    Feedback email (#989): ``LITERATE_FEEDBACK_EMAIL`` lists who each feedback note is emailed to;
+    outside ``dev`` it needs ``EMAIL_HOST`` and ``DEFAULT_FROM_EMAIL`` (:class:`EmailConfig`).
 
     Log-in limits (H12-4, :mod:`literate_server.ratelimit`): ``LITERATE_LOGIN_MAX_FAILURES``
     wrong passwords per username and client address (default 5),
@@ -164,6 +224,8 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
                 " (scheme://host[:port], no path or trailing slash), comma-separated,"
                 f" not {origin!r}"
             )
+    feedback_email = _addresses(environ, "LITERATE_FEEDBACK_EMAIL")
+    email = _email(environ, feedback_email, dev)
     return ServerConfig(
         env=env,
         debug=dev,
@@ -185,4 +247,6 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
         login_window_seconds=_positive(environ, "LITERATE_LOGIN_WINDOW_SECONDS", 900),
         trusted_proxy=_flag(environ, "LITERATE_TRUSTED_PROXY"),
         activity_days=_positive(environ, "LITERATE_ACTIVITY_DAYS", 365),
+        feedback_email=feedback_email,
+        email=email,
     )
