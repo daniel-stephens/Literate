@@ -1,6 +1,6 @@
 // What the Appraisal page shows, worked out from the API's view of it: what needs the person, in
 // which order, and in what words. Pure functions, so the page and its panels only draw.
-import type { AppraisalCriterion, AppraisalGap, AppraisalRecord, AppraisalStudy, AppraisalTool } from "../../api";
+import type { AppraisalCriterion, AppraisalEarlier, AppraisalGap, AppraisalRecord, AppraisalStudy, AppraisalTool } from "../../api";
 import { CHECK_WORDS, type AnswerFact } from "../../reviewView";
 
 const AGENT = "appraisal-agent";
@@ -57,9 +57,29 @@ export function studyState(study: AppraisalStudy): string {
   return `confirmed by ${people.length > 2 ? `${people[0]} and ${people.length - 1} others` : people.join(" and ")}`;
 }
 
+/** The mark and the words for a study in the list: a failed quote check first, then what is left. */
+export function studyMark(study: AppraisalStudy): { mark: "problem" | "needs" | "done" | "none"; words: string } {
+  const open = study.judgements.filter(isOpen);
+  if (study.judgements.length === 0) return { mark: "none", words: studyState(study) };
+  if (open.length === 0) return { mark: "done", words: studyState(study) };
+  return open.some(failed) ? { mark: "problem", words: `Quote check failed · ${studyState(study)}` } : { mark: "needs", words: studyState(study) };
+}
+
+/** A study's judgements in the tool's own order, which a confirmation does not change. */
+export function inToolOrder(tool: AppraisalTool, study: AppraisalStudy): AppraisalRecord[] {
+  const place = new Map(toolItems(tool).map((c, i) => [c.id, i]));
+  return [...study.judgements].sort((x, y) => (place.get(x.item_id) ?? place.size) - (place.get(y.item_id) ?? place.size));
+}
+
 /** Every item of the tool in its own order: screening questions, criteria, then each category's. */
 export function toolItems(tool: AppraisalTool): AppraisalCriterion[] {
   return [...(tool.screening?.items ?? []), ...tool.criteria, ...tool.categories.flatMap((c) => c.criteria)];
+}
+
+/** A judgement by its study and its item. */
+export interface Ref {
+  study: string;
+  item: string;
 }
 
 export interface OverrideInput {
@@ -108,3 +128,14 @@ export interface Draft {
 /** Whether the answer chosen in ``draft`` must carry a quote. */
 export const needsQuote = (tool: AppraisalTool, draft: Draft | null): boolean =>
   tool.answers.find((a) => a.id === draft?.judgement)?.needs_quote ?? false;
+
+/** Whether the person has typed or chosen anything of their own in ``draft``. */
+export const isTyped = (draft: Draft | null): boolean => draft !== null && (draft.judgement !== "" || draft.reason.trim() !== "");
+
+/** A draft that starts from what a person had decided before; ``page`` when that had none. */
+export const draftOf = (earlier: AppraisalEarlier, page: number): Draft => ({
+  judgement: earlier.judgement,
+  reason: earlier.reason,
+  quote: earlier.quote ?? "",
+  page: earlier.page ?? page,
+});

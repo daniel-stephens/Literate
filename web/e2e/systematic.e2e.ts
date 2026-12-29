@@ -293,6 +293,24 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(inHand).toContainText("Is the study of value for research or practice?");
   await inHand.getByRole("button", { name: "Show it in the paper" }).click();
   await page.getByRole("dialog", { name: /^11 for / }).getByRole("button", { name: "Close" }).click();
+  // study by study (#1026): the study, its paper and its judgements in three columns
+  await page.getByRole("button", { name: "Study by study" }).click();
+  const mine = page.getByRole("region", { name: /^Judgements of / });
+  const [studies, paper, beside] = await Promise.all(
+    [page.getByRole("region", { name: "Study list" }), page.locator(".workspace-paper"), mine].map(async (column) => (await column.boundingBox())!),
+  );
+  expect(paper.x).toBeGreaterThanOrEqual(studies.x + studies.width);
+  expect(beside.x).toBeGreaterThanOrEqual(paper.x + paper.width);
+  await expect(mine.getByRole("listitem")).toHaveCount(11);
+  await mine.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(appraisal).toContainText("1 of 11 judgements confirmed or overridden");
+  await expect(mine.locator('.paper-question[aria-pressed="true"]')).toBeFocused();
+  // the whole judgement is on screen: Confirm is not under the decision bar
+  await page.getByRole("button", { name: "Go to the next" }).click();
+  const confirm = (await mine.getByRole("button", { name: "Confirm", exact: true }).boundingBox())!;
+  expect(confirm.y + confirm.height).toBeLessThan((await page.getByRole("group", { name: "Your decision" }).boundingBox())!.y);
+  await expectFitsPhone(page);
+  await page.getByRole("button", { name: "Table", exact: true }).click();
   await page.getByRole("button", { name: "Confirm all for this study" }).click();
   await expect(appraisal).toContainText("11 of 11 judgements confirmed or overridden");
   await expect(page.getByText("Ready to approve.")).toBeVisible();

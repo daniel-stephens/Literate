@@ -6,6 +6,8 @@
 // beside the paper at its quote (PaperSource, as on the Review page), where the person confirms it
 // or gives their own with a reason. Studies with a failed quote check, then
 // with an unquoted ("not reported") judgement, come first; within a study the API's order holds.
+// "Study by study" (StudyReview.tsx, #1026) shows one study's judgements beside its paper instead;
+// this page keeps the order, the judgement in hand and the keyboard for both.
 // Approve and Send back stay in the decision dock; the server's approval check has the last word.
 // An item the agent could not judge (H8-10) is a "Needs you" cell that opens straight on the
 // person's own judgement; a study's design can be corrected, with a reason, from its row.
@@ -25,13 +27,17 @@ import {
 } from "../../api";
 import { NEEDS_CHECK, TabEdge, useFocusBackAcross, useTabInside } from "../../components/focus";
 import PaperSource from "../../PaperSource";
-import { JudgementFacts, OverrideForm } from "./Judgement";
+import { CellFace, JudgementFacts, OverrideForm, StartFrom } from "./Judgement";
+import StudyReview from "./StudyReview";
 import {
   cellSays,
   criterionOf,
+  draftOf,
   failed,
+  inToolOrder,
   isGap,
   isOpen,
+  isTyped,
   needsQuote,
   quoteFact,
   soonest,
@@ -40,6 +46,7 @@ import {
   withGaps,
   type Draft,
   type OverrideInput,
+  type Ref,
 } from "./appraisalView";
 import { Working } from "../../PaperUpload";
 import LoadingWork from "../../components/LoadingWork";
@@ -57,9 +64,20 @@ interface Props {
   onChanged: () => void;
 }
 
-interface Ref {
-  study: string;
-  item: string;
+
+/** Whether the CSS shows ``box``: not `display: none`, itself or around it. */
+const onScreen = (box: HTMLElement | null) => (box?.getClientRects().length ?? 0) > 0;
+
+/** Study by study, or the table; the choice is kept in this browser. */
+type Layout = "studies" | "table";
+const LAYOUT_KEY = "literate.appraisal.layout";
+
+function savedLayout(): Layout {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) === "studies" ? "studies" : "table";
+  } catch {
+    return "table";
+  }
 }
 
 export default function AppraisalPage({ slug, person, status, revision, onChanged }: Props) {
@@ -68,7 +86,10 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   const [notice, setNotice] = useState<string | null>(null);
   // the judgement open beside its paper, over the page; `edit` opens it on the person's own judgement
   const [open, setOpen] = useState<(Ref & { edit?: boolean }) | null>(null);
-  const [chosen, setChosen] = useState<Ref | null>(null); // the one in hand beside the grid
+  const [chosen, setChosen] = useState<Ref | null>(null); // the one in hand on the page
+  const [layout, setLayout] = useState<Layout>(savedLayout);
+  const [editingStudy, setEditingStudy] = useState(false); // an open form holds its study in place
+  const [asked, setAsked] = useState(0); // clicks on "Go to the next", study by study
   const [jobId, setJobId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [designing, setDesigning] = useState<{ study: string; design: string; reason: string } | null>(null);
@@ -120,7 +141,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   // what is typed there is this page's state, so a row not drawn for a while loses none of it
   const { ref: rowsRef, pieces } = useVisibleRows(rows.length, { rowHeight: 56, keep: rows.findIndex((r) => r.study_id === kept) });
   // the order j and k walk: row by row, each study's judgements as the API orders them
-  const queue = rows.flatMap((s) => s.judgements.map((r) => ({ study: s.study_id, item: r.item_id, open: isOpen(r) })));
+  const queue = rows.flatMap((s) => (layout === "studies" && view ? inToolOrder(view.tool, s) : s.judgements).map((r) => ({ study: s.study_id, item: r.item_id, open: isOpen(r) })));
   const find = (ref: Ref | null) => {
     const study = ref ? rows.find((s) => s.study_id === ref.study) : undefined;
     const record = study?.judgements.find((r) => r.item_id === ref?.item);
@@ -133,18 +154,19 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   const title = (study: AppraisalStudy) => papers.get(study.primary_report)?.title ?? study.primary_report;
 
   /** The next (or previous) judgement after ``from`` that a person has not confirmed. */
-  function neighbour(from: Ref | null, direction: 1 | -1): Ref | null {
-    const at = from ? queue.findIndex((q) => q.study === from.study && q.item === from.item) : -1;
+  function neighbour(from: Ref | null, direction: 1 | -1, among = queue): Ref | null {
+    const at = from ? among.findIndex((q) => q.study === from.study && q.item === from.item) : -1;
     // both directions wrap around the grid
-    const forward = [...queue.slice(at + 1), ...queue.slice(0, at + 1)];
+    const forward = [...among.slice(at + 1), ...among.slice(0, at + 1)];
     const ordered = direction === 1 ? forward : [...forward].reverse();
     const next = ordered.find((q) => q.open && !(from && q.study === from.study && q.item === from.item));
     return next ? { study: next.study, item: next.item } : null;
   }
 
   const side = useRef<HTMLElement>(null);
-  /** Whether the judgement in hand is on screen beside the grid: the page's width decides (CSS). */
-  const hasSide = () => (side.current?.getClientRects().length ?? 0) > 0;
+  /** Whether the judgement in hand is on screen: always study by study; beside the grid the page's
+   * width decides (CSS). */
+  const hasSide = () => layout === "studies" || onScreen(side.current);
   /** Show a judgement: beside the grid where there is room, else beside its paper. */
   function show(ref: Ref) {
     setChosen(ref);
@@ -153,6 +175,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   }
   /** Step on from the judgement on show to the next (or previous) that needs the person. */
   function step(direction: 1 | -1) {
+    if (editingStudy) return; // the form open on the study in hand must be saved or cancelled first
     const next = neighbour(open ?? beside, direction);
     if (next === null) return;
     if (open === null) return show(next);
@@ -161,13 +184,14 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   }
   /** Go to the next: the one on show when it still needs the person and nothing was chosen yet. */
   function goToNext() {
+    setAsked((n) => n + 1);
     if (chosen === null && !hasSide() && beside) show(beside);
     else step(1);
   }
   // the chosen cell is in the grid's view, also when a step chose one further down
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (chosen !== null && hasSide()) grid.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    if (chosen !== null && onScreen(side.current)) grid.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [chosen]);
 
   /** Records a person's judgement; the API's refusal comes back to show beside it. */
@@ -181,7 +205,9 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
       setError(null);
       if (moveOn && done) {
         // without `edit`: a saved judgement comes back to read, not as an empty form
-        const next = neighbour(done, 1) ?? { study: done.study, item: done.item };
+        // study by study it stays with the study, as Review stays with the paper
+        const among = layout === "studies" ? queue.filter((q) => q.study === done.study) : queue;
+        const next = neighbour(done, 1, among) ?? { study: done.study, item: done.item };
         setChosen(next);
         if (inPanel) setOpen(next);
         else setKept(next.study);
@@ -194,6 +220,9 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
       setBusy(false);
     }
   }
+
+  const override = (of: Ref, input: OverrideInput) =>
+    record(() => api.overrideJudgement(slug, person.trim(), { study: of.study, item: of.item, ...input }), "Your judgement is recorded.", true);
 
   async function confirmStudy(study: AppraisalStudy) {
     setBusy(true);
@@ -233,7 +262,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   // beside the grid (the panel itself handles c, so a refusal shows beside the judgement and an
   // open override blocks it)
   const [refusedBeside, setRefusedBeside] = useState<{ of: string; why: string } | null>(null);
-  const canConfirmBeside = editable && named && !busy && inHand !== null && isOpen(inHand.record) && !isGap(inHand.record);
+  const canConfirmBeside = editable && named && !busy && !editingStudy && inHand !== null && isOpen(inHand.record) && !isGap(inHand.record);
   function confirmBeside() {
     if (!canConfirmBeside || beside === null) return;
     void record(() => api.confirmJudgement(slug, person.trim(), beside.study, beside.item), "Confirmed.", true).then((why) =>
@@ -279,6 +308,14 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   const all = rows.flatMap((s) => s.judgements);
   const openCount = all.filter(isOpen).length;
   const appraised = rows.filter((s) => s.judgements.length > 0).length;
+  function chooseLayout(next: Layout) {
+    setLayout(next);
+    try {
+      localStorage.setItem(LAYOUT_KEY, next);
+    } catch {
+      // the choice just lasts until the page is closed
+    }
+  }
   const labels = new Map(view.tool.answers.map((a) => [a.id, a.label]));
   const used = new Set(all.map((r) => r.item_id));
   const columns = toolItems(view.tool).filter((c) => used.has(c.id));
@@ -391,7 +428,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
             ready="Every judgement of every included study is confirmed or overridden."
             action={
               openCount > 0 && (
-                <button type="button" className="link" disabled={busy} onClick={goToNext}>
+                <button type="button" className="link" disabled={busy || editingStudy} onClick={goToNext}>
                   Go to the next
                 </button>
               )
@@ -429,6 +466,39 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
       {rows.length === 0 ? (
         <p className="quiet">No study is included, so there is nothing to appraise.</p>
       ) : (
+        <>
+        <div className="review-layout" role="group" aria-label="View">
+          <button type="button" className={`chip-button${layout === "studies" ? " chosen" : ""}`} aria-pressed={layout === "studies"} disabled={busy} onClick={() => chooseLayout("studies")}>
+            Study by study
+          </button>
+          <button type="button" className={`chip-button${layout === "table" ? " chosen" : ""}`} aria-pressed={layout === "table"} disabled={editingStudy || busy} onClick={() => chooseLayout("table")}>
+            Table
+          </button>
+        </div>
+        {layout === "studies" && inHand && beside ? (
+          <StudyReview
+            slug={slug}
+            tool={view.tool}
+            rows={rows}
+            papers={papers}
+            title={title}
+            study={inHand.study}
+            item={beside.item}
+            asked={asked}
+            editable={editable}
+            named={named}
+            busy={busy}
+            canConfirm={canConfirmBeside}
+            refused={refusedBeside?.of === `${beside.study} ${beside.item}` ? refusedBeside.why : null}
+            more={studyMore(inHand.study)}
+            onChoose={setChosen}
+            onEditing={setEditingStudy}
+            onConfirm={confirmBeside}
+            onOverride={(input) => override(beside, input)}
+          />
+        ) : layout === "studies" ? (
+          <p className="quiet">No study is appraised yet.</p>
+        ) : (
         <div className="appraisal-columns">
         <section className="grid-card" aria-label="Judgements by study">
           <div className="grid-scroll" ref={grid}>
@@ -545,6 +615,8 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
           </JudgementBeside>
         )}
         </div>
+        )}
+        </>
       )}
       {open && opened && (
         <JudgementPanel
@@ -563,35 +635,10 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
           onClose={() => setOpen(null)}
           onStep={step}
           onConfirm={() => record(() => api.confirmJudgement(slug, person.trim(), open.study, open.item), "Confirmed.", true)}
-          onOverride={(input) =>
-            record(
-              () => api.overrideJudgement(slug, person.trim(), { study: open.study, item: open.item, ...input }),
-              "Your judgement is recorded.",
-              true,
-            )
-          }
+          onOverride={(input) => override(open, input)}
         />
       )}
     </div>
-  );
-}
-
-/** A cell of the grid: the answer, with a mark for a failed quote check or one not reported. The
- * colour follows yes and no, the answers both tools share; the word says it too. */
-function CellFace({ record: r, label }: { record: AppraisalRecord; label: string }) {
-  const tone = isGap(r) ? "gap" : r.judgement === "yes" || r.judgement === "no" ? r.judgement : "other";
-  const mark = isGap(r) ? null : failed(r) ? "!" : r.quote === null ? "n/r" : null;
-  return (
-    <span className={`verdict ${tone}`}>
-      <span className="cell-answer" aria-hidden={isGap(r) || undefined}>
-        {isGap(r) ? "?" : label}
-      </span>
-      {mark && (
-        <span className={`cell-mark${mark === "!" ? " bad" : ""}`} aria-hidden="true">
-          {mark}
-        </span>
-      )}
-    </span>
   );
 }
 
@@ -751,7 +798,7 @@ function JudgementPanel({
   // what a person had decided before the send-back, shown only beside the agent's new draft (#395)
   const earlier = isOpen(record) ? (record.earlier ?? null) : null;
   const earlierReport = earlier?.paper_id ?? null;
-  const typed = editing !== null && (editing.judgement !== "" || editing.reason.trim() !== "");
+  const typed = isTyped(editing);
   return (
     <div
       className="viewer-backdrop"
@@ -799,21 +846,16 @@ function JudgementPanel({
               papers={papers}
               start={
                 editable && earlier && (
-                    <button
-                      type="button"
-                      className="secondary small"
-                      // it would replace what the person has typed in their own form
-                      disabled={!named || busy || typed}
-                      title={typed ? "Clear what you have typed in your judgement first." : undefined}
-                      onClick={() => {
-                        setRefused(null);
-                        // the quote belongs to the report it was taken from, which the save cites
-                        if (earlier.quote !== null && earlierReport !== null) setReport(earlierReport);
-                        setEditing({ judgement: earlier.judgement, reason: earlier.reason, quote: earlier.quote ?? "", page: earlier.page ?? shownPage });
-                      }}
-                    >
-                      Start from it
-                    </button>
+                  <StartFrom
+                    disabled={!named || busy}
+                    typed={typed}
+                    onStart={() => {
+                      setRefused(null);
+                      // the quote belongs to the report it was taken from, which the save cites
+                      if (earlier.quote !== null && earlierReport !== null) setReport(earlierReport);
+                      setEditing(draftOf(earlier, shownPage));
+                    }}
+                  />
                 )
               }
             />
