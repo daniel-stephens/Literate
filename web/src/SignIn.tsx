@@ -3,7 +3,7 @@
 // later 401 (the session expired, or someone logged out in another tab) brings the page back.
 // There is no sign-up: an admin creates accounts on the server (README, "Accounts").
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, onLoggedOut, type Account } from "./api";
+import { api, ApiError, OFFLINE, onLoggedOut, type Account } from "./api";
 import { DataUseLink } from "./DataUse";
 
 /** What the app gets once someone is logged in. */
@@ -16,7 +16,7 @@ type State =
   | { kind: "checking" }
   | { kind: "out"; kept: Account | null }
   | { kind: "in"; account: Account }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; offline: boolean };
 
 /** One `GET /auth/me` at a time: React's development double effects (and any other caller) share
  * it, so two answers never race to set the CSRF cookie, an older token overwriting the one log-in
@@ -24,6 +24,11 @@ type State =
 let asking: Promise<Account> | null = null;
 /** Bumped by logging in or out: an answer to an older question must not undo it. */
 let generation = 0;
+
+/** The pauses before asking again while the server cannot be reached (#1015), the last one repeated:
+ * a server restarting for an update is back within seconds, one that is down for longer is not
+ * asked every second. */
+export const RETRY_MS = [1000, 2000, 4000, 8000, 15000, 30000];
 
 function whoIsLoggedIn(): Promise<Account> {
   asking ??= api.me().finally(() => {
@@ -46,7 +51,12 @@ export default function SignIn({ children }: { children: (session: Session) => R
       .then((account) => settle({ kind: "in", account }))
       .catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 401) settle({ kind: "out", kept: null });
-        else settle({ kind: "error", message: e instanceof Error ? e.message : String(e) });
+        else {
+          // no answer at all, or a 5xx without a body (a proxy's during a restart): `api.ts` says
+          // OFFLINE for exactly these. A 5xx with the server's own reason waits for Try again.
+          const offline = e instanceof ApiError && e.message === OFFLINE;
+          settle({ kind: "error", message: e instanceof Error ? e.message : String(e), offline });
+        }
       });
   }, []);
 
@@ -55,6 +65,32 @@ export default function SignIn({ children }: { children: (session: Session) => R
     setState({ kind: "checking" });
     load();
   }, [load]);
+
+  // while the server cannot be reached, ask again by itself with a growing pause, and not while the
+  // tab is hidden: it asks again when it is shown (#1015). Try again still asks at once.
+  const retries = useRef(0);
+  const waiting = state.kind === "error" && state.offline ? state : null;
+  useEffect(() => {
+    if (waiting === null) {
+      retries.current = 0;
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const hidden = () => document.visibilityState === "hidden";
+    if (!hidden()) {
+      timer = setTimeout(load, RETRY_MS[Math.min(retries.current, RETRY_MS.length - 1)]);
+      retries.current += 1;
+    }
+    const shown = () => {
+      clearTimeout(timer);
+      if (!hidden()) load(); // shown again: ask now; a failure schedules the next pause
+    };
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, [waiting, load]);
   useEffect(
     () =>
       // the session ended under the app (expired, or logged out in another tab): the form covers
@@ -110,6 +146,7 @@ export default function SignIn({ children }: { children: (session: Session) => R
               <p className="error" role="alert">
                 {state.message}
               </p>
+              {state.offline && <p className="quiet">This page also tries again by itself.</p>}
               <button type="button" onClick={check}>
                 Try again
               </button>
