@@ -5,7 +5,8 @@ The contract, as SPEC §3.8 "Query help" gives it (the rows of ``docs/port/route
 with the handlers, #961):
 
 ``GET /projects/{slug}/query-help`` (read, at any time)
-    :class:`QueryHelpView`: the databases on offer and the latest plan, or ``null``.
+    :class:`QueryHelpView`: the databases on offer, the latest plan or ``null``, and why the latest
+    draft failed, if it did (#1003).
 ``POST /projects/{slug}/query-help/run`` (write, 202 with the job)
     :class:`DraftQueries`: draft a plan for the picked databases, or revise the latest one. A
     revision starts from the saved plan's concepts and keywords and keeps every query a person
@@ -27,7 +28,8 @@ the project is queued or running. A query-help plan is its own versioned file
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Iterable
+from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -36,10 +38,14 @@ from literate.api.context import ApiContext, InputError
 from literate.api.gather import PlanEdit
 from literate.api.projects import start_job
 from literate.core.databases import DATABASES, DatabaseInfo
+from literate.core.jobs import JOB_FAILED, JOB_STARTED
 from literate.core.machine import ApprovalError, TransitionError
+from literate.core.models import Event
 from literate.core.queryplan import QueryPlanError
 from literate.stages.query_help import (
     CHECKPOINT,
+    DRAFTED,
+    FAILED,
     check_writable,
     latest_help,
     picked,
@@ -105,6 +111,37 @@ class QueryHelpView(BaseModel):
     not_run_here: str = NOT_RUN_HERE
     can_write: bool
     """Whether drafting and saving are taken now (the project is at ``gather.upload``)."""
+    last_failure: str | None = None
+    """Why the latest draft failed, also one that ended while the page was closed (#1003);
+    ``None`` when it went well, when none ran, and from the moment a new draft starts."""
+
+
+DRAFT_JOB: Final = "draft queries"
+"""The name of a query-help draft's job, in its ``job.*`` events and the project status."""
+
+
+def last_failure(events: Iterable[Event]) -> str | None:
+    """Why the latest query-help draft failed, from the event log, or ``None``.
+
+    A failed run (``query_help.failed``) and a draft job that failed outright (``job.failed``,
+    such as a run refused before the agent started, or a worker that stopped) set it; a draft
+    job starting or a plan drafted clears it. A ``job.failed`` after its run already ended with
+    ``query_help.drafted`` or ``query_help.failed`` (a worker that stopped in between) changes
+    nothing. A person's saved edits leave it as it is.
+    """
+    reason: str | None = None
+    settled = False  # the run already said how it ended: a later job.failed is only the worker's
+    for event in events:
+        job = event.data.get("name") == DRAFT_JOB
+        if event.kind == JOB_STARTED and job:
+            reason, settled = None, False
+        elif event.kind == DRAFTED:
+            reason, settled = None, True
+        elif event.kind == FAILED:
+            reason, settled = str(event.data.get("reason") or "the draft failed"), True
+        elif event.kind == JOB_FAILED and job and not settled:
+            reason = str(event.data.get("error") or "the draft failed")
+    return reason
 
 
 def run_job(ctx: ApiContext, slug: str, body: DraftQueries) -> dict[str, Any]:
@@ -120,9 +157,7 @@ def run_job(ctx: ApiContext, slug: str, body: DraftQueries) -> dict[str, Any]:
             raise InputError(str(exc)) from exc
         ctx.runtime_for(flow.store, body.runtime, body.model)  # 422 before the job
         args = jobs.choice(body.runtime, body.model, request=body.request, databases=databases)
-        return start_job(
-            ctx, flow.store, "draft queries", jobs.QUERY_HELP_RUN, args, stage=CHECKPOINT
-        )
+        return start_job(ctx, flow.store, DRAFT_JOB, jobs.QUERY_HELP_RUN, args, stage=CHECKPOINT)
 
 
 def view(ctx: ApiContext, slug: str) -> dict[str, Any]:
@@ -142,12 +177,15 @@ def view(ctx: ApiContext, slug: str) -> dict[str, Any]:
             can_write = True
         except TransitionError:
             can_write = False
+        failure = last_failure(flow.store.read("events"))
     plan = (
         None
         if saved is None
         else PlanVersion(version=saved[0], plan=saved[1].model_dump(mode="json"))
     )
-    answer = QueryHelpView(databases=list(DATABASES.values()), plan=plan, can_write=can_write)
+    answer = QueryHelpView(
+        databases=list(DATABASES.values()), plan=plan, can_write=can_write, last_failure=failure
+    )
     return answer.model_dump(mode="json")
 
 
