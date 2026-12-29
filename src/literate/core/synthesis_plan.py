@@ -211,7 +211,8 @@ def require_plan(store: Store, before: str = "synthesis is drafted") -> Approved
     ``before`` names what is waiting for the plan, for the refusal (#444).
 
     Raises:
-        TransitionError: the review needs a plan and none is approved.
+        TransitionError: the review needs a plan and none is approved, or the approved one no
+            longer fits the protocol (an amendment changed its outcomes).
     """
     if not store.settings.quality_scoring:
         return None
