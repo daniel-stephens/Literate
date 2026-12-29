@@ -18,9 +18,34 @@
 .flow-step.here { padding: 0.05rem 0.5rem; border: 1px solid var(--frame-edge); border-radius: 0.45rem; background: var(--frame-here); color: #fff; }
 .flow-step.ahead { color: var(--frame-soft); opacity: 0.75; }
 .flow-short { display: none; }
+.flow-strip button.link { color: var(--frame-soft); font-weight: 400; text-underline-offset: 2px; }
+/* never clipped: the steps shrink first */
+.flow-open { flex: none; margin-left: 0.75rem; }
 
 /* a phone (phone.css's breakpoint): one line, the step in hand and what is left */
 @media (max-width: 640px) {
-  .flow-long { display: none; }
-  .flow-short { display: inline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .flow-long, .flow-open { display: none; }
+  .flow-strip button.flow-short { display: inline; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--frame-soft); }
+  /* the panel fills the screen */
+  .modal-backdrop:has(.flow-panel) { padding: 0; }
+  .modal:has(.flow-panel) { width: 100%; max-height: none; height: 100%; border-radius: 0; }
 }
+
+/* The Paper flow panel (#1021), on white: counts bold in ink, words soft, the chosen count marked
+   by its edge and a tint, never colour alone. */
+.flow-panel { display: flex; flex-direction: column; gap: 0.9rem; }
+/* the heading and Close stay put and the counts scroll under them, so Close is always in reach
+   (a phone has no Escape key) and never covers a count */
+.modal:has(.flow-panel) { position: relative; overflow: hidden; }
+.flow-panel { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.flow-close { position: absolute; top: 1.15rem; right: 1.4rem; }
+.flow-section h3, .flow-chosen h3 { margin: 0 0 0.35rem; font-size: 0.95rem; }
+.flow-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.4rem; }
+.flow-rows li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; padding: 0.45rem 0.7rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--sheet); }
+.flow-rows li.chosen { border-color: var(--accent); background: var(--ok-soft); }
+.flow-count { flex: 1; color: var(--ink-soft); }
+.flow-count b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.flow-note { flex-basis: 100%; font-size: 0.8rem; color: var(--ink-soft); }
+.flow-report { margin: 0; color: var(--ink-soft); }
+.flow-chosen ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.flow-chosen li:not([data-spacer]) { padding: 0.3rem 0; border-bottom: 1px solid var(--line); }

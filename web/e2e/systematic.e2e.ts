@@ -244,6 +244,25 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await page.getByRole("button", { name: "Run the review agent" }).click();
   await expectPlace(page, "Review papers", "review · awaiting review", "protocol v1", "6 papers");
   await expect(progress).toContainText("1 of 1 included paper answered");
+  // the paper flow (#1021): the strip in the band opens the panel, a count opens its papers, and on
+  // a phone the panel fills the screen
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const flowStrip = page.getByRole("group", { name: "Papers at each step" });
+  await expect(flowStrip).toContainText("1 included");
+  await flowStrip.getByRole("button", { name: "Paper flow" }).click();
+  const flowPanel = page.getByRole("dialog", { name: "Paper flow" });
+  await flowPanel.getByRole("button", { name: "See the 1 paper: included: the final set" }).click();
+  await expect(flowPanel.getByRole("region", { name: "The paper: included: the final set" })).toContainText("Alpha: detective stories");
+  await page.setViewportSize(PHONE);
+  expect((await flowPanel.boundingBox())!.width).toBe(PHONE.width);
+  expect((await flowPanel.boundingBox())!.height).toBe(PHONE.height);
+  // scrolled down to the chosen list, Close is still in reach (#1028 R1-4)
+  await flowPanel.getByRole("region", { name: "The paper: included: the final set" }).scrollIntoViewIfNeeded();
+  await expect(flowPanel.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+  await expectFitsPhone(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.keyboard.press("Escape");
+  await expect(flowPanel).toHaveCount(0);
   // the work is on the first screen (#964): the paper, its first answer and what is left, unscrolled
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByText("Alpha evaluates GPT-4 on long detective stories.")).toBeInViewport({ ratio: 1 });
@@ -370,6 +389,8 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
     const members = (await page.getByRole("button", { name: /^Members/ }).boundingBox())!;
     expect(members.x + members.width, `Members at ${width}px`).toBeLessThanOrEqual(box.x + box.width);
     await expectNoSideways(page);
+    // the way into the panel is never clipped away (#1021)
+    await expect(strip.getByRole("button", { name: "Paper flow" })).toBeInViewport({ ratio: 1 });
   }
   await page.setViewportSize(PHONE);
   await expect(strip.locator(".flow-short")).toHaveText("Report v12 to check");

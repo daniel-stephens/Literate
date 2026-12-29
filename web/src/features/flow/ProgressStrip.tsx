@@ -2,8 +2,11 @@
 // included → reviewed → appraised → report, from GET /flow (#965) only. A count the server leaves
 // null (a verdict the person may not see yet, or a step not reached) is never shown as a number.
 // On a phone the strip folds to one line: the step in hand and what is left (flow.css).
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type ReviewFlow } from "../../api";
 import { useProjectLoad } from "../../data/useLoad";
+import FlowPanel from "./FlowPanel";
 import "./flow.css";
 
 /** Where a step stands against the review's checkpoint. */
@@ -177,6 +180,7 @@ const MOVES = new Set(["stage.approve", "stage.submit", "stage.send_back", "stag
 
 /** The progress strip. "N papers" stays its first item, as exact text: the band always said it. */
 export default function ProgressStrip({ slug, papers, checkpoint, checkpoints, revision }: Props) {
+  const [open, setOpen] = useState(false);
   const flow = useProjectLoad(slug, "flow", () => api.flow(slug), {
     revision: `${checkpoint}:${revision}`,
     on: (kind) => MOVES.has(kind),
@@ -194,6 +198,7 @@ export default function ProgressStrip({ slug, papers, checkpoint, checkpoints, r
   const steps = stripSteps(flow.data, checkpoint, checkpoints);
   // the band stays one row: the done steps before the latest go first in a narrower window (flow.css)
   const lastDone = steps.map((s) => s.state).lastIndexOf("done");
+  const data = flow.data;
   return (
     <span className="flow-strip" role="group" aria-label="Papers at each step">
       <span className="flow-long">
@@ -209,7 +214,15 @@ export default function ProgressStrip({ slug, papers, checkpoint, checkpoints, r
           </span>
         ))}
       </span>
-      <span className="flow-short">{emphasised(shortLine(steps, papers))}</span>
+      {/* on a phone the one line is the way into the panel */}
+      <button type="button" className="link flow-short" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {emphasised(shortLine(steps, papers))}
+      </button>
+      <button type="button" className="link flow-open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        Paper flow
+      </button>
+      {/* through a portal: the band's own styles must not reach the dialog's buttons */}
+      {open && createPortal(<FlowPanel slug={slug} flow={data} onClose={() => setOpen(false)} />, document.body)}
     </span>
   );
 }
