@@ -327,9 +327,10 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(plan.getByText("Plan v1, not approved yet.")).toBeVisible();
   const strip = page.getByRole("group", { name: "Papers at each step" });
   const band = page.getByRole("group", { name: "About this review" });
-  for (const width of [1280, 1024, 700]) {
+  for (const width of [1600, 1441, 1280, 1024, 700]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(strip).toContainText(width > 1000 ? "117 of 117 appraised" : "report v12 to check");
+    await expect(strip.locator('[aria-current="step"]')).toBeVisible();
+    await expect(strip.locator('[aria-current="step"]')).toHaveText("report v12 to check");
     // one row on a laptop: no taller than its minimum
     if (width > 1000) expect((await band.boundingBox())!.height, `the band at ${width}px`).toBeLessThan(48);
     // and at any width nothing runs past the band's right edge, nor the window's

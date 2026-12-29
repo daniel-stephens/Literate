@@ -97,9 +97,11 @@ export function stripSteps(flow: ReviewFlow, checkpoint: string, checkpoints: st
       review === null || review.papers === 0
         ? "review"
         : review.checks === "spot"
-          ? // a spot check is done only once every paper is answered and the sample is checked
-            review.left_to_answer.count > 0
-            ? `${review.answered.count} of ${review.papers} answered`
+          ? // a spot check is done only once every paper has a final answer, the agent has answered
+            // them all (the calibration needs it), and the sample is checked. "Answered" counts
+            // final answers, a person's included, so it agrees with what is left (#1023 R2-1)
+            review.left_to_answer.count > 0 || review.answered.count < review.papers
+            ? `${review.papers - review.left_to_answer.count} of ${review.papers} answered`
             : review.left_to_check.count > 0
               ? `spot check: ${review.left_to_check.count} to check`
               : "spot check done"

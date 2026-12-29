@@ -1,6 +1,8 @@
 /* The progress strip in the facts band (#1020): the band's own tokens, numbers bold and words quiet,
    the step in hand marked by a filled box with an edge (never colour alone). */
-/* it may shrink, never wrap: whatever does not fit is clipped, so the band stays one row */
+/* the strip never wraps inside itself: shortened by the rules below, it keeps the band (which may
+   wrap) to one row from 1024px up, as systematic.e2e.ts checks with a large review's counts; once
+   alone on its line in a narrow window, what does not fit is clipped */
 .flow-strip { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .flow-long { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 0.5rem; min-width: 0; white-space: nowrap; overflow: hidden; }
 .flow-item { display: inline-flex; align-items: center; gap: 0.5rem; }

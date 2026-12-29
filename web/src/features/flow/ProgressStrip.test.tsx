@@ -75,6 +75,12 @@ describe("the progress strip's steps (#1020)", () => {
     expect(at(review(19, 2)).find((s) => s.key === "reviewed")?.text).toBe("spot check: 2 to check");
     expect(at(review(19, 0)).find((s) => s.key === "reviewed")?.text).toBe("spot check done");
     expect(at(review(19, 2)).map((s) => s.text).join(" ")).not.toMatch(/of 19 reviewed/);
+    // people answered 4 sample papers before the agent ran: answered and left agree (#1023 R2-1)
+    const byPeople = { ...review(0, 0), review: { ...review(0, 0).review!, left_to_answer: ids(15, "a") } };
+    expect(shortLine(at(byPeople), 248)).toBe("4 of 19 answered · 15 left");
+    // every paper has a final answer but the agent missed one: not done
+    const missed = { ...review(18, 0), review: { ...review(18, 0).review!, left_to_answer: ids(0) } };
+    expect(at(missed).find((s) => s.key === "reviewed")?.text).toBe("19 of 19 answered");
   });
 
   it("counts what is left as the papers not answered and those to check, once each (#1023 R1-2)", () => {
