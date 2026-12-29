@@ -202,11 +202,12 @@ function ChosenList({
   reading: boolean;
 }) {
   const { ref, pieces } = useVisibleRows(chosen.ids.length, { rowHeight: 30 });
-  // the list opens under the counts: bring it into view when another count is chosen
+  // the list opens under the counts: bring it into view when another count is chosen, and again
+  // once its titles are drawn, since the section is short while they are read (#1028 R2-1)
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
     section.current?.scrollIntoView?.({ block: "nearest" });
-  }, [chosen.key]);
+  }, [chosen.key, reading]);
   const unit = chosen.studies ? (chosen.ids.length === 1 ? "study" : "studies") : chosen.ids.length === 1 ? "paper" : "papers";
   return (
     <section ref={section} className="flow-chosen" aria-label={`The ${unit}: ${chosen.label}`}>
