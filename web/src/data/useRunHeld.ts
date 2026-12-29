@@ -8,7 +8,7 @@ import { loadServerConfig } from "./serverConfig";
 
 /** Whether the server runs models of its own: null while loading, after a failure, or when an
  * older server does not say. */
-function useServerModels(): boolean | null {
+export function useServerModels(): boolean | null {
   const [serverModels, setServerModels] = useState<boolean | null>(null);
   useEffect(() => {
     let current = true;

@@ -1,4 +1,4 @@
-import { CanWrite } from "../../access";
+import { CanWrite, OWN_MODEL_NEEDED, OWNER_MUST_CHOOSE } from "../../access";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +31,11 @@ function answer(overrides: Partial<LlmCheck> = {}): LlmCheck {
 }
 
 /** A server whose LLM check answers with ``check(body)``; returns the bodies sent. */
-function stub(review: ReviewConfig, check: (body: { runtime: string | null; model: string | null; base_url: string | null }) => LlmCheck) {
+function stub(
+  review: ReviewConfig,
+  check: (body: { runtime: string | null; model: string | null; base_url: string | null }) => LlmCheck,
+  server: ServerConfig = SERVER,
+) {
   let saved = review;
   const checks: unknown[] = [];
   const puts: unknown[] = [];
@@ -40,7 +44,7 @@ function stub(review: ReviewConfig, check: (body: { runtime: string | null; mode
     vi.fn(async (url: string, init?: RequestInit) => {
       const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      if (url === "/api/config") return json(SERVER);
+      if (url === "/api/config") return json(server);
       if (url === "/api/config/llm/check") {
         checks.push(body);
         return json(check(body));
@@ -448,5 +452,44 @@ describe("LlmPill", () => {
     expect(checks).not.toHaveBeenCalled();
     await userEvent.click(pill);
     expect(onOpen).toHaveBeenCalled();
+  });
+});
+
+/** A server that runs no model of its own (`LITERATE_SERVER_MODELS=off`, #990). */
+const OWN_ONLY: ServerConfig = { ...SERVER, runtimes: [], default_runtime: null, server_models: false };
+
+describe("LlmConnection on a server without models of its own (#990)", () => {
+  it("tests nothing and asks an owner to choose their own model", async () => {
+    const { checks } = stub(DEFAULT_CONFIG, () => answer(), OWN_ONLY);
+    render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    expect(await screen.findByText("LLM connection: no model connection chosen")).toBeInTheDocument();
+    expect(screen.getByText(OWN_MODEL_NEEDED)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Test" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change…" }));
+    const dialog = await screen.findByRole("dialog", { name: "LLM connection" });
+    expect(within(dialog).getByText(/This server runs only on your own model\./)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Provider")).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeDisabled();
+    expect(within(dialog).getByRole("option", { name: "None: the agent cannot run" })).toBeInTheDocument();
+    expect(checks).toEqual([]); // the server would refuse the check
+  });
+
+  it("tells a reviewer an owner must choose, and the pill says no model is chosen", async () => {
+    const { checks } = stub(DEFAULT_CONFIG, () => answer(), OWN_ONLY);
+    render(
+      <>
+        <LlmConnection slug="demo" person="dana" role="reviewer" />
+        <LlmPill slug="demo" />
+      </>,
+    );
+    expect(await screen.findByText(OWNER_MUST_CHOOSE)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "LLM connection: no model connection chosen" })).toHaveTextContent("LLM · no model chosen");
+    expect(checks).toEqual([]);
+  });
+
+  it("says whose key a run bills once a connection is chosen", async () => {
+    stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer(), OWN_ONLY);
+    render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    expect(await screen.findByText("Runs bill the key of this connection: the provider charges its owner.")).toBeInTheDocument();
   });
 });

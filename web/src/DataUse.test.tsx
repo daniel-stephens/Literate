@@ -75,6 +75,13 @@ describe("Where your papers go", () => {
     expect(screen.getByText(/Feedback is kept in this server's database and its backups/)).toBeInTheDocument();
   });
 
+  it("says who pays for a run (#990)", async () => {
+    const billing = "A review's agents run on the model connection its owner chose for it, with that owner's key.";
+    serve(200, { ...FACTS, billing });
+    render(<DataUsePage />);
+    expect(await screen.findByText(billing)).toBeInTheDocument();
+  });
+
   it("says plainly when the policy is not written, searching is off and nothing is backed up", async () => {
     const unwritten = "Your organisation's policy on sending unpublished material to a model provider has not been written yet.";
     serve(200, {
