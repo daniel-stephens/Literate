@@ -3,7 +3,7 @@
 // page polls it and reloads when it ends. Approve and Send back stay in the decision dock.
 // While the server's searching is switched off (H2-16), Gather is the Upload step alone: a bar with
 // the one decision (move on to screening, or go back) above the library as a full-width table.
-import { useCanAct } from "../../access";
+import { useCanAct, useRunWait } from "../../access";
 import { useEffect, useState } from "react";
 import {
   api,
@@ -305,13 +305,14 @@ function Databases({ slug, onConfigure }: { slug: string; onConfigure: () => voi
  * it stopped) or is still going from the terminal or another tab (then running again is refused).
  */
 function Unfinished({ what, action, disabled, onRun }: { what: string; action: string; disabled: boolean; onRun: () => void }) {
+  const reason = useRunWait(); // it resumes an agent run (#995)
   return (
     <div className="step-body">
       <p>
         {what} has not finished. It may still be running from the terminal or another tab; if it stopped, resume
         it here and it picks up where it stopped.
       </p>
-      <button type="button" disabled={disabled} onClick={onRun}>
+      <button type="button" disabled={disabled} title={reason ?? undefined} onClick={onRun}>
         {action}
       </button>
     </div>
@@ -340,6 +341,7 @@ function Instruction({
   onRun: (request: string) => void;
 }) {
   const [request, setRequest] = useState("");
+  const reason = useRunWait(); // it starts an agent run (#995)
   return (
     <div className="run-row">
       <input
@@ -348,7 +350,7 @@ function Instruction({
         value={request}
         onChange={(e) => setRequest(e.target.value)}
       />
-      <button type="button" disabled={disabled} onClick={() => onRun(request)}>
+      <button type="button" disabled={disabled} title={reason ?? undefined} onClick={() => onRun(request)}>
         {action}
       </button>
     </div>
@@ -387,6 +389,7 @@ function NextStep({
   const awaiting = status.status === "awaiting_review";
   const [advancing, setAdvancing] = useState(false);
   const named = useCanAct(person);
+  const runWait = useRunWait(); // with search on, the approval starts the query agent (#995)
 
   async function next() {
     setError(null);
@@ -419,7 +422,12 @@ function NextStep({
           </>
         )}
       </span>
-      <button type="button" disabled={!named || advancing} onClick={() => void next()}>
+      <button
+        type="button"
+        disabled={!named || advancing || (search && runWait !== null)}
+        title={search ? (runWait ?? undefined) : undefined}
+        onClick={() => void next()}
+      >
         {search ? "Next: search the databases" : "Next: screen the papers"} <span aria-hidden="true">→</span>
       </button>
     </div>
@@ -429,6 +437,8 @@ function NextStep({
 // ---- search -------------------------------------------------------------------------------------
 
 function SearchStep({ slug, person, named, status, draft, running, jobLabel, start, onOpen, onUnsaved }: StepProps) {
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
+  const runOff = !named || runWait !== null;
   const plan = (draft?.plan ?? null) as QueryPlan | null;
   // The edits of the plan are held here, not in PlanView: this step shows "Checking your queries…"
   // in the view's place while a save runs, and a save that fails must give the typed text back
@@ -455,7 +465,7 @@ function SearchStep({ slug, person, named, status, draft, running, jobLabel, sta
       <Unfinished
         what={approvedBy ? "Running the searches" : "Drafting the queries"}
         action={approvedBy ? "Resume the searches" : "Resume drafting the queries"}
-        disabled={!named}
+        disabled={runOff}
         onRun={() => void start(() => api.run(slug, "gather.search"))}
       />
     );
@@ -509,7 +519,7 @@ function SearchStep({ slug, person, named, status, draft, running, jobLabel, sta
           {approvedBy} approved the queries.{" "}
           {state === "failed" ? "The last run stopped; running again resumes where it stopped." : "Run them now."}
         </p>
-        <button type="button" disabled={!named} onClick={() => void start(() => api.run(slug, "gather.search"))}>
+        <button type="button" disabled={runOff} title={runWait ?? undefined} onClick={() => void start(() => api.run(slug, "gather.search"))}>
           {state === "failed" ? "Run the searches again" : "Run the searches"}
         </button>
         {runs.length > 0 ? <RunsTable slug={slug} runs={runs} counts={counts} onOpen={onOpen} /> : <Identified counts={counts} />}
@@ -526,7 +536,7 @@ function SearchStep({ slug, person, named, status, draft, running, jobLabel, sta
       <Instruction
         label="Instructions for the query agent"
         action={plan ? "Draft the queries again" : "Draft the queries"}
-        disabled={!named}
+        disabled={runOff}
         onRun={(request) => void start(() => api.run(slug, "gather.search", request))}
       />
       {/* with no plan file left, the records already merged are still counted and said (#308) */}
@@ -651,6 +661,8 @@ function RunRecords({ slug, runId, onOpen }: { slug: string; runId: string; onOp
 // ---- snowball -----------------------------------------------------------------------------------
 
 function SnowballStep({ slug, named, status, draft, running, start, onOpen }: StepProps) {
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
+  const runOff = !named || runWait !== null;
   const snowball = (draft?.draft ?? null) as SnowballDraft | null;
   const state = status.status;
   if (running) return <Working text="Looking up references and citations, then selecting…" />;
@@ -659,7 +671,7 @@ function SnowballStep({ slug, named, status, draft, running, start, onOpen }: St
       <Unfinished
         what="The citation lookup"
         action="Resume the citation lookup"
-        disabled={!named}
+        disabled={runOff}
         onRun={() => void start(() => api.run(slug, "gather.snowball"))}
       />
     );
@@ -692,7 +704,7 @@ function SnowballStep({ slug, named, status, draft, running, start, onOpen }: St
       <Instruction
         label="Instructions for the snowball agent"
         action={snowball ? "Look up citations again" : "Look up citations"}
-        disabled={!named}
+        disabled={runOff}
         onRun={(request) => void start(() => api.run(slug, "gather.snowball", request))}
       />
     </div>

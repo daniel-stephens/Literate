@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from literate.runtime.select import server_models_enabled
+
 ENVIRONMENTS = ("dev", "staging", "production")
 # Used only when LITERATE_ENV=dev and DJANGO_SECRET_KEY is unset; never valid elsewhere.
 DEV_SECRET_KEY = "dev-only-insecure-key-never-used-outside-dev"
@@ -226,6 +228,10 @@ def load(environ: Mapping[str, str]) -> ServerConfig:
             )
     feedback_email = _addresses(environ, "LITERATE_FEEDBACK_EMAIL")
     email = _email(environ, feedback_email, dev)
+    try:  # read again by each run (literate.runtime.select); a bad value stops the start here
+        server_models_enabled(environ)
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from None
     return ServerConfig(
         env=env,
         debug=dev,

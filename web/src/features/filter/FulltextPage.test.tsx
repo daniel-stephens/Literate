@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FulltextReport, ProjectStatus } from "../../api";
+import { OWN_MODEL_NEEDED, RunHeld } from "../../access";
 import { FilterSteps } from "./FulltextPage";
 import { fulltextBlockers, fulltextRows } from "./fulltextView";
 
@@ -176,6 +177,19 @@ describe("the Full text step (H8-3)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Run the full-text agent" }));
     expect(await screen.findByRole("alert", {}, { timeout: 5000 })).toHaveTextContent("waiting: 1 report has no text");
     expect(posted(calls, "/fulltext/run")).toHaveLength(1);
+  });
+
+  it("holds the full-text agent, with the reason, without a model connection (#995)", async () => {
+    const calls = server();
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <FilterSteps slug="demo" person="dana" status={status("filter.fulltext", "drafting")} revision={0} onChanged={() => {}} />
+      </RunHeld.Provider>,
+    );
+    const run = await screen.findByRole("button", { name: "Resume the full-text agent" });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    expect(posted(calls, "/fulltext/run")).toEqual([]);
   });
 
   it("offers no run while full text awaits review or is approved", async () => {

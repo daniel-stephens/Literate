@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "../../StageView";
 import type { ProjectStatus } from "../../api";
+import { OWN_MODEL_NEEDED } from "../../access";
+import { withoutModelConnection } from "../../runHeld.testing";
 
 function status(state: ProjectStatus["status"], changes: Partial<ProjectStatus> = {}): ProjectStatus {
   return {
@@ -204,6 +206,16 @@ describe("Synthesis page", () => {
     await waitFor(() => expect(calls.some((c) => c.path === "/projects/demo/synthesis-plan")).toBe(true));
     expect(await screen.findByRole("button", { name: "Write the report" })).toBeEnabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("holds Write the report, with the reason, when the review has no model connection to run on (#995)", async () => {
+    const calls = server(status("not_started"), NO_REPORT);
+    withoutModelConnection();
+    await open();
+    const write = await screen.findByRole("button", { name: "Write the report" });
+    await waitFor(() => expect(write).toHaveAttribute("title", OWN_MODEL_NEEDED));
+    expect(write).toBeDisabled();
+    expect(calls.filter((c) => c.path.endsWith("/run"))).toEqual([]);
   });
 
   it("offers a read-only member no run", async () => {

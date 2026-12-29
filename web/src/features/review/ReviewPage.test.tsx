@@ -7,6 +7,8 @@ import ReviewPage from "./ReviewPage";
 import App from "../../App";
 import StageView from "../../StageView";
 import type { ProjectStatus } from "../../api";
+import { OWN_MODEL_NEEDED } from "../../access";
+import { withoutModelConnection } from "../../runHeld.testing";
 
 function status(state: ProjectStatus["status"], role?: ProjectStatus["role"]): ProjectStatus {
   return {
@@ -559,6 +561,16 @@ describe("Review page", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Run the review agent" }));
     expect(await screen.findByText(/The agent answered the calibration papers. Check every answer on the calibration papers \(marked Calibration\), or give it again where asked/, {}, { timeout: 3000 })).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/projects/demo/checkpoints/review/run")).toBe(true);
+  });
+
+  it("holds the run, with the reason, when the review has no model connection to run on (#995)", async () => {
+    const calls = server("not_started", { ...ANSWERED, answers: [], checks_due: [], calibration: null });
+    withoutModelConnection();
+    render(<StageView slug="demo" person="dana" />);
+    const run = await screen.findByRole("button", { name: "Run the review agent" });
+    await waitFor(() => expect(run).toHaveAttribute("title", OWN_MODEL_NEEDED));
+    expect(run).toBeDisabled();
+    expect(calls.filter((c) => c.path.endsWith("/run"))).toEqual([]);
   });
 
   it("submits a review answered by people alone", async () => {

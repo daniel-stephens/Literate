@@ -1,4 +1,4 @@
-import { CanWrite } from "../../access";
+import { CanWrite, OWN_MODEL_NEEDED, RunHeld } from "../../access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -237,6 +237,29 @@ describe("ScreeningGuide (H3-4c)", () => {
     expect(within(panel).getByRole("button", { name: /Draft a guide from my decisions/ })).toBeDisabled();
     await userEvent.type(within(panel).getByLabelText("A note on the screening"), "x");
     expect(within(panel).getByRole("button", { name: "Add note" })).toBeDisabled();
+  });
+
+  it("holds the re-screen and the guide draft, with the reason, and leaves notes open, without a model connection (#995)", async () => {
+    const calls = server({
+      [GUIDE]: { adopted: V1, versions: [1] },
+      [NOTES]: { notes: [] },
+      "GET /projects/demo/screening/overturns": { overturns: [], since_guide: 0, batch: 5, stale: 1 },
+    });
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <ScreeningGuide slug="demo" person="dana" titles={TITLES} criteria={CRITERIA} decided={2} revision={0} />
+      </RunHeld.Provider>,
+    );
+    const panel = screen.getByRole("region", { name: "Your screening guide" });
+    const rescreen = await within(panel).findByRole("button", { name: "Re-screen with guide v1 (1 paper)" });
+    const draft = within(panel).getByRole("button", { name: "Draft a guide from my decisions (2)" });
+    for (const button of [rescreen, draft]) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    }
+    await userEvent.type(within(panel).getByLabelText("A note on the screening"), "x");
+    expect(within(panel).getByRole("button", { name: "Add note" })).toBeEnabled(); // calls no model
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   it("offers no re-screen once the screening is approved, and warns of the reopen in review", async () => {

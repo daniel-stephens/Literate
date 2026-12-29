@@ -6,7 +6,7 @@ import { api, type Guide, type GuideRule, type ScreeningNote } from "../../api";
 import { MAX_NOTE, type Criterion } from "./filterView";
 import { Working } from "../../PaperUpload";
 import { useJob } from "../../useJob";
-import { useCanAct, cannot } from "../../access";
+import { useCanAct, useRunWait, cannot } from "../../access";
 
 interface Props {
   slug: string;
@@ -50,6 +50,7 @@ export default function ScreeningGuide({
   const [overturns, setOverturns] = useState<Overturns | null>(null);
   const [rescreenJob, setRescreenJob] = useState<string | null>(null);
   const named = useCanAct(person);
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
   // the project is busy (a re-screen or a guide draft running): other actions would conflict
   const working = busy || rescreenJob !== null || jobId !== null;
 
@@ -163,7 +164,8 @@ export default function ScreeningGuide({
               <button
                 type="button"
                 className="secondary"
-                disabled={!named || working}
+                disabled={!named || working || runWait !== null}
+                title={runWait ?? undefined}
                 onClick={() => {
                   setError(null);
                   api
@@ -199,7 +201,8 @@ export default function ScreeningGuide({
             <button
               type="button"
               className="secondary"
-              disabled={working}
+              disabled={working || runWait !== null}
+              title={runWait ?? undefined}
               onClick={() => {
                 setError(null);
                 api

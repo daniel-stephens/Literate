@@ -43,6 +43,7 @@ class LocalRuntime(OpenAIRuntime):
         api_key: str | None = None,
         client: Any = None,
         free: bool = True,
+        server_key: bool = True,
         **options: Any,
     ) -> None:
         """Build the runtime.
@@ -57,6 +58,8 @@ class LocalRuntime(OpenAIRuntime):
             client: A stand-in client for tests.
             free: Whether its calls cost nothing; ``False`` for a person's priced OpenAI-compatible
                 connection (H13-6a), whose calls the tracker prices.
+            server_key: Whether ``$LITERATE_LOCAL_API_KEY`` may be sent at all; ``False`` for a
+                person's model connection, which sends only its own key (#990).
             options: Retry settings, as for :class:`OpenAIRuntime`.
 
         Raises:
@@ -70,8 +73,9 @@ class LocalRuntime(OpenAIRuntime):
         self.free = free
         self.base_url = (base_url or "").strip() or base_url_from_env()
         if client is None:
-            # the server's own key goes only to the server's own default address
-            own = self.base_url.rstrip("/") == base_url_from_env().rstrip("/")
+            # the server's own key goes only to the server's own default address, and never to a
+            # person's model connection (server_key=False, #990), whatever its address
+            own = server_key and self.base_url.rstrip("/") == base_url_from_env().rstrip("/")
             key = api_key or (os.environ.get(API_KEY_ENV) if own else None) or "local"
             client = openai.OpenAI(base_url=self.base_url, api_key=key, max_retries=0)
         super().__init__(tracker, client=client, model=chosen, **options)

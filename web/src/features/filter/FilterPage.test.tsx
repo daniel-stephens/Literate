@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "../../StageView";
 import type { ProjectStatus } from "../../api";
 import { FakeEventSource } from "../../setupTests";
+import { OWN_MODEL_NEEDED } from "../../access";
+import { withoutModelConnection } from "../../runHeld.testing";
 
 function status(state: ProjectStatus["status"]): ProjectStatus {
   return {
@@ -419,6 +421,17 @@ describe("Filter page", () => {
       expect(screen.getByText(/screened 1 of 3 papers before it stopped/)).toBeInTheDocument();
       view.unmount();
     }
+  });
+
+  it("holds the run, with the reason, when the review has no model connection to run on (#995)", async () => {
+    const labelled = { ...SCREENED, decisions: [], checks_due: [], calibration: { ...SCREENED.calibration, labelled: ["p-cal", "p-done"], screened: [] }, human_decisions: ["p-cal", "p-done"].map((id) => ({ paper_id: id, decision: "include", criterion: "I1", reason: "fits", by: "dana" })) };
+    const calls = server("not_started", labelled);
+    withoutModelConnection();
+    await open();
+    const run = screen.getByRole("button", { name: "Run the filter agent" });
+    await waitFor(() => expect(run).toHaveAttribute("title", OWN_MODEL_NEEDED));
+    expect(run).toBeDisabled();
+    expect(calls.filter((c) => c.path.endsWith("/run"))).toEqual([]);
   });
 
   it("shows the cost beside the run button, starts the run anyway, and warns near the budget during it (H13-5)", async () => {

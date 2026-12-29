@@ -26,6 +26,27 @@ export function cannot(what: string): string {
  * need not; the server refuses them until the job ends. */
 export const Held = createContext<string | null>(null);
 
+/** Why an agent run cannot start, and only a run (#995): a server that runs no model of its own
+ * (`LITERATE_SERVER_MODELS=off`) and a review with no model connection. Null when a run can start;
+ * the server answers 409 anyway. Every other write stays open. */
+export const RunHeld = createContext<string | null>(null);
+
+/** Why a control that starts an agent run is off: the running job first (`Held`), then a missing
+ * model connection (`RunHeld`); null when it may start. One reason, never both. */
+export function useRunWait(): string | null {
+  const held = useContext(Held);
+  const runHeld = useContext(RunHeld);
+  return held ?? runHeld;
+}
+
+/** Said to an owner, who can choose the review's model connection. */
+export const OWN_MODEL_NEEDED =
+  "Add your own model under Model connections and choose it for this review to run the agent.";
+
+/** Said to a reviewer, who cannot choose it. */
+export const OWNER_MUST_CHOOSE =
+  "An owner of this review needs to choose a model connection before the agent can run.";
+
 /** Told a write that failed: after a 409 the review is not as the page has it, so its status is
  * read again (#953). For the parts of a page that show their own errors. */
 export const Refused = createContext<(err: unknown) => void>(() => {});

@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import AppraisalPage from "./AppraisalPage";
 import StageView from "../../StageView";
 import type { ProjectStatus } from "../../api";
+import { OWN_MODEL_NEEDED } from "../../access";
+import { withoutModelConnection } from "../../runHeld.testing";
 
 const CHECKPOINTS = ["project", "scoping", "gather.upload", "filter", "filter.fulltext", "review", "appraisal", "synthesis"];
 
@@ -329,6 +331,16 @@ describe("Appraisal page", () => {
     expect(await screen.findByText(/The agent is appraising each study/)).toBeInTheDocument();
     expect(await screen.findByText("The run stopped: the budget is spent", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(posted(calls, "/projects/demo/appraisal/run")).toEqual([{}]);
+  });
+
+  it("holds the appraisal agent, with the reason, when the review has no model connection to run on (#995)", async () => {
+    const calls = server("not_started", {}, { tool: TOOL, studies: [study("p-long", [])] });
+    withoutModelConnection();
+    render(<StageView slug="demo" person="dana" />);
+    const run = await screen.findByRole("button", { name: "Run the appraisal agent" });
+    await waitFor(() => expect(run).toHaveAttribute("title", OWN_MODEL_NEEDED));
+    expect(run).toBeDisabled();
+    expect(posted(calls, "/projects/demo/appraisal/run")).toEqual([]);
   });
 
   it("approves and sends back the appraisal from the decision dock, showing the approval check's refusal", async () => {
