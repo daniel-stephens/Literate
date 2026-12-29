@@ -1,7 +1,7 @@
 // The Gather stage (SPEC §3.8): papers come in by upload only (#973, #974, #1005). Gather is the
 // Upload step: a bar with the one decision (move on to screening, or go back) above the Search
-// queries panel, whose results can be imported, and the library as a full-width table. Approve and
-// Send back stay in the decision dock.
+// queries panel, whose results can be imported, and the library as a full-width table. Gather has no
+// decision dock: Next approves the library.
 import { Held, useCanAct } from "../../access";
 import { useContext, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "../../api";
