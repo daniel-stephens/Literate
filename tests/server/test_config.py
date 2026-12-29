@@ -169,3 +169,49 @@ def test_the_server_never_logs_request_urls_at_info() -> None:
         "httpx": "WARNING",
         "httpx2": "WARNING",
     }
+
+
+SES = {
+    "EMAIL_HOST": "email-smtp.us-east-1.amazonaws.com",
+    "EMAIL_HOST_USER": "AKIAEXAMPLE",
+    "EMAIL_HOST_PASSWORD": "smtp-password-not-for-logs",
+    "DEFAULT_FROM_EMAIL": "Literate <literate@example.org>",
+}
+
+
+def test_feedback_email_reads_the_addresses_and_the_smtp_server() -> None:
+    """#989: the recipients and the sender are separate settings; port 587 and TLS by default."""
+    config = load({**PROD, **SES, "LITERATE_FEEDBACK_EMAIL": " admin@example.org, b@example.org "})
+    assert config.feedback_email == ("admin@example.org", "b@example.org")
+    assert config.email is not None
+    assert (config.email.host, config.email.port, config.email.use_tls) == (
+        "email-smtp.us-east-1.amazonaws.com",
+        587,
+        True,
+    )
+    assert config.email.default_from == "Literate <literate@example.org>"
+    assert "smtp-password-not-for-logs" not in repr(config)  # never printed with the config
+    plain = load({**PROD, **SES, "EMAIL_PORT": "2587", "EMAIL_USE_TLS": "0"})
+    assert plain.email is not None and (plain.email.port, plain.email.use_tls) == (2587, False)
+    assert plain.feedback_email == ()  # unset: no feedback email, as before
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        ({"LITERATE_FEEDBACK_EMAIL": "admin"}, "must list email addresses"),
+        ({"LITERATE_FEEDBACK_EMAIL": "a@example.org; b@example.org"}, "must list email addresses"),
+        ({"LITERATE_FEEDBACK_EMAIL": "a@example.org", "EMAIL_HOST": ""}, "EMAIL_HOST and"),
+        ({"LITERATE_FEEDBACK_EMAIL": "a@example.org", "DEFAULT_FROM_EMAIL": ""}, "EMAIL_HOST and"),
+        ({"DEFAULT_FROM_EMAIL": "literate"}, "DEFAULT_FROM_EMAIL must be an email address"),
+        ({"EMAIL_PORT": "smtp"}, "EMAIL_PORT must be a whole number"),
+    ],
+)
+def test_bad_feedback_email_settings_stop_the_start(change: dict[str, str], says: str) -> None:
+    with pytest.raises(ConfigError, match=says):
+        load({**PROD, **SES, **change})
+
+
+def test_dev_may_list_feedback_addresses_without_a_mail_server() -> None:
+    config = load({"DATABASE_URL": DB, "LITERATE_FEEDBACK_EMAIL": "me@example.org"})
+    assert config.feedback_email == ("me@example.org",) and config.email is None

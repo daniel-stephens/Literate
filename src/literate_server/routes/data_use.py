@@ -111,7 +111,8 @@ NO_DATABASE = (
 FEEDBACK = (
     "What you send with the Feedback button (its text, the page and the project you were on) is"
     " kept in this server's database for its admins to read, and so in the database's nightly"
-    " backups; it is not sent to a model provider."
+    " backups; it is not sent to a model provider. When the server is set up for it, each note is"
+    " also emailed to the server's admin, with your username and email address."
 )
 """Where feedback goes (H12-5b): the server's database and its backups, never a model provider."""
 

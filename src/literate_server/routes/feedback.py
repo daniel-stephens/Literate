@@ -25,6 +25,7 @@ from ninja.errors import HttpError
 from literate.api.context import ApiContext
 from literate.core.paths import SLUG_PATTERN
 from literate.core.store import ProjectNotFoundError
+from literate_server.feedback.mail import ADMIN_PAGE, queue_feedback_email
 from literate_server.feedback.models import MAX_PAGE, MAX_TEXT, Feedback
 from literate_server.members import NO_PROJECT, role_of
 from literate_server.store.models import Project
@@ -115,4 +116,6 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
             text=text,
             kind=body.kind,
         )
+        link = request.build_absolute_uri(ADMIN_PAGE.format(pk=row.pk))
+        queue_feedback_email(row, link)  # after the commit; never fails the request (#989)
         return Status(201, {"id": row.pk})

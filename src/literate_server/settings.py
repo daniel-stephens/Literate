@@ -26,6 +26,16 @@ ALLOWED_HOSTS = list(CONFIG.allowed_hosts)
 REDIS_URL = CONFIG.redis_url
 LITERATE_FILES_DIR = CONFIG.files_dir
 LITERATE_WEB_DIR = CONFIG.web_dir  # the built web UI, served beside /api (literate_server.web)
+LITERATE_FEEDBACK_EMAIL = CONFIG.feedback_email  # who feedback notes are emailed to (#989)
+if CONFIG.email is not None:  # Django's SMTP backend; Amazon SES SMTP on the server
+    EMAIL_HOST = CONFIG.email.host
+    EMAIL_PORT = CONFIG.email.port
+    EMAIL_HOST_USER = CONFIG.email.user
+    EMAIL_HOST_PASSWORD = CONFIG.email.password
+    EMAIL_USE_TLS = CONFIG.email.use_tls
+    if CONFIG.email.default_from:
+        DEFAULT_FROM_EMAIL = CONFIG.email.default_from
+EMAIL_TIMEOUT = 30  # seconds: a stuck SMTP server must not hold a worker for long
 
 INSTALLED_APPS = [
     "django.contrib.admin.apps.SimpleAdminConfig",  # /admin (H12-5a, literate_server.admin)

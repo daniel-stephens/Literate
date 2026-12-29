@@ -858,7 +858,13 @@ names kind, sender and time, never the text. The web UI's `Feedback.tsx` is a he
 one on `/data-use` when logged in) opening a dialog (kind, text with a character count, Send,
 Cancel) that sends `window.location.pathname` and the open project; focus goes into the dialog,
 Escape or Cancel closes it and focus returns to the button. `GET /api/data-use` says, in
-`feedback`, that the text is kept in the server's database and its nightly backups and is never sent to a model provider.
+`feedback`, that the text is kept in the server's database and its nightly backups and is never sent to a model provider,
+and that each note may also be emailed to the server's admin when the server is set up for it.
+
+Each saved note is emailed to the admin (#989, `literate_server.feedback.mail`) when
+`LITERATE_FEEDBACK_EMAIL` is set: the task `literate.email_feedback` is queued on commit, sends from
+`DEFAULT_FROM_EMAIL` (Reply-To the author), retries 4 times (60 s, doubling), and logs only the
+note's id and the error's type and SMTP code.
 
 ### Members and roles (`literate_server.members`, H12-2a)
 
