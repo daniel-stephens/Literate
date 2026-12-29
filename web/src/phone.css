@@ -15,6 +15,10 @@
 }
 
 @media (max-width: 640px) {
+  /* in a review the logo gives its room to the name: All reviews leads home too (#1038) */
+  .app > header .brand:has(+ .review-name) { display: none; }
+  .brand + .review-name { padding-left: 0; border-left: 0; }
+
   /* Safari on iPhone zooms the page in on a field whose text is under 16px, and leaves it so */
   input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px !important; }
 

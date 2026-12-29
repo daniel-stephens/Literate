@@ -22,6 +22,9 @@ async function expectHeaderFits(page: Page, width: number): Promise<void> {
   expect(attempts.x + attempts.width).toBeLessThanOrEqual(name.x + name.width + 1); // inside its own group
   const menu = page.getByRole("button", { name: "Menu" });
   const at = await box(menu);
+  const feedback = await box(page.getByRole("button", { name: "Feedback" })); // in view with the menu closed
+  expect(feedback.x).toBeGreaterThanOrEqual(name.x + name.width);
+  expect(feedback.x + feedback.width).toBeLessThanOrEqual(at.x);
   expect(at.x, `Menu at ${width}px`).toBeGreaterThanOrEqual(name.x + name.width);
   expect(at.x + at.width).toBeLessThanOrEqual(width);
   expect((await box(page.locator(".app > header"))).height, `the header at ${width}px`).toBeLessThan(72);
@@ -29,7 +32,6 @@ async function expectHeaderFits(page: Page, width: number): Promise<void> {
   await menu.click();
   for (const control of [
     page.getByRole("button", { name: "Log out" }),
-    page.getByRole("button", { name: "Feedback" }),
     page.getByRole("button", { name: "Model connections" }),
     page.getByRole("link", { name: "Where your papers go" }),
   ]) {

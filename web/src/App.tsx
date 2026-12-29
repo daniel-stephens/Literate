@@ -131,9 +131,8 @@ export default function App({ session }: { session?: Session }) {
           )}
         </nav>
         {session ? (
-          <AccountMenu username={person}>
+          <AccountMenu username={person} beside={<FeedbackButton project={slug} />}>
             <DataUseLink project={slug} />
-            <FeedbackButton project={slug} />
             <ModelConnectionsButton />
             <ChangePasswordButton />
             {session.account.admin && <a href="/admin/">Admin</a>}

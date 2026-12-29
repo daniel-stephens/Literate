@@ -42,11 +42,11 @@ test("the home page on a phone: a one-line header with a Menu, and nothing over 
   // everything of the account is in the menu, inside the window
   const menu = page.getByRole("button", { name: "Menu" });
   await expect(page.getByRole("button", { name: "Log out" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Feedback" })).toBeInViewport({ ratio: 1 }); // not behind it
   await menu.click();
   for (const item of [
     page.getByText("Logged in as researcher.with.a.long.name@example.org"),
     page.getByRole("link", { name: "Where your papers go" }),
-    page.getByRole("button", { name: "Feedback" }),
     page.getByRole("button", { name: "Model connections" }),
     page.getByRole("button", { name: "Change password" }),
     page.getByRole("link", { name: "Admin" }),
@@ -86,6 +86,11 @@ test("a review on a phone keeps most of the window for the work and never scroll
   await page.setViewportSize(PHONE);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Gather papers", level: 1 })).toBeVisible();
+  // the header is one line that leaves the review's name room beside its buttons (#1038)
+  const name = page.getByRole("navigation", { name: "Where you are" }).locator("[aria-current=page]");
+  expect((await box(name)).width).toBeGreaterThan(100);
+  expect((await box(page.locator(".app > header"))).height).toBeLessThan(72);
+  for (const control of ["Attempts", "Feedback", "Menu"]) await expect(page.getByRole("button", { name: control })).toBeInViewport({ ratio: 1 });
   const stages = page.getByRole("navigation", { name: "Review stages" });
   // every stage is in the window, not only the first ones
   for (const name of ["Project", "Scoping", "Gather", "Filter", "Review", "Synthesis"]) {

@@ -1352,7 +1352,7 @@ and 7 after.
 
 `web/src/phone.css`, imported last by `App.tsx`, holds the rules for a narrow window. The header is one
 line at every width, with the account's controls behind a Menu button (`components/AccountMenu.tsx`,
-#1038); over 880 px the username stands beside it. At 640 px and under, a phone, the
+#1038) and Feedback beside it; over 880 px the username shows too. At 640 px and under, a phone, the
 work goes from edge to edge, the stages row shows every mark with only the open stage's name, and the
 decision ends the page instead of staying over it. `web/e2e/phone.e2e.ts` walks this at 390x844.
 
