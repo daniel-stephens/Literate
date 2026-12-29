@@ -5,6 +5,7 @@
 // An agent answer on a calibration paper stays hidden until the person answers or asks to see it
 // (SPEC §2 rule 5).
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { useSteadyOrder } from "../../components/steadyOrder";
 import { useVisibleRows } from "../../components/visibleRows";
 import { Correction, Note, type AnswerInput } from "./EvidencePanel";
 import PaperSource from "../../PaperSource";
@@ -21,21 +22,6 @@ interface Actions {
   onSave: (cell: CellRef, input: AnswerInput) => Promise<string | null>;
 }
 
-/**
- * ``rows`` with what needs the person first, in an order that stays: a save changes a paper's state,
- * not its place. It is worked out again when a paper starts to need the person (a run ended).
- */
-function useSteadyOrder(rows: ReviewRow[]): ReviewRow[] {
-  const [order, setOrder] = useState(() => ({ ids: needsFirst(rows).map((r) => r.paper.id), needed: needing(rows) }));
-  const now = needing(rows);
-  if ([...now].some((id) => !order.needed.has(id))) setOrder({ ids: needsFirst(rows).map((r) => r.paper.id), needed: now });
-  else if (now.size < order.needed.size) setOrder({ ids: order.ids, needed: now }); // checked: it may need them again later
-  const place = new Map(order.ids.map((id, i) => [id, i]));
-  const at = (r: ReviewRow) => place.get(r.paper.id) ?? order.ids.length; // a paper included since goes last
-  return [...rows].sort((x, y) => at(x) - at(y));
-}
-const needing = (rows: ReviewRow[]): ReadonlySet<string> => new Set(rows.filter((r) => r.needsYou).map((r) => r.paper.id));
-
 /** The workspace over ``rows``; the first paper that needs the person opens first. */
 export default function PaperReview({
   rows: given,
@@ -51,7 +37,7 @@ export default function PaperReview({
   /** Told the paper on show, and null when none is any more. */
   onPaper?: (paper: PaperOnScreen | null) => void;
 } & Actions) {
-  const rows = useSteadyOrder(given);
+  const rows = useSteadyOrder(given, (r) => r.paper.id, (r) => r.needsYou, needsFirst);
   // pinned once: a save must not move the person to whichever paper needs them next
   const [chosen, setChosen] = useState(() => (rows.find((r) => r.needsYou) ?? rows[0])?.paper.id ?? null);
   const [locked, setLocked] = useState(false); // an open edit holds the paper in place

@@ -129,7 +129,8 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   // beside the agent panel the paper and its answers stack: neither pane is squeezed into a sliver
   const panes = page.locator(".workspace-panes > *");
   await expect(panes).toHaveCount(2);
-  const [paper, answers] = [(await panes.nth(0).boundingBox())!, (await panes.nth(1).boundingBox())!];
+  // measured in one go: the page may still settle, and two readings could straddle a move
+  const [paper, answers] = await panes.evaluateAll((both) => both.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
   expect(answers.y).toBeGreaterThanOrEqual(paper.y + paper.height);
   expect(paper.width).toBeGreaterThan(400);
   // both papers are calibration papers nobody has answered: the chat does not discuss them (H5-12b)

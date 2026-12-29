@@ -4,3 +4,49 @@
 .earlier-judgement { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; padding: 0.65rem 0.75rem; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 0.5rem; background: var(--paper); }
 .earlier-judgement h3 { margin: 0; font-size: 0.875rem; }
 .earlier-judgement p, .earlier-judgement blockquote { margin: 0; }
+
+/* the grid (H8-5b, #1019): a small cell per judgement, so the whole tool fits beside the one in hand */
+.appraisal-page .answer-grid tbody th.paper-col { display: table-cell; }
+.appraisal-page .grid-card { padding: 0; border: 0; background: none; }
+.appraisal-page .grid-card > .hint { margin: 0; }
+.answer-grid.compact th, .answer-grid.compact td { border-right: 0; vertical-align: middle; }
+.answer-grid.compact thead th:not(.paper-col) { min-width: 0; padding: 0.4rem 0.1rem; text-align: center; }
+.answer-grid.compact .paper-col { min-width: 12rem; }
+.answer-grid.compact td { padding: 0.2rem 0.05rem; text-align: center; }
+.answer-grid.compact td.needs { box-shadow: none; background: none; }
+.answer-grid.compact .queue-meta { font-size: 0.75rem; }
+.answer-grid.compact button.cell { width: auto; height: auto; min-height: 0; margin: 0 auto; padding: 0.15rem; border-radius: 0.55rem; scroll-margin: 3rem 1rem 1rem 13rem; }
+.answer-grid.compact td.needs button.cell:hover:not(:disabled) { background: var(--paper); }
+.verdict { min-width: 2.2rem; min-height: 2rem; padding: 0.1rem 0.25rem; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; border: 2px solid transparent; border-radius: 0.4rem; background: var(--paper); color: var(--ink-soft); font-size: 0.75rem; font-weight: 700; line-height: 1.1; }
+.verdict.yes { background: var(--ok-soft); color: var(--ok); }
+.verdict.no { background: var(--bad-soft); color: var(--bad); }
+.verdict.gap { background: var(--warn-soft); color: var(--warn); }
+.answer-grid td.needs .verdict { border-color: #d9a032; }
+.cell-mark { font-size: 0.625rem; font-weight: 600; }
+.cell-mark.bad { position: absolute; top: -0.4rem; right: -0.4rem; width: 0.95rem; height: 0.95rem; border-radius: 50%; background: var(--bad); color: white; font-size: 0.7rem; font-weight: 700; line-height: 0.95rem; text-align: center; }
+.appraisal-page .cell-empty { display: block; }
+.appraisal-page .design-reason { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0.25rem 0 0.4rem; font-size: 0.75rem; }
+.study-more { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; }
+.criteria-key { margin: 0.4rem 0 0; font-size: 0.8125rem; }
+.criteria-key div { display: flex; gap: 0.6rem; padding: 0.15rem 0; }
+.criteria-key dt { flex: 0 0 2rem; font-weight: 700; }
+.criteria-key dd { margin: 0; }
+
+/* the judgement in hand: beside the grid where the page has room, else the panel over the page */
+.judgement-beside { display: none; }
+@container (min-width: 62rem) {
+  .appraisal-columns { display: grid; grid-template-columns: minmax(0, 1fr) 18.5rem; gap: 1rem; align-items: start; }
+  .judgement-beside { position: sticky; top: 0; max-height: calc(100vh - 18rem); overflow: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; padding: 0.1rem 0.25rem 1rem 1rem; border-left: 1px solid var(--line); overflow-wrap: anywhere; }
+  .judgement-beside p, .judgement-beside blockquote, .judgement-beside h2, .judgement-beside h3 { margin: 0; }
+  .judgement-beside h2 { font-size: 1.05rem; }
+  .judgement-beside h3 { font-size: 0.875rem; }
+  .judgement-beside .actions { margin: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .judgement-beside button.link { color: var(--accent); font-size: 0.875rem; }
+  .study-beside { align-self: stretch; display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; margin-top: 0.4rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+  .study-beside .design-reason { -webkit-line-clamp: none; margin: 0; }
+  .appraisal-page .study-more { display: none; }
+  .answer-grid.compact button.cell[aria-current="true"] .verdict { box-shadow: 0 0 0 2px var(--white), 0 0 0 4px var(--accent); }
+}
+@container (min-width: 70rem) {
+  .appraisal-columns { grid-template-columns: minmax(0, 1fr) 24rem; }
+}

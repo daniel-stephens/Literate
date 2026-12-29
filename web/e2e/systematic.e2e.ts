@@ -283,6 +283,16 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(appraisal).toContainText("1 of 1 included study appraised");
   await expect(appraisal).toContainText("0 of 11 judgements confirmed or overridden");
   await expect(appraisal).toContainText(/0 failed quote checks\s*0 the agent could not judge\s*9 not reported\s*0 confirmed/);
+  // the eleven criteria fit beside the judgement in hand, once the chat is out of the way (#1019)
+  const inHand = page.getByRole("region", { name: "The judgement in hand" });
+  await page.getByRole("button", { name: "Hide chat" }).click();
+  await expect(inHand).toBeVisible();
+  const grid = page.locator(".grid-scroll");
+  expect(await grid.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole("button", { name: /^11 for / }).click();
+  await expect(inHand).toContainText("Is the study of value for research or practice?");
+  await inHand.getByRole("button", { name: "Show it in the paper" }).click();
+  await page.getByRole("dialog", { name: /^11 for / }).getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Confirm all for this study" }).click();
   await expect(appraisal).toContainText("11 of 11 judgements confirmed or overridden");
   await expect(page.getByText("Ready to approve.")).toBeVisible();
