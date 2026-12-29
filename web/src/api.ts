@@ -1103,6 +1103,9 @@ const enc = encodeURIComponent;
 export const api = {
   /** Who is logged in; 401 when nobody is. Also sets the CSRF cookie the log-in form needs. */
   me: () => call<Account>("GET", "/auth/me"),
+  /** Change the caller's own password (#994); the person's other sessions are logged out. */
+  changePassword: (current: string, next: string) =>
+    call<Record<string, never>>("POST", "/auth/password", { current, new: next }),
   login: (username: string, password: string) => call<Account>("POST", "/auth/login", { username, password }),
   logout: () => call<Record<string, never>>("POST", "/auth/logout"),
   /** ``project``: also the hosts of the connections that project runs on or was checked against. */

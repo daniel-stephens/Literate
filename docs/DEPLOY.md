@@ -341,7 +341,8 @@ docker compose -f compose.staging.yaml --env-file .env.staging exec web \
 ```
 The command asks for the name and password; nothing is written to a file or the shell history.
 Add the other people with `python -m literate_server adduser <name>` in the same way (it asks for
-the password; `--admin` makes an admin).
+the password; `--admin` makes an admin). Each person can then choose their own password: **Change
+password** in the header, in the Menu on a narrow window.
 A person sees only the projects they are a member of (H12-2); whoever creates a project owns it,
 and admins see every project. To give someone a role in a project, or give an owner to a project
 made before members existed (only admins see those), run in the same way:
@@ -419,7 +420,8 @@ server passes `/admin` and `/static` on to Django, as it does `/api`.
 ### Who did what
 
 The server records who did what in its `activity` table (H12-4b): every write under `/api`, each
-log-in (success, failure, refusal; the admin page's too) and log-out, each `adduser` and
+log-in (success, failure, refusal; the admin page's too) and log-out, each password a person
+changes or fails to change (`password-changed`, `password-refused`), each `adduser` and
 `addmember`, and each change made in the admin page, with the time,
 the username, the client address, the project, the method and route and the status. Never a
 request body, a password, an API key or a paper's text. Read it in the admin page (above), or with
