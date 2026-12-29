@@ -7,7 +7,9 @@ Every record is read and written through the ``Store`` interface
 document versions keep the time the folder stored them, and the project its creation time. The
 import is all or nothing: one database transaction, and the bytes it wrote to the volume are
 taken away again if it fails (:meth:`PostgresStore.creating`), while the transaction still holds
-the slug, so a refused or failed import never touches another project's bytes. An existing
+the slug, so a refused or failed import never touches another project's bytes. (A failure of the
+commit itself, such as a lost database connection, rolls the rows back after that and leaves the
+copied bytes on the volume, under no project's rows.) An existing
 slug is refused; ``--slug`` gives the project another. The calibration and spot-check samples
 are drawn in an order seeded by the slug (:mod:`literate.core.calibration`), so under another
 slug they can hold other papers: the command says so.
