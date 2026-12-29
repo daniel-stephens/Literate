@@ -106,6 +106,7 @@ async function settle(second: Page, paper: RegExp, reason: string, other = false
 }
 
 test("a systematic review, from a new project to the PRISMA 2020 downloads", async ({ page, browser }) => {
+  test.setTimeout(180_000); // the longest journey: 1.3 to 1.7 minutes on a busy laptop, and once past the usual 2
   const title = await startReview(page, "Systematic");
   const slug = decodeURIComponent(new URL(page.url()).pathname.split("/")[2]); // /reviews/<slug>/…
   await addSecondPerson(page);

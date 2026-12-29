@@ -12,7 +12,7 @@ import type { SearchToImport } from "./ImportExport";
 
 const MAX_REQUEST = 4000; // api/query_help.py DraftQueries.request
 
-const SAVE_NOTE = "Saved as a new version. No query is run.";
+const SAVE_NOTE = "Saving makes a new version. No query is run.";
 const PAST_UPLOAD = "The review has moved on from Upload, so the queries can only be read. Go back to Upload to save your changes, or cancel them.";
 
 type Saved = NonNullable<QueryHelp["plan"]>;
