@@ -185,7 +185,7 @@ databases on offer, with each one's label, syntax notes, field tags and export n
 `literate.core.databases.DATABASES`, including ones with no connector (Web of Science, Google Scholar).
 A plan is a `QueryPlan` (each query's `check` null) with `databases` (the picks) and `by`, kept as
 `searches/help.vNNN.yaml`, apart from `gather.search`'s plan. Routes (`literate.api.query_help`):
-`GET /projects/{slug}/query-help` (the databases, the latest plan or null, `not_run_here` and `can_write`, at any time);
+`GET /projects/{slug}/query-help` (the databases, the latest plan or null, `not_run_here`, `can_write`, and `last_failure`: why the latest draft failed, or null once a new one starts (#1003); at any time);
 `POST /projects/{slug}/query-help/run` (202, a job: `{databases, request}`, drafting, or revising from
 the saved plan's keywords and keeping the person's own queries as in #595); `PUT
 /projects/{slug}/query-help` (the plan edit body, `PlanEdit`, plus `base_version`, saved as the next
