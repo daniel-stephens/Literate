@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CanWrite, type Role } from "./access";
 import { api, type ProjectStatus } from "./api";
+import AccountMenu from "./components/AccountMenu";
 import Attempts, { AttemptOf, familyOrder } from "./features/project/Attempts";
 import ChatPanel from "./features/chat/ChatPanel";
 import { DataUseLink } from "./DataUse";
@@ -16,6 +17,7 @@ import { onDemand } from "./components/onDemand";
 import type { PaperOnScreen } from "./reviewView";
 import StageView from "./StageView";
 import { positionIn, stagesFor, summary, spentLabel } from "./stages";
+import "./phone.css";
 
 // the protocol page is looked at now and then: its code loads when it is opened (H14-3a)
 const ProtocolPage = onDemand(() => import("./features/scoping/ProtocolPage"));
@@ -111,7 +113,7 @@ export default function App({ session }: { session?: Session }) {
             <span className="logo" aria-hidden="true">
               L
             </span>
-            Literate
+            <span className="brand-name">Literate</span>
           </a>
           {slug && (
             <div className="review-name">
@@ -126,22 +128,18 @@ export default function App({ session }: { session?: Session }) {
             </div>
           )}
         </nav>
-        <DataUseLink project={slug} />
-        {session && (
-          <div className="account">
-            <span className="avatar" aria-hidden="true">
-              {person ? person[0].toUpperCase() : "?"}
-            </span>
-            <span>
-              Logged in as <strong>{session.account.username}</strong>
-            </span>
+        {session ? (
+          <AccountMenu username={person}>
+            <DataUseLink project={slug} />
             <FeedbackButton project={slug} />
             <ModelConnectionsButton />
             {session.account.admin && <a href="/admin/">Admin</a>}
             <button type="button" onClick={session.logOut}>
               Log out
             </button>
-          </div>
+          </AccountMenu>
+        ) : (
+          <DataUseLink project={slug} />
         )}
       </header>
       {error && (
@@ -207,11 +205,12 @@ function Home({
   person: string;
   onCreated: (slug: string) => void;
 }) {
+  const greeted = person.trim().split("@")[0]; // an email address as the username: its name part
   const waiting = (projects ?? []).filter((p) => statuses[p]?.status === "awaiting_review").length;
   return (
     <main className="home">
       <header className="home-head">
-        <h1>{person.trim() ? `Welcome back, ${person.trim()}` : "Your reviews"}</h1>
+        <h1>{greeted ? `Welcome back, ${greeted}` : "Your reviews"}</h1>
         <p className="lead">
           {projects === null
             ? "Loading your reviews…"

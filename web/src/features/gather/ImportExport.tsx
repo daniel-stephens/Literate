@@ -232,40 +232,42 @@ export default function ImportExport({ slug, person, canImport, reopens = false,
         <p className="quiet">No export imported yet.</p>
       )}
       {imports !== null && imports.length > 0 && (
-        <table className="data">
-          <caption>Imported searches</caption>
-          <thead>
-            <tr>
-              <th scope="col">Source</th>
-              <th scope="col">Searched</th>
-              <th scope="col">Query</th>
-              <th scope="col">File</th>
-              <th scope="col">Records</th>
-            </tr>
-          </thead>
-          <tbody>
-            {imports.map((run) => (
-              <tr key={run.run_id}>
-                <td>
-                  {run.database}
-                  {run.platform && <span className="hint"> via {run.platform}</span>}
-                </td>
-                <td>{run.searched_on ?? "—"}</td>
-                <td>
-                  <code>{run.query}</code>
-                  {(run.limits || run.filters) && (
-                    <span className="hint">
-                      {" "}
-                      {[run.limits && `Limits: ${run.limits}`, run.filters && `Filters: ${run.filters}`].filter(Boolean).join(" · ")}
-                    </span>
-                  )}
-                </td>
-                <td>{run.file ?? "—"}</td>
-                <td>{run.records_in_file ?? run.hits}</td>
+        <div className="wide-table">
+          <table className="data">
+            <caption>Imported searches</caption>
+            <thead>
+              <tr>
+                <th scope="col">Source</th>
+                <th scope="col">Searched</th>
+                <th scope="col">Query</th>
+                <th scope="col">File</th>
+                <th scope="col">Records</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {imports.map((run) => (
+                <tr key={run.run_id}>
+                  <td>
+                    {run.database}
+                    {run.platform && <span className="hint"> via {run.platform}</span>}
+                  </td>
+                  <td>{run.searched_on ?? "—"}</td>
+                  <td>
+                    <code>{run.query}</code>
+                    {(run.limits || run.filters) && (
+                      <span className="hint">
+                        {" "}
+                        {[run.limits && `Limits: ${run.limits}`, run.filters && `Filters: ${run.filters}`].filter(Boolean).join(" · ")}
+                      </span>
+                    )}
+                  </td>
+                  <td>{run.file ?? "—"}</td>
+                  <td>{run.records_in_file ?? run.hits}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {missing.length > 0 && (
         <ul className="error">
