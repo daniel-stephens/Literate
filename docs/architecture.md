@@ -1314,6 +1314,13 @@ page and `index.css` shows one of them, by the page's width (`.screen-page` is t
 quote check, which would otherwise be told by a word or by the paper's place. The order is kept until a paper
 starts to need the person, so a save moves nothing.
 
+### Appraisal's table (#1019)
+
+`AppraisalPage.tsx` draws a small cell per judgement. The judgement in hand (`JudgementBeside`) is always in the page
+and `AppraisalPage.css` shows it where the page has 62rem; `hasSide()` asks whether it is on screen, and that decides
+whether a cell, `j`/`k` or "Go to the next" fills it or opens the panel beside the paper. `useSteadyOrder`
+(`components/steadyOrder.ts`, shared with Review) keeps each study's place through a save.
+
 ### The Search queries panel (#963)
 
 `web/src/features/gather/SearchQueries.tsx`, on the Gather page between Upload and Database exports, asks
