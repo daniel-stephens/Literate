@@ -84,7 +84,9 @@ function Facts({ facts }: { facts: DataUse }) {
         <h2 id="data-use-providers">Model providers</h2>
         {providers.length === 0 ? (
           <p>No model provider is set up on this server: nothing is sent to one.</p>
-        ) : (
+        ) : null}
+        {facts.billing && <p className="data-use-billing">{facts.billing}</p>}
+        {providers.length === 0 ? null : (
           <ul>
             {providers.map((p, i) => (
               <li key={p.connection ? `connection:${p.connection}:${p.host}:${i}` : p.runtime}>

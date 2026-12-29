@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Members from "./Members";
+import { forgetServerConfig } from "../../data/serverConfig";
 import type { Role } from "../../access";
 
 type Row = { username: string; role: Role };
@@ -39,6 +40,27 @@ function server(rows: Row[], mine: Role, users: string[] = [], refuse?: { status
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Members", () => {
+  it("says whose key a run bills on a server without models of its own, and only there (#990)", async () => {
+    server([{ username: "dana", role: "owner" }], "owner");
+    const members = vi.mocked(fetch).getMockImplementation()!;
+    let serverModels = false;
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      String(url) === "/api/config"
+        ? new Response(JSON.stringify({ runtimes: [], connectors: [], problems: [], server_models: serverModels }), { status: 200 })
+        : members(url, init),
+    );
+    const line = /it bills the key of the model connection an owner chose/;
+    const { unmount } = render(<Members slug="demo" />);
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    unmount();
+    forgetServerConfig();
+    serverModels = true;
+    render(<Members slug="demo" />);
+    expect(await screen.findByText("dana")).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/config", expect.anything()));
+    expect(screen.queryByText(line)).not.toBeInTheDocument();
+  });
+
   it("keeps the members list when the account list fails to load", async () => {
     server([{ username: "dana", role: "owner" }], "owner");
     const fetched = globalThis.fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>;

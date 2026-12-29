@@ -8,12 +8,18 @@ import { loadServerConfig } from "./serverConfig";
 
 /** Whether the server runs models of its own: null while loading, after a failure, or when an
  * older server does not say. */
-function useServerModels(): boolean | null {
-  const [serverModels, setServerModels] = useState<boolean | null>(null);
+export function useServerModels(): boolean | null {
+  return useServerModelsAnswer().serverModels;
+}
+
+/** The same, with whether the server has answered yet (`settled`): a failure or an older server
+ * settles with null, which is not the same as still waiting. */
+export function useServerModelsAnswer(): { settled: boolean; serverModels: boolean | null } {
+  const [answer, setAnswer] = useState<{ settled: boolean; serverModels: boolean | null }>({ settled: false, serverModels: null });
   useEffect(() => {
     let current = true;
     const adopt = (value: boolean | null) => {
-      if (current) setServerModels(value);
+      if (current) setAnswer({ settled: true, serverModels: value });
     };
     try {
       loadServerConfig().then(
@@ -32,7 +38,7 @@ function useServerModels(): boolean | null {
       current = false;
     };
   }, []);
-  return serverModels;
+  return answer;
 }
 
 /**

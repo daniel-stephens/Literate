@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import type { Role } from "../../access";
 import { api } from "../../api";
 import { useLoad } from "../../data/useLoad";
+import { useServerModels } from "../../data/useRunHeld";
 
 const ROLES: { id: Role; label: string }[] = [
   { id: "owner", label: "Owner" },
@@ -29,6 +30,7 @@ export default function Members({ slug, onChanged }: Props) {
   // loaded on their own so a slow or failed answer never holds the list back
   const loaded = useLoad(`members:${slug}`, () => api.members(slug));
   const members = loaded.data?.members ?? null;
+  const ownOnly = useServerModels() === false; // runs bill the review's connection (#990)
   const owner = loaded.data?.role === "owner";
   const accounts = useLoad(owner ? `users:${slug}` : null, () => api.users());
   const users = accounts.data?.users ?? [];
@@ -63,6 +65,11 @@ export default function Members({ slug, onChanged }: Props) {
   return (
     <section id="members-panel" className="members" aria-labelledby="members-title">
       <h2 id="members-title">People on this review</h2>
+      {ownOnly && (
+        <p className="hint">
+          Whoever starts a run, it bills the key of the model connection an owner chose for this review.
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
