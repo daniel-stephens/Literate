@@ -125,16 +125,21 @@ def last_failure(events: Iterable[Event]) -> str | None:
 
     A failed run (``query_help.failed``) and a draft job that failed outright (``job.failed``,
     such as a run refused before the agent started, or a worker that stopped) set it; a draft
-    job starting or a plan drafted clears it. A person's saved edits leave it as it is.
+    job starting or a plan drafted clears it. A ``job.failed`` after its run already ended with
+    ``query_help.drafted`` or ``query_help.failed`` (a worker that stopped in between) changes
+    nothing. A person's saved edits leave it as it is.
     """
     reason: str | None = None
+    settled = False  # the run already said how it ended: a later job.failed is only the worker's
     for event in events:
         job = event.data.get("name") == DRAFT_JOB
-        if event.kind == DRAFTED or (event.kind == JOB_STARTED and job):
-            reason = None
+        if event.kind == JOB_STARTED and job:
+            reason, settled = None, False
+        elif event.kind == DRAFTED:
+            reason, settled = None, True
         elif event.kind == FAILED:
-            reason = str(event.data.get("reason") or "the draft failed")
-        elif event.kind == JOB_FAILED and job:
+            reason, settled = str(event.data.get("reason") or "the draft failed"), True
+        elif event.kind == JOB_FAILED and job and not settled:
             reason = str(event.data.get("error") or "the draft failed")
     return reason
 

@@ -186,3 +186,6 @@ def test_last_failure_reads_the_event_log() -> None:
     assert last_failure([started, failed, other, ev(EDITED, version=2)]) == "max_turns: no answer"
     assert last_failure([started, failed, started]) is None  # a new draft is under way
     assert last_failure([failed, ev(DRAFTED, version=3)]) is None
+    # the worker stopped after the run had ended: the run's own result stands (#1012 R1-2)
+    assert last_failure([started, ev(DRAFTED, version=3), cut_off]) is None
+    assert last_failure([started, failed, cut_off]) == "max_turns: no answer"
