@@ -14,6 +14,7 @@ import { useLoadOrder } from "./data/useLoadOrder";
 import Tabs, { panelId, TabPanel, tabId } from "./components/Tabs";
 import CriteriaTrial from "./features/scoping/CriteriaTrial";
 import DirectionCards from "./features/scoping/DirectionCards";
+import ProgressStrip from "./features/flow/ProgressStrip";
 import StageProgress from "./StageProgress";
 import { DecisionSlot } from "./Workbench";
 import { linkProps } from "./routes";
@@ -379,9 +380,13 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
         ) : (
           <span>protocol v{status.protocol_version}</span>
         )}
-        <span>
-          {status.papers} {status.papers === 1 ? "paper" : "papers"}
-        </span>
+        <ProgressStrip
+          slug={slug}
+          papers={status.papers}
+          checkpoint={checkpoint}
+          checkpoints={status.checkpoints ?? []}
+          revision={revision}
+        />
         <span title="Spent on agent calls so far">{spentLabel(status.spent_usd)}</span>
         <LlmPill slug={slug} onOpen={() => setView("project")} />
         <button

@@ -5,7 +5,7 @@
 // appraisal, the synthesis plan and certainty, then the downloads.
 // The script rules it plays are told apart from the scoping journey's by its review question.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
-import { draftJobEnded, expectFitsPhone, expectPlace, FIXTURES, logIn, PHONE, stage, startReview } from "./steps";
+import { draftJobEnded, expectFitsPhone, expectNoSideways, expectPlace, FIXTURES, logIn, PHONE, stage, startReview } from "./steps";
 
 const SECOND = process.env.LITERATE_E2E_SECOND_USER ?? "lee";
 
@@ -317,8 +317,42 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(stage(page, "Appraisal")).toContainText("Done");
   await expect(page.getByRole("button", { name: "Write the report" })).toBeDisabled();
   const plan = page.getByRole("region", { name: "Synthesis plan" });
+  // the progress strip stays one row with a large review's counts (#1020): its next read, after the
+  // plan's job, gets three-digit counts at every step
+  const big = (n: number) => ({ count: n, ids: Array.from({ length: n }, (_, i) => `x-${i}`) });
+  await page.route("**/api/projects/*/flow", (route) =>
+    route.fulfill({
+      json: {
+        library: big(1248), duplicates_removed: 112,
+        title_abstract: { screened: big(1248), excluded: big(1061), left: big(0) },
+        full_text: { sought: big(187), not_retrieved: big(14), read: big(173), excluded: [{ reason: "E1", text: "No LLM", count: 54, ids: big(54).ids }], left: big(0) },
+        included: big(119),
+        review: { papers: 119, answered: big(119), checked: big(119), left_to_answer: big(0), left_to_check: big(0), checks: "all" },
+        appraisal: { studies: 117, judged: big(117), confirmed: big(117), left_to_confirm: big(0), not_judged: big(0) },
+        report: { version: 12, state: "awaiting_review" },
+      },
+    }),
+  );
   await plan.getByRole("button", { name: "Draft the plan with the agent" }).click();
   await expect(plan.getByText("Plan v1, not approved yet.")).toBeVisible();
+  const strip = page.getByRole("group", { name: "Papers at each step" });
+  const band = page.getByRole("group", { name: "About this review" });
+  for (const width of [1920, 1701, 1441, 1280, 1024, 700]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(strip.locator('[aria-current="step"]')).toBeVisible();
+    await expect(strip.locator('[aria-current="step"]')).toHaveText("report v12 to check");
+    // one row on a laptop: no taller than its minimum
+    if (width > 1000) expect((await band.boundingBox())!.height, `the band at ${width}px`).toBeLessThan(48);
+    // and at any width nothing runs past the band's right edge, nor the window's
+    const box = (await band.boundingBox())!;
+    const members = (await page.getByRole("button", { name: /^Members/ }).boundingBox())!;
+    expect(members.x + members.width, `Members at ${width}px`).toBeLessThanOrEqual(box.x + box.width);
+    await expectNoSideways(page);
+  }
+  await page.setViewportSize(PHONE);
+  await expect(strip.locator(".flow-short")).toHaveText("Report v12 to check");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.unroute("**/api/projects/*/flow");
   await expect(plan.getByRole("heading", { name: "G1: Accuracy" })).toBeVisible();
   await plan.getByRole("button", { name: "Approve plan v1" }).click();
   await expect(plan.getByText(/^Plan v1, approved by dana on/)).toBeVisible();
