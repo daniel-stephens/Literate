@@ -14,7 +14,7 @@ import ReportingDetails from "./ReportingDetails";
 import SynthesisPlanPanel from "./SynthesisPlanPanel";
 import { CostEstimate } from "../../CostEstimate";
 import { useJob } from "../../useJob";
-import { useCanAct, READ_ONLY } from "../../access";
+import { useCanAct, useRunWait, READ_ONLY } from "../../access";
 
 interface Props {
   slug: string;
@@ -42,6 +42,7 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
 
   const current = status.checkpoint === "synthesis";
   const named = useCanAct(person);
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
   const running = jobId !== null || (current && status.status === "drafting");
 
   useJob(slug, jobId, (message) => {
@@ -107,7 +108,10 @@ export default function SynthesisPage({ slug, person, status, revision, onChange
         {showRun && (
           <section className="screen-controls" aria-label="Writing the report">
             <div className="actions">
-              <button type="button" disabled={!named || running || blocked !== null} onClick={() => void run()}>
+              <button type="button" disabled={!named || running || blocked !== null || runWait !== null}
+                title={runWait ?? undefined}
+                onClick={() => void run()}
+              >
                 {running
                   ? "Writing the report…"
                   : status.status === "sent_back"

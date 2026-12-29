@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { api, type Outcome, type PlanGroup, type SynthesisMethod, type SynthesisPlan, type SynthesisPlanView } from "../../api";
 import { useJob } from "../../useJob";
-import { useCanAct, READ_ONLY } from "../../access";
+import { useCanAct, useRunWait, READ_ONLY } from "../../access";
 
 export const METHODS: Record<SynthesisMethod, string> = {
   vote_counting_direction_of_effect: "Vote counting based on direction of effect",
@@ -34,6 +34,7 @@ export default function SynthesisPlanPanel({ slug, person, view, closed, onChang
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const named = useCanAct(person);
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
   const latest = view.latest;
   const approved = view.approved;
   const outcomes = outcomesOf(view, latest?.plan);
@@ -229,7 +230,10 @@ export default function SynthesisPlanPanel({ slug, person, view, closed, onChang
 
       {!closed && edit === null && (
         <div className="actions">
-          <button type="button" disabled={!named || running || busy} onClick={() => void draft()}>
+          <button type="button" disabled={!named || running || busy || runWait !== null}
+            title={runWait ?? undefined}
+            onClick={() => void draft()}
+          >
             {running ? "Drafting the plan…" : latest === null ? "Draft the plan with the agent" : "Draft a new plan with the agent"}
           </button>
           {latest !== null && (

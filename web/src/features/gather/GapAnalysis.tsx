@@ -7,7 +7,7 @@ import { api } from "../../api";
 import { useLoad } from "../../data/useLoad";
 import { useJob } from "../../useJob";
 import { Working } from "../../PaperUpload";
-import { useCanAct } from "../../access";
+import { useCanAct, useRunWait } from "../../access";
 
 /** As ``GAP_KINDS`` of ``literate.core.gaps``. */
 const KINDS: Record<string, string> = {
@@ -40,6 +40,7 @@ export default function GapAnalysis({ slug, person, papers }: Props) {
   const error = failed ?? gaps.error;
   const [notes, setNotes] = useState<Record<string, string>>({});
   const named = useCanAct(person);
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
@@ -97,7 +98,7 @@ export default function GapAnalysis({ slug, person, papers }: Props) {
             title, year, venue and abstract. It is not shown your brief, your chat, your notes or your decisions, so its
             reading does not lean on yours. It suggests; you accept or dismiss each gap. This is optional.
           </p>
-          <button type="button" disabled={!named || starting} onClick={run}>
+          <button type="button" disabled={!named || starting || runWait !== null} title={runWait ?? undefined} onClick={run}>
             Run the gap analysis
           </button>
         </>
@@ -167,7 +168,7 @@ export default function GapAnalysis({ slug, person, papers }: Props) {
             </ul>
           )}
           {analysis.notes && <p className="doc-note">{analysis.notes}</p>}
-          <button type="button" className="secondary" disabled={!named || starting} onClick={run}>
+          <button type="button" className="secondary" disabled={!named || starting || runWait !== null} title={runWait ?? undefined} onClick={run}>
             Run again
           </button>
         </>

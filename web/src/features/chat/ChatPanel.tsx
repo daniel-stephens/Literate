@@ -6,7 +6,7 @@
 import "./ChatPanel.css";
 import { useContext, useEffect, useRef, useState } from "react";
 import "./ChatInterview.css";
-import { CanWrite, READ_ONLY } from "../../access";
+import { CanWrite, READ_ONLY, RunHeld } from "../../access";
 import { RUNTIME_LABEL, useReviewConfig } from "../../reviewConfig";
 import type { PaperOnScreen } from "../../reviewView";
 import { stageIndex, stageOf } from "../../stages";
@@ -162,6 +162,8 @@ export default function ChatPanel({
   );
   const waiting = jobId !== null || other !== null; // for a job, whoever started it
   const blocked = sending || waiting;
+  // no model connection on a server without models of its own (#995): a turn or a run would be refused
+  const runHeld = useContext(RunHeld);
 
   useEffect(() => {
     // a newer read does not drop these, so a run's events cannot keep them old (#890)
@@ -411,7 +413,7 @@ export default function ChatPanel({
 
   async function send(event?: React.FormEvent) {
     event?.preventDefault();
-    if (blocked || text.trim() === "") return;
+    if (blocked || runHeld !== null || text.trim() === "") return;
     const message = text;
     setSending(true);
     setProposed(null);
@@ -463,7 +465,7 @@ export default function ChatPanel({
 
   /** Start the draft from the conversation so far; a message in the box goes with it. */
   async function draft() {
-    if (blocked) return;
+    if (blocked || runHeld !== null) return;
     const message = text.trim();
     setSending(true);
     setProposed(null);
@@ -481,7 +483,7 @@ export default function ChatPanel({
 
   /** Ask for directions instead of a draft: the message, if any, says what interests the person. */
   async function explore() {
-    if (blocked) return;
+    if (blocked || runHeld !== null) return;
     const message = text.trim();
     setSending(true);
     setProposed(null);
@@ -762,6 +764,11 @@ export default function ChatPanel({
             }
           }}
         />
+        {runHeld !== null && !waiting && (
+          <p className="hint" role="status">
+            {runHeld}
+          </p>
+        )}
         <div className="send-row">
           <span className="hint">
             {agent?.runtime || agent?.model
@@ -800,7 +807,7 @@ export default function ChatPanel({
               <button
                 type="button"
                 className="secondary"
-                disabled={blocked}
+                disabled={blocked || runHeld !== null}
                 title="Not sure yet? Get a few directions to choose from, each with a quick search"
                 onClick={() => void explore()}
               >
@@ -811,7 +818,7 @@ export default function ChatPanel({
               <button
                 type="button"
                 className={ready ? undefined : "secondary"}
-                disabled={blocked}
+                disabled={blocked || runHeld !== null}
                 title={
                   ready
                     ? "The agent has what it needs: draft the protocol from this conversation"
@@ -825,7 +832,7 @@ export default function ChatPanel({
             <button
               type="submit"
               className={scoping && ready ? "secondary" : undefined}
-              disabled={blocked || text.trim() === ""}
+              disabled={blocked || runHeld !== null || text.trim() === ""}
             >
               {sending
                 ? "Waiting for the reply…"

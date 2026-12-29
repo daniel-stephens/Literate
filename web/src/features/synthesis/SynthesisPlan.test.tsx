@@ -1,5 +1,5 @@
 // The synthesis plan and certainty panels of a systematic review's Synthesis page (H8-6b, #386).
-import { CanWrite } from "../../access";
+import { CanWrite, OWN_MODEL_NEEDED, RunHeld } from "../../access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -175,6 +175,21 @@ describe("Synthesis plan (systematic)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save as plan v2" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(reason);
     expect(screen.getByRole("form", { name: "Edit the plan" })).toBeInTheDocument();
+  });
+
+  it("holds the agent's draft with the reason, and leaves the approval open, without a model connection (#995)", async () => {
+    const calls = server({ view: view({ latest: { version: 1, plan: PLAN } }) });
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <Page />
+      </RunHeld.Provider>,
+    );
+    const draft = await screen.findByRole("button", { name: "Draft a new plan with the agent" });
+    expect(draft).toBeDisabled();
+    expect(draft).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    expect(screen.getByRole("button", { name: "Write the report" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve plan v1" })).toBeEnabled(); // calls no model
+    expect(calls.filter((c) => c.path.endsWith("/run"))).toHaveLength(0);
   });
 
   it("offers a read-only member no approval", async () => {

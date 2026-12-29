@@ -5,7 +5,7 @@ import { api, type CertaintyDomain, type CertaintyLevel, type CertaintyRow, type
 import { useLoad } from "../../data/useLoad";
 import { outcomesOf } from "./SynthesisPlanPanel";
 import { useJob } from "../../useJob";
-import { cannot, useCanAct } from "../../access";
+import { cannot, useCanAct, useRunWait } from "../../access";
 
 export const LEVELS: Record<CertaintyLevel, string> = { high: "High", moderate: "Moderate", low: "Low", very_low: "Very low" };
 /** The domains as the API's ``core/certainty.py`` names them (Dybå & Dingsøyr 2008). */
@@ -30,6 +30,7 @@ export default function CertaintyPanel({ slug, person, view, closed, onChanged }
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const named = useCanAct(person);
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
   const certainty = view.certainty;
   const outcomes = outcomesOf(view, view.approved?.plan);
   const name = (id: string) => outcomes.find((o) => o.id === id)?.name ?? id;
@@ -86,7 +87,10 @@ export default function CertaintyPanel({ slug, person, view, closed, onChanged }
       ))}
       {!closed && view.approved !== null && (
         <div className="actions">
-          <button type="button" disabled={!named || running} onClick={() => void rate()}>
+          <button type="button" disabled={!named || running || runWait !== null}
+            title={runWait ?? undefined}
+            onClick={() => void rate()}
+          >
             {running ? "Rating certainty…" : certainty === null ? "Rate certainty with the agent" : "Rate again with the agent"}
           </button>
         </div>

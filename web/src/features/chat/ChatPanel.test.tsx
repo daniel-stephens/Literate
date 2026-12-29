@@ -1,7 +1,7 @@
 import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CanWrite } from "../../access";
+import { CanWrite, OWNER_MUST_CHOOSE, RunHeld } from "../../access";
 import ChatPanel from "./ChatPanel";
 import type { ChatMessage } from "../../api";
 import { FakeEventSource } from "../../setupTests";
@@ -89,6 +89,21 @@ describe("ChatPanel", () => {
     expect(await screen.findByText("Scoping is next.")).toBeInTheDocument();
     expect(posted).toEqual([{ text: "where are we?" }]);
     expect(screen.getByLabelText("Message")).toHaveValue("");
+  });
+
+  it("holds Send, with the reason, when the review has no model connection to run on (#995)", async () => {
+    history = [message("agent", "Hi.")];
+    stub(() => [500, { detail: "nothing should be sent" }]);
+    render(
+      <RunHeld.Provider value={OWNER_MUST_CHOOSE}>
+        <ChatPanel slug="demo" />
+      </RunHeld.Provider>,
+    );
+    await openChat();
+    expect(await screen.findByText(OWNER_MUST_CHOOSE)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Message"), "where are we?{Enter}");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(posted).toEqual([]); // Enter does not send either
   });
 
   it("shows a read-only member the chat but no message box (H12-2b)", async () => {

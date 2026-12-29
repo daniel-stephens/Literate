@@ -8,6 +8,7 @@ import { api, type ProjectStatus } from "./api";
 import AccountMenu from "./components/AccountMenu";
 import Attempts, { AttemptOf, familyOrder } from "./features/project/Attempts";
 import ChatPanel from "./features/chat/ChatPanel";
+import { RunHeldFor } from "./RunHeldFor";
 import { DataUseLink } from "./DataUse";
 import FeedbackButton from "./Feedback";
 import ModelConnectionsButton from "./features/project/ModelConnections";
@@ -172,7 +173,9 @@ export default function App({ session }: { session?: Session }) {
             onRole={(found) => setRole((old) => (old?.slug === slug && old.role === found ? old : { slug, role: found }))}
           />
           <CanWrite.Provider value={!(role?.slug === slug && role.role === "read-only")}>
-            <ChatPanel key={`chat-${slug}`} slug={slug} viewing={viewing} person={person} paper={paper} />
+            <RunHeldFor slug={slug} role={role?.slug === slug ? role.role : undefined}>
+              <ChatPanel key={`chat-${slug}`} slug={slug} viewing={viewing} person={person} paper={paper} />
+            </RunHeldFor>
           </CanWrite.Provider>
         </div>
       ) : (

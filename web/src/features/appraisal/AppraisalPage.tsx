@@ -8,7 +8,7 @@
 // An item the agent could not judge (H8-10) is a "Needs you" cell that opens straight on the
 // person's own judgement; a study's design can be corrected, with a reason, from its row.
 import "./AppraisalPage.css";
-import { useCanAct, cannot } from "../../access";
+import { useCanAct, useRunWait, cannot } from "../../access";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useVisibleRows } from "../../components/visibleRows";
 import {
@@ -103,6 +103,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
 
   const current = status.checkpoint === "appraisal";
   const named = useCanAct(person);
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
   const editable = current && jobId === null;
 
   // the judgements and the library, read together (H14-2a's loader): a reload keeps what is on
@@ -320,7 +321,8 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
             <div className="actions">
               <button
                 type="button"
-                disabled={!named || busy}
+                disabled={!named || busy || runWait !== null}
+                title={runWait ?? undefined}
                 onClick={() => {
                   setError(null);
                   api
