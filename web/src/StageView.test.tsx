@@ -271,7 +271,8 @@ describe("StageView", () => {
     expect(screen.getByText("No. A person confirms every exclusion.")).toBeInTheDocument();
     expect(screen.getByText("A 20% spot check")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start scoping" })).toBeEnabled();
-    expect(screen.getByText(/Uses the LLM, databases and budget above/)).toBeInTheDocument();
+    expect(screen.getByText(/Uses the LLM and budget above/)).toBeInTheDocument();
+    expect(screen.queryByText(/databases/)).not.toBeInTheDocument(); // there is no databases panel (#978)
     // no agent writes the settings: nothing to send back
     expect(screen.queryByLabelText("Note for the agent")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send back" })).not.toBeInTheDocument();
@@ -279,7 +280,7 @@ describe("StageView", () => {
     expect(calls).toContainEqual(["POST", "/projects/demo/checkpoints/project/approve", { by: "dana" }]);
   });
 
-  it("shows no database panel on the Project page while searching is off (H2-16b)", async () => {
+  it("shows no database panel on the Project page, whatever an older server says about searching (#978)", async () => {
     for (const search of [true, false]) {
       mockApi((_method, path) => {
         if (path === "/projects/demo") return [200, status({ checkpoint: "project", search })];
@@ -291,8 +292,8 @@ describe("StageView", () => {
       });
       const { unmount } = render(<StageView slug="demo" person="dana" />);
       await screen.findByRole("heading", { level: 1, name: "Project settings" });
-      if (search) expect(await screen.findByRole("region", { name: "Databases" })).toBeInTheDocument();
-      else expect(screen.queryByRole("region", { name: "Databases" })).toBeNull();
+      await screen.findByRole("region", { name: "LLM connection" }); // the settings have drawn
+      expect(screen.queryByRole("region", { name: "Databases" })).toBeNull();
       unmount();
     }
   });

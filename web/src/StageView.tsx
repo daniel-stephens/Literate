@@ -11,7 +11,6 @@ import { runningNote } from "./runningJob";
 import { useJob } from "./useJob";
 import { useProjectBursts } from "./events";
 import { useLoadOrder } from "./data/useLoadOrder";
-import DatabaseConnection from "./features/project/DatabaseConnection";
 import Tabs, { panelId, TabPanel, tabId } from "./components/Tabs";
 import CriteriaTrial from "./features/scoping/CriteriaTrial";
 import DirectionCards from "./features/scoping/DirectionCards";
@@ -36,7 +35,6 @@ import {
   aboutStage,
   nextStep,
   positionIn,
-  searchOn,
   stageIndex,
   stagesFor,
   stepLabel,
@@ -459,7 +457,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           {viewing === "project" && (
             <div className="connections">
               <LlmConnection slug={slug} person={person} role={status.role} />
-              {searchOn(status) && <DatabaseConnection slug={slug} person={person} />}
             </div>
           )}
 
@@ -469,7 +466,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             // with something to check, the work itself and the decision bar say what to do
             !(workFirst && awaiting) && <NextStepNote step={step} />
           ) : (
-            <AboutNote {...aboutStage(viewing, checkpoint, searchOn(status))} />
+            <AboutNote {...aboutStage(viewing, checkpoint)} />
           )}
 
           {!showingCurrent && viewing !== "gather" && stageIndex(viewing) < stageIndex(checkpoint) && (
@@ -854,7 +851,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
                 </div>
                 <p className="hint dock-note">
                   {checkpoint === "project"
-                    ? "Uses the LLM, databases and budget above; you can change them later. Recorded with your name."
+                    ? "Uses the LLM and budget above; you can change them later. Recorded with your name."
                     : checkpoint === "synthesis"
                       ? "Signs off the report and writes the exports below. Recorded with your name."
                       : "Your approval is recorded with your name."}

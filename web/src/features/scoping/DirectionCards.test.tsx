@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import DirectionCards, { pilotNote } from "./DirectionCards";
+import DirectionCards from "./DirectionCards";
 import type { Directions } from "../../api";
 import { OWN_MODEL_NEEDED, RunHeld } from "../../access";
 
@@ -33,7 +33,7 @@ const FOUND: Directions = {
       helps: "Counsellors.",
       scope: "broad",
       query: "chatbot AND wellbeing",
-      pilot: { database: "openalex", total: null, reason: "openalex: HTTP 503", examples: [] },
+      pilot: null, // every direction since the connectors went (#974)
     },
   ],
 };
@@ -67,16 +67,23 @@ describe("DirectionCards", () => {
     expect(calls.length).toBeGreaterThan(0);
   });
 
-  it("shows each direction with its pilot count and examples", async () => {
-    stub(FOUND);
+  it("shows each direction with its suggested search, and no pilot count, examples or pilot note (#978)", async () => {
+    stub(FOUND); // D1 was explored before #974 and still carries a pilot; D2 has none
     render(<DirectionCards {...props} />);
     expect(await screen.findByText("How do chatbots affect grades?")).toBeInTheDocument();
-    expect(screen.getByText("~48,929")).toBeInTheDocument();
-    expect(screen.getByText("Quick search not run: openalex: HTTP 503")).toBeInTheDocument();
+    expect(screen.getByText("chatbot AND grades")).toBeInTheDocument();
+    expect(screen.getByText("chatbot AND wellbeing")).toBeInTheDocument();
     expect(screen.getByText("You asked: “something about chatbots and students”")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "A chatbot study" }));
-    expect(screen.getByRole("dialog", { name: "A chatbot study" })).toBeInTheDocument();
-    expect(screen.getByText("About grades.")).toBeInTheDocument();
+    expect(screen.queryByText(/48,929/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "A chatbot study" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Quick search/)).not.toBeInTheDocument();
+  });
+
+  it("invites exploring with a suggested search, and promises no quick search (#978)", async () => {
+    stub({ version: null, directions: [] });
+    render(<DirectionCards {...props} />);
+    expect(await screen.findByText(/each with a suggested search/)).toBeInTheDocument();
+    expect(screen.queryByText(/quick search|how much has been published/)).not.toBeInTheDocument();
   });
 
   it("drafts the chosen direction", async () => {
@@ -137,14 +144,3 @@ describe("DirectionCards", () => {
     await waitFor(() => expect(onFailed).toHaveBeenCalledWith("Exploring directions failed: invalid_output: fewer than two directions", "job-1"), { timeout: 3000 });
   });
 });
-
-describe("pilotNote (H2-16b)", () => {
-  it("reads searching switched off as one short line, and other reasons as they are", () => {
-    expect(
-      pilotNote("searching is switched off: papers are added by upload (set LITERATE_SEARCH=on to search the databases)"),
-    ).toBe("Quick search off: papers are added by upload");
-    expect(pilotNote("arxiv: HTTP 429")).toBe("Quick search not run: arxiv: HTTP 429");
-    expect(pilotNote(null)).toBe("Quick search not run: no pilot");
-  });
-});
-

@@ -115,7 +115,7 @@ export function nextStep(status: ProjectStatus): NextStep {
     return status.status === "awaiting_review"
       ? {
           title: "Check the setup, then start",
-          body: "Pick the LLM, the databases and the budget below. Start scoping when they look right: you and the agent then write the protocol together.",
+          body: "Pick the LLM and the budget below. Start scoping when they look right: you and the agent then write the protocol together.",
           tone: "you",
         }
       : { title: "Project settings", body: "The setup and the rules this review follows.", tone: "info" };
@@ -236,7 +236,7 @@ function synthesisStep(status: ProjectStatus): NextStep {
 const LATER: Record<string, string> = {
   project: "The review's rules: who reviews, what a person must check, and the reporting checklist.",
   scoping: "You and the agent write the protocol: the review question, the questions to answer from each paper, and what to include or exclude.",
-  gather: "Papers come in three ways: your own PDFs, database searches built from the protocol, and the references of papers you include.",
+  gather: "Papers come in by upload: the PDFs you add.",
   filter: "Each paper is included or excluded against the criteria you approved, with the criterion and the reason. The agent is checked against your own labels first.",
   review: "Each included paper is answered question by question, with a quote and a page number that are checked against the paper.",
   appraisal: "Each included study's quality is judged criterion by criterion with a published checklist; you confirm or override every judgement.",
@@ -245,13 +245,11 @@ const LATER: Record<string, string> = {
 
 const DONE_TITLE: Record<string, string> = { project: "Settings approved", scoping: "Protocol approved" };
 
-const GATHER_UPLOAD_ONLY = "Papers come in by upload: the PDFs you add. Searching the databases is switched off.";
-
-/** A stage the person is looking at that is not the current one; ``search`` is the server's switch. */
-export function aboutStage(stage: string, checkpoint: string, search = true): { title: string; body: string } {
+/** A stage the person is looking at that is not the current one. */
+export function aboutStage(stage: string, checkpoint: string): { title: string; body: string } {
   const here = stageIndex(checkpoint);
   const there = STAGES.findIndex((s) => s.id === stage);
-  const body = stage === "gather" && !search ? GATHER_UPLOAD_ONLY : (LATER[stage] ?? "");
+  const body = LATER[stage] ?? "";
   if (there < here) return { title: DONE_TITLE[stage] ?? `${stageLabel(stage)} is done`, body };
   return { title: `${stageLabel(stage)} comes later`, body };
 }
@@ -347,7 +345,8 @@ function reviewStep(status: ProjectStatus): NextStep {
   }
 }
 
-/** Whether the server searches databases; a status from an older server, without the field, does. */
+/** Whether the server searches databases; a status from an older server, without the field, does.
+ * Only the Gather page still reads it, until its search steps go (#978, second PR). */
 export function searchOn(status: ProjectStatus): boolean {
   return status.search !== false;
 }
@@ -356,66 +355,27 @@ export function searchOn(status: ProjectStatus): boolean {
 function gatherStep(status: ProjectStatus): NextStep {
   const { checkpoint } = status;
   const awaiting = status.status === "awaiting_review";
-  const drafting = status.status === "drafting";
-  if (!searchOn(status)) {
-    if (checkpoint === "gather.upload") {
-      // an empty library has no Next to press (the page shows it only with papers)
-      return awaiting && status.papers > 0
-        ? {
-            title: "Check the library, then go on",
-            body: "Press Next: screen the papers, below, to approve it with your name and move on to screening. Drop more PDFs on the library to add papers.",
-            tone: "you",
-          }
-        : {
-            title: "Add your PDFs",
-            body: "Upload the papers for this review below. Papers come in by upload only: searching the databases is switched off.",
-            tone: "you",
-          };
-    }
-    return {
-      title: "Searching is switched off",
-      body: "Papers come in by upload only. Go back to Upload on this page and approve the library again to move on to screening.",
-      tone: "problem",
-    };
-  }
+  // papers come in by upload only (#973, #974): a review left at a search or snowball step by an
+  // older server goes back to Upload
   if (checkpoint === "gather.upload") {
-    return awaiting
+    // an empty library has no Next to press (the page shows it only with papers)
+    return awaiting && status.papers > 0
       ? {
           title: "Check the library, then go on",
-          body: "Press Next: search the databases, below, to approve it with your name; the agent then drafts a query for each database. Upload more in the Library panel to add papers.",
+          body: "Press Next: screen the papers, below, to approve it with your name and move on to screening. Drop more PDFs on the library to add papers.",
           tone: "you",
         }
       : {
           title: "Add your PDFs",
-          body: "Upload the papers you already have below, or use the ones you added earlier. They are the seed papers the searches are checked against.",
+          body: "Upload the papers for this review below. Papers come in by upload only.",
           tone: "you",
         };
   }
-  if (checkpoint === "gather.search") {
-    if (awaiting) {
-      return {
-        title: "Check the searches, then decide",
-        body: "First you approve the queries, then the results they bring back. Send back with a note to change them.",
-        tone: "you",
-      };
-    }
-    return {
-      title: "Search the databases",
-      body: "The agent writes a query for each database from the protocol and pilot-tests it. Start it below.",
-      tone: drafting ? "agent" : status.status === "failed" ? "problem" : "you",
-    };
-  }
-  return awaiting
-    ? {
-        title: "Check the selection, then decide",
-        body: "Approving adds the proposed papers to the library and moves on to filtering.",
-        tone: "you",
-      }
-    : {
-        title: "Follow the citations",
-        body: "Literate looks up the references and citing papers of the library, and the agent proposes the relevant ones.",
-        tone: drafting ? "agent" : status.status === "failed" ? "problem" : "you",
-      };
+  return {
+    title: "Searching is switched off",
+    body: "Papers come in by upload only. Go back to Upload on this page and approve the library again to move on to screening.",
+    tone: "problem",
+  };
 }
 
 /** What the approve button names at each checkpoint. */
