@@ -156,7 +156,16 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   // another judgement under the person's Confirm or their open form (#1026)
   const [first, setFirst] = useState<Ref | null>(null);
   const start = queue.find((q) => q.open) ?? queue[0];
-  if (find(first) === null && start) setFirst({ study: start.study, item: start.item });
+  // Only while the agent's run writes judgements does it follow the list, until the judgements read
+  // after the run are here (#1029): not past one the person chose, nor under an open form, and
+  // nothing can be confirmed or written meanwhile.
+  const drafting = jobId !== null || (current && status.status === "drafting");
+  const [runSeen, setRunSeen] = useState(false);
+  if (drafting !== runSeen && (drafting || !loaded.loading)) setRunSeen(drafting);
+  const following = runSeen && chosen === null && open === null && !editingStudy;
+  const moved = following && start !== undefined && !(first?.study === start.study && first.item === start.item);
+  if (start && (moved || find(first) === null)) setFirst({ study: start.study, item: start.item });
+  const canAct = editable && !following;
   const inHand = find(chosen) ?? find(first);
   const beside = inHand && { study: inHand.study.study_id, item: inHand.record.item_id };
   const title = useCallback((study: AppraisalStudy) => papers.get(study.primary_report)?.title ?? study.primary_report, [papers]);
@@ -270,7 +279,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
   // beside the grid (the panel itself handles c, so a refusal shows beside the judgement and an
   // open override blocks it)
   const [refusedBeside, setRefusedBeside] = useState<{ of: string; why: string } | null>(null);
-  const canConfirmBeside = editable && named && !busy && !editingStudy && inHand !== null && isOpen(inHand.record) && !isGap(inHand.record);
+  const canConfirmBeside = canAct && named && !busy && !editingStudy && inHand !== null && isOpen(inHand.record) && !isGap(inHand.record);
   async function confirmBeside(): Promise<string | null> {
     if (!canConfirmBeside || beside === null) return null;
     const why = await record(() => api.confirmJudgement(slug, person.trim(), beside.study, beside.item), "Confirmed.", true);
@@ -376,7 +385,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
             </div>
           </form>
         )}
-        {editable && left > 0 && (
+        {canAct && left > 0 && (
           <button type="button" className="secondary small" disabled={!named || busy || editingStudy} onClick={() => void confirmStudy(study)}>
             Confirm all for this study
           </button>
@@ -493,7 +502,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
             study={inHand.study}
             item={beside.item}
             asked={asked}
-            editable={editable}
+            editable={canAct}
             named={named}
             busy={busy}
             canConfirm={canConfirmBeside}
@@ -609,7 +618,7 @@ export default function AppraisalPage({ slug, person, status, revision, onChange
             title={title(inHand.study)}
             canConfirm={canConfirmBeside}
             busy={busy}
-            editable={editable}
+            editable={canAct}
             named={named}
             refused={refusedBeside?.of === `${inHand.study.study_id} ${inHand.record.item_id}` ? refusedBeside.why : null}
             onConfirm={confirmBeside}
