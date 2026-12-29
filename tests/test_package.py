@@ -33,3 +33,14 @@ def test_main_prints_version(capsys: pytest.CaptureFixture[str]) -> None:
 def test_main_without_args_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
     assert main([]) == 2
     assert "approve" in capsys.readouterr().err
+
+
+def test_request_urls_are_not_logged_at_info() -> None:
+    """Review of #979, R1-1: the HTTP clients' INFO lines carry request URLs, which may hold a
+    model address's token; quieted when any part of ``literate`` is imported, and by the server."""
+    import logging
+
+    import literate
+
+    for name in literate.QUIET_LOGGERS:
+        assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING, name

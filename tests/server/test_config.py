@@ -159,3 +159,13 @@ def test_activity_days_default_to_a_year_and_must_be_positive() -> None:
     assert load({"DATABASE_URL": DB, "LITERATE_ACTIVITY_DAYS": "30"}).activity_days == 30
     with pytest.raises(ConfigError, match="LITERATE_ACTIVITY_DAYS must be a whole number"):
         load({"DATABASE_URL": DB, "LITERATE_ACTIVITY_DAYS": "0"})
+
+
+def test_the_server_never_logs_request_urls_at_info() -> None:
+    """Review of #979, R1-1: the server's own logging config keeps the HTTP clients at WARNING."""
+    from django.conf import settings
+
+    assert {name: settings.LOGGING["loggers"][name]["level"] for name in ("httpx", "httpx2")} == {
+        "httpx": "WARNING",
+        "httpx2": "WARNING",
+    }

@@ -89,7 +89,7 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
 
     @api.get("/projects/{slug}/config")
     def review_config(request: HttpRequest, slug: str) -> dict[str, Any]:
-        """The review's runtime, model, databases and budget (``null`` is the server's default)."""
+        """The review's runtime, model and budget (``null`` is the server's default)."""
         return routes.review_config(ctx, slug)
 
     @api.get("/projects/{slug}/cost-estimate")
@@ -102,7 +102,7 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
 
     @api.put("/projects/{slug}/config")
     def set_review_config(request: HttpRequest, slug: str, body: ConfigIn) -> dict[str, Any]:
-        """Replace the review's runtime, model, databases, model connection and budget; recorded
+        """Replace the review's runtime, model, model connection and budget; recorded
         as an event. Only an owner may name a connection, and only their own."""
         may_name(request, ctx, slug, body.connection)
         may_call(_new_base_url(ctx, slug, body.base_url))

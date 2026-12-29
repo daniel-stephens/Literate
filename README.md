@@ -348,12 +348,8 @@ installs the UI's pinned packages (`npm ci`; Node 22.22+ or 24.15+, which the pi
 jsdom need); `make check` runs its lint, build and tests too.
 
 Each review has its own configuration on the Project page, saved in the project's `config.yaml`:
-the runtime and model every agent in the review uses, and the databases searches and citation
-lookups may call. The Databases bar under it says how many answered their last test; **Test all** runs a
-one-record live search on each, and **Manage…** opens the list to choose them and test one. The CLI reads the same file; `--runtime` and `--model` override it for one run. API
-keys stay in the server's `.env`. While searching is switched off (the default, see step 3 above)
-the web UI's Gather page shows the Upload step alone, its **Next: screen the papers** approves the
-library and moves on to Filter, and the Project page shows no database panel.
+the runtime and model every agent in the review uses, and its budget. The CLI reads the same file;
+`--runtime` and `--model` override it for one run. API keys stay in the server's `.env`.
 
 **Not sure what to review?** In the scoping chat, say what interests you and press **Explore**: the
 agent proposes a few directions, each with a search query you could start from (no search is run:

@@ -54,7 +54,7 @@ CLI (literate …)        Web UI (React)
             Stage agents  ── scoping · query · search · snowball · filter · review · synthesis
                  |
        Tool registry (per-stage allowlist)      Runtime adapters
-       ingest · search · connectors · export     anthropic · openai · claude-agent-sdk · codex · fake
+       ingest · search · export                  anthropic · openai · claude-agent-sdk · codex · fake
                  |
             Project store (a folder of files for the CLI and the eval; Postgres on the server, §3.10)
 ```
