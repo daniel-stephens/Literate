@@ -1,6 +1,5 @@
 // The frame in a narrow window (H14-1c1, #667): under 880px the stages are a row above the work
-// area and the header is one line with the account behind Menu (#981); above it the header wraps
-// instead of running over, so every control stays inside the window.
+// area. The header is one line at every width, with the account behind Menu (#981, #1038).
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { logIn, startReview } from "./steps";
 
@@ -12,8 +11,8 @@ async function box(part: Locator) {
   return found!;
 }
 
-/** The header's controls are inside a window `width` wide and do not overlap the review's name
- * and its Attempts button. */
+/** The header is one line in a window `width` wide: Menu is beside the review's name and its Attempts
+ * button, and the open menu has every control inside the window. */
 async function expectHeaderFits(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 720 });
   const where = page.getByRole("navigation", { name: "Where you are" });
@@ -21,21 +20,25 @@ async function expectHeaderFits(page: Page, width: number): Promise<void> {
   const name = await box(where);
   const attempts = await box(where.getByRole("button", { name: "Attempts" }));
   expect(attempts.x + attempts.width).toBeLessThanOrEqual(name.x + name.width + 1); // inside its own group
+  const menu = page.getByRole("button", { name: "Menu" });
+  const at = await box(menu);
+  expect(at.x, `Menu at ${width}px`).toBeGreaterThanOrEqual(name.x + name.width);
+  expect(at.x + at.width).toBeLessThanOrEqual(width);
+  expect((await box(page.locator(".app > header"))).height, `the header at ${width}px`).toBeLessThan(72);
+  await expect(page.getByRole("button", { name: "Log out" })).toBeHidden();
+  await menu.click();
   for (const control of [
     page.getByRole("button", { name: "Log out" }),
     page.getByRole("button", { name: "Feedback" }),
     page.getByRole("button", { name: "Model connections" }),
     page.getByRole("link", { name: "Where your papers go" }),
   ]) {
-    const at = await box(control);
-    expect(at.x).toBeGreaterThanOrEqual(0);
-    expect(at.x + at.width).toBeLessThanOrEqual(width);
-    for (const other of [name, attempts]) {
-      const apart =
-        at.x >= other.x + other.width || at.x + at.width <= other.x || at.y >= other.y + other.height || at.y + at.height <= other.y;
-      expect(apart, `at ${width}px`).toBe(true);
-    }
+    await expect(control).toBeInViewport({ ratio: 1 });
+    await control.click({ trial: true }); // nothing of the page lies over it
   }
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await expect(page.getByRole("button", { name: "Log out" })).toBeHidden();
 }
 
 test("a narrow window keeps the stages above the work area and the header inside the window", async ({ page }) => {
@@ -51,14 +54,8 @@ test("a narrow window keeps the stages above the work area and the header inside
   expect(second.x).toBeGreaterThan(first.x); // side by side, not a column
   expect(Math.abs(second.y - first.y)).toBeLessThan(4);
 
-  // the header wraps instead of running over; under 880px its controls are in the Menu
-  for (const width of [940, 1024, 1100]) await expectHeaderFits(page, width);
-  await page.setViewportSize({ width: WIDTH, height: 720 });
-  await page.getByRole("button", { name: "Menu" }).click();
-  await expectHeaderFits(page, WIDTH);
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Log out" })).toBeHidden();
-  // and still work
+  for (const width of [1536, 1280, 1000, 940, 881, WIDTH]) await expectHeaderFits(page, width);
+  // the stages still work
   await page.getByRole("navigation", { name: "Review stages" }).getByRole("button", { name: "Project" }).click();
   await expect(page.getByRole("heading", { name: "Project settings", level: 1 })).toBeVisible();
 
@@ -92,6 +89,7 @@ test("a short window can scroll to the log-in button, and a failed log-out leave
   await page.setViewportSize({ width: 1280, height: 720 });
   await logIn(page);
   await page.route("**/api/auth/logout", (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "the server could not end the session" }) }));
+  await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "the server could not end the session" })).toBeVisible();
   const app = await box(page.locator(".session"));

@@ -3,25 +3,9 @@
 
 /* one line: the logo or the review's name, and Menu */
 @media (max-width: 880px) {
-  .app > header { position: relative; z-index: 30; flex-wrap: nowrap; gap: 0.75rem; }
-  .crumbs { flex: 1 1 0; gap: 0.75rem; }
+  .app > header { position: relative; z-index: 30; gap: 0.75rem; }
+  .crumbs { gap: 0.75rem; }
   .review-name { flex: 1; padding-left: 0.75rem; }
-  .account { flex: none; }
-  .account > .menu-button { display: block; padding: 0.4rem 0.85rem; font-size: 0.9375rem; }
-  .account-items { display: none; }
-  .account.open > .account-items {
-    position: absolute; top: calc(100% + 1px); right: 0.75rem; min-width: 15rem; max-width: calc(100vw - 1.5rem);
-    display: flex; flex-direction: column; align-items: stretch; gap: 0.15rem; padding: 0.6rem;
-    background: var(--frame-2); border: 1px solid var(--frame-edge); border-radius: 0.75rem;
-    box-shadow: 0 18px 40px -12px rgb(0 0 0 / 55%); animation: rise 160ms ease-out;
-  }
-  .account-items > .avatar { display: none; }
-  .account-items > .who-is-in { padding: 0.4rem 0.6rem 0.6rem; margin-bottom: 0.25rem; border-bottom: 1px solid var(--frame-line); white-space: normal; overflow-wrap: anywhere; }
-  .app > header > .account.open > .account-items > button, .app > header > .account.open > .account-items > a {
-    display: flex; align-items: center; min-height: 2.75rem; padding: 0.4rem 0.6rem;
-    border: 0; border-radius: 0.45rem; color: var(--frame-text); font-size: 1rem; font-weight: 600; text-align: left; text-decoration: none;
-  }
-  .app > header > .account.open > .account-items > a:hover { background: var(--frame-pill); }
 
   /* the reviews and the New review form one under the other, each as tall as what is in it: a row
      that may shrink let the form cover the end of the list */

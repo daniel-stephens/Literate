@@ -69,6 +69,15 @@ test("the home page on a phone: a one-line header with a Menu, and nothing over 
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
   await expect(page.getByRole("button", { name: "Log out" })).toBeHidden();
+
+  // in a wide window the long name stands beside Menu, cut short, and is whole in the menu (#1038)
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const beside = page.locator(".account-name");
+  await expect(beside).toBeVisible();
+  expect(await beside.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await menu.click();
+  await expect(page.getByText("Logged in as researcher.with.a.long.name@example.org")).toBeInViewport({ ratio: 1 });
 });
 
 test("a review on a phone keeps most of the window for the work and never scrolls sideways", async ({ page }) => {

@@ -7,7 +7,7 @@ import AccountMenu from "./AccountMenu";
 import Dialog from "./Dialog";
 
 // jsdom loads no styles: the items are always "visible" here, so the tests read aria-expanded.
-// What is shown when is e2e/phone.e2e.ts.
+// What is shown when is e2e/phone.e2e.ts and e2e/narrow.e2e.ts.
 
 function WithDialog() {
   const [open, setOpen] = useState(false);

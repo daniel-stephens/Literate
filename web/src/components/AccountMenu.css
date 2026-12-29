@@ -1,0 +1,29 @@
+/* The account's part of the header: who is logged in, and the Menu with the server's own controls
+   (#981, at every width since #1038). The header is one line. */
+.account { flex: none; margin-left: auto; display: flex; align-items: center; gap: 0.6rem; color: var(--frame-soft); font-size: 0.875rem; white-space: nowrap; }
+.account strong { color: var(--frame-text); }
+.account > .account-name { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
+.app > header > .account > .menu-button { padding: 0.3rem 0.8rem; font-size: 0.875rem; }
+
+.account-items { display: none; }
+/* over the band and the page under it, while it is open */
+.app > header:has(> .account.open) { position: relative; z-index: 30; }
+.account.open > .account-items {
+  position: absolute; top: calc(100% + 1px); right: 0.75rem; min-width: 15rem; max-width: min(24rem, calc(100vw - 1.5rem));
+  display: flex; flex-direction: column; align-items: stretch; gap: 0.1rem; padding: 0.5rem;
+  background: var(--frame-2); border: 1px solid var(--frame-edge); border-radius: 0.75rem;
+  box-shadow: 0 18px 40px -12px rgb(0 0 0 / 55%); animation: rise 160ms ease-out;
+}
+.account-items > .who-is-in { padding: 0.4rem 0.6rem 0.6rem; margin-bottom: 0.25rem; border-bottom: 1px solid var(--frame-line); white-space: normal; overflow-wrap: anywhere; }
+.app > header > .account.open > .account-items > button, .app > header > .account.open > .account-items > a {
+  display: flex; align-items: center; min-height: 2.25rem; padding: 0.3rem 0.6rem;
+  border: 0; border-radius: 0.45rem; color: var(--frame-text); font-size: 0.9375rem; font-weight: 600; text-align: left; text-decoration: none;
+}
+.app > header > .account.open > .account-items > a:hover { background: var(--frame-pill); }
+
+/* no room for the name beside the button; larger rows for a finger */
+@media (max-width: 880px) {
+  .account > .avatar, .account > .account-name { display: none; }
+  .app > header > .account > .menu-button { padding: 0.4rem 0.85rem; font-size: 0.9375rem; }
+  .app > header > .account.open > .account-items > button, .app > header > .account.open > .account-items > a { min-height: 2.75rem; padding: 0.4rem 0.6rem; font-size: 1rem; }
+}

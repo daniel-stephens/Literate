@@ -1,11 +1,11 @@
-// The account's part of the header (#981): who is logged in and the server's own controls. In a wide
-// window they stand in the header; under 880px (phone.css) they are behind one Menu button, so the
-// header stays one line on a phone. The controls are the same elements either way.
+// The account's part of the header: who is logged in and the server's own controls, behind one Menu
+// button so that the header stays one line (#981 on a phone, #1038 at every width).
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import "./AccountMenu.css";
 
 interface Props {
   username: string;
-  /** The controls, as they stand in the header. */
+  /** The controls, in the menu's order. */
   children: ReactNode;
 }
 
@@ -48,6 +48,13 @@ export default function AccountMenu({ username, children }: Props) {
         if (to instanceof Node && !box.current?.contains(to) && !dialogOpen()) setOpen(false);
       }}
     >
+      {/* for the eye: the menu says who is logged in */}
+      <span className="avatar" aria-hidden="true">
+        {username ? username[0].toUpperCase() : "?"}
+      </span>
+      <span className="account-name" aria-hidden="true" title={username}>
+        {username}
+      </span>
       <button
         ref={button}
         type="button"
@@ -59,9 +66,6 @@ export default function AccountMenu({ username, children }: Props) {
         Menu
       </button>
       <div id="account-items" className="account-items">
-        <span className="avatar" aria-hidden="true">
-          {username ? username[0].toUpperCase() : "?"}
-        </span>
         <span className="who-is-in">
           Logged in as <strong>{username}</strong>
         </span>
