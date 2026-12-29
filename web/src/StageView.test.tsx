@@ -5,6 +5,8 @@ import StageView from "./StageView";
 import { spentLabel } from "./stages";
 import type { ProjectStatus } from "./api";
 import { FakeEventSource } from "./setupTests";
+import { OWN_MODEL_NEEDED } from "./access";
+import { announceConfig } from "./reviewConfig";
 import { stageTitle } from "./stages";
 
 const PROTOCOL = "review_question: Why\nquestions:\n- id: Q1\n  text: How\n";
@@ -152,6 +154,20 @@ describe("StageView", () => {
     expect(screen.getByRole("button", { name: "Edit protocol" })).toBeDisabled();
     expect(screen.getByText(/Your role in this review is read-only/)).toBeInTheDocument();
     expect(screen.queryByText(/Enter your name/)).not.toBeInTheDocument(); // the name is not what is missing
+  });
+
+  it("says why the agent cannot run on a server without models of its own, and leaves approval open (#995)", async () => {
+    const review = { runtime: null, model: null, base_url: null, databases: null, budget_usd: null, connection: null };
+    mockApi((method, path) => {
+      if (path === "/config") return [200, { runtimes: [], connectors: [], problems: [], budget_usd: 25, server_models: false }];
+      if (path === "/projects/demo/config") return [200, review];
+      return scopingAwaitingReview({ status: status({ role: "owner" }) })(method, path, undefined);
+    });
+    render(<StageView slug="demo" person="dana" />);
+    expect(await screen.findByText(OWN_MODEL_NEEDED)).toHaveAttribute("role", "status");
+    expect(screen.getByRole("button", { name: "Approve scoping" })).toBeEnabled(); // calls no model
+    act(() => announceConfig("demo", { ...review, connection: 4 })); // the owner chose one
+    expect(screen.queryByText(OWN_MODEL_NEEDED)).not.toBeInTheDocument();
   });
 
   it("opens the members panel from the project page", async () => {

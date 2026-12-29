@@ -607,6 +607,9 @@ export interface ServerConfig {
   search_env?: string;
   connectors: { name: string; ready: boolean; reason: string | null }[];
   problems: string[];
+  /** False when the server runs no model of its own: runs use the review's model connection only
+   * (`LITERATE_SERVER_MODELS=off`, #990). Absent from older servers. */
+  server_models?: boolean;
 }
 
 /** One line of what the scoping agent understood in the interview. */

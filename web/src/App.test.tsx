@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { OWN_MODEL_NEEDED } from "./access";
 import { ApiError, OFFLINE, api } from "./api";
 
 beforeEach(() => {
@@ -217,6 +218,25 @@ async function travel(step: () => void, path: string) {
 }
 
 describe("the frame (H14-1c1)", () => {
+  it("gives the chat beside a review the same hold as the stages, without a model connection (#995)", async () => {
+    const status = { ...PROJECT, checkpoint: "gather.upload", status: "not_started", role: "owner" };
+    stubFetch((method, path) => {
+      if (path === "/config") return [200, { runtimes: [], connectors: [], problems: [], budget_usd: 25, server_models: false }];
+      if (path === "/projects/demo/config") return [200, { runtime: null, model: null, databases: null, connection: null }];
+      if (path === "/projects") return [200, { projects: ["demo"] }];
+      if (method === "GET" && path === "/projects/demo") return [200, status];
+      if (path.endsWith("/chat")) return [200, { messages: [] }];
+      if (method === "GET" && path.includes("/checkpoints/")) return [200, { slug: "demo", checkpoint: "gather.upload" }];
+      return [404, { detail: `not in this test: ${method} ${path}` }];
+    });
+    window.history.replaceState(null, "", "/reviews/demo/gather");
+    render(<App />);
+    const chat = await screen.findByRole("complementary", { name: "Project chat" });
+    expect(await within(chat).findByText(OWN_MODEL_NEEDED)).toBeInTheDocument();
+    await userEvent.type(within(chat).getByLabelText("Message"), "where are we?");
+    expect(within(chat).getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
   it("shows the review's name in the header with links to all reviews, and leaves the stage as the one h1", async () => {
     stubReview();
     window.history.replaceState(null, "", "/reviews/demo/scoping");

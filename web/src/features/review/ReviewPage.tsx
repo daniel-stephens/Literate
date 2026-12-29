@@ -4,7 +4,7 @@
 // A cell opens the evidence panel: the quote highlighted in the paper's
 // text at the cited page, with Verify, Correct and Not reported. Approve and Send back stay in the
 // decision dock; this page says what still blocks approval.
-import { useCanAct, cannot } from "../../access";
+import { useCanAct, useRunWait, cannot } from "../../access";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useVisibleRows } from "../../components/visibleRows";
 import { NEEDS_CHECK } from "../../components/focus";
@@ -533,6 +533,7 @@ function Controls({
   onRun: () => void;
   onSubmit: () => void;
 }) {
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
   if (running) return <Working text="The agent is answering each question with a quote and a page…" />;
   if (status.status === "awaiting_review") {
     const blockers = [
@@ -557,7 +558,7 @@ function Controls({
             : "The agent answers every question for each included paper, with a quote and a page, and each quote is checked against the paper."}
       </p>
       <div className="actions">
-        <button type="button" disabled={!named || busy} onClick={onRun}>
+        <button type="button" disabled={!named || busy || runWait !== null} title={runWait ?? undefined} onClick={onRun}>
           {resume ? "Resume the review agent" : "Run the review agent"}
         </button>
         {ready.allByPerson && (

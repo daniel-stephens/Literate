@@ -3,7 +3,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CanWrite } from "../../access";
+import { CanWrite, OWN_MODEL_NEEDED, RunHeld } from "../../access";
 import ChatPanel from "./ChatPanel";
 import type { ChatMessage } from "../../api";
 
@@ -305,6 +305,22 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     expect(edited).toHaveAttribute("title", "First: A blog post.");
     expect(edited.closest("li")).toHaveTextContent("A NIST report.");
     expect(screen.queryByRole("form", { name: "Change this answer" })).not.toBeInTheDocument();
+  });
+
+  it("holds Save on a reworded answer, which the agent would reply to, without a model connection (#995)", async () => {
+    server.history = TALKED();
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <ChatPanel slug="demo" person="dana" />
+      </RunHeld.Provider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" })); // opening the form calls no model
+    const form = screen.getByRole("form", { name: "Change this answer" });
+    const box = within(form).getByRole("textbox", { name: "Your answer" });
+    await userEvent.clear(box);
+    await userEvent.type(box, "A NIST report.{Enter}");
+    expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(server.calls.filter((c) => c.path === "/checkpoints/scoping/talk")).toEqual([]);
   });
 
   it("offers Edit only under the person's own answers in the interview", async () => {

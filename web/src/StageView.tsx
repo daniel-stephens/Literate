@@ -3,7 +3,8 @@
 // person's id; the API (and behind it the stage machine) still decides.
 import "./StageView.css";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CanWrite, Held, Refused, type Role, READ_ONLY } from "./access";
+import { CanWrite, Held, Refused, RunHeld, type Role, READ_ONLY } from "./access";
+import { useRunHeld } from "./data/useRunHeld";
 import AmendProtocol from "./features/scoping/AmendProtocol";
 import { api, ApiError, type Draft, type ProjectStatus } from "./api";
 import { runningNote } from "./runningJob";
@@ -212,6 +213,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   );
 
   const role = status?.role;
+  const runHeld = useRunHeld(slug, role);
   useEffect(() => onRole?.(role), [role, onRole]);
 
   // an address may name any stage: one this review's type does not use goes back to where the review is
@@ -314,7 +316,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   if (status === null) {
     // in the same shell as the loaded page, so the rail is not remounted once it loads
     return (
-      <Shell canWrite held={null} refused={recheck}>
+      <Shell canWrite held={null} runHeld={null} refused={recheck}>
         <div className="stage">
           <div className="facts" aria-hidden="true" />
           <StageRail checkpoint="" viewing="" onSelect={() => {}} />
@@ -422,6 +424,11 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             <p className="notice read-only-note">
               Your role in this review is read-only: you can read everything, but not approve, run, upload or change
               anything. A project owner can change your role.
+            </p>
+          )}
+          {runHeld !== null && (
+            <p className="notice run-held" role="status">
+              {runHeld}
             </p>
           )}
           {strayed !== null && (
@@ -892,24 +899,32 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     </div>
   );
   return (
-    <Shell canWrite={!readOnly} held={checkpoint === "scoping" ? working : null} refused={recheck} slot={decisionSlot}>
+    <Shell
+      canWrite={!readOnly}
+      held={checkpoint === "scoping" ? working : null}
+      runHeld={runHeld}
+      refused={recheck}
+      slot={decisionSlot}
+    >
       {page}
     </Shell>
   );
 }
 
-/** What every part of the page may ask for: whether the person may write, why a write waits, and
+/** What every part of the page may ask for: whether the person may write, why a write waits, why a run cannot start, and
  * whom to tell of a refused one, and where to say what is left. The page is in it from the start,
  * while the review loads too: a wrapper added later would draw the stages anew, losing a click on one. */
 function Shell({
   canWrite,
   held,
+  runHeld,
   refused,
   slot = null,
   children,
 }: {
   canWrite: boolean;
   held: string | null;
+  runHeld: string | null;
   refused: (err: unknown) => void;
   slot?: HTMLElement | null;
   children: ReactNode;
@@ -917,9 +932,11 @@ function Shell({
   return (
     <CanWrite.Provider value={canWrite}>
       <Held.Provider value={held}>
-        <Refused.Provider value={refused}>
-          <DecisionSlot.Provider value={slot}>{children}</DecisionSlot.Provider>
-        </Refused.Provider>
+        <RunHeld.Provider value={runHeld}>
+          <Refused.Provider value={refused}>
+            <DecisionSlot.Provider value={slot}>{children}</DecisionSlot.Provider>
+          </Refused.Provider>
+        </RunHeld.Provider>
       </Held.Provider>
     </CanWrite.Provider>
   );

@@ -3,7 +3,7 @@
 // recorded and the review does not move. The papers the criteria would exclude or leave unsure come
 // first, so a criterion that works against the review shows up before it is adopted.
 import { useContext, useEffect, useState } from "react";
-import { Held, Refused } from "../../access";
+import { Refused, useRunWait } from "../../access";
 import { api, type TrialRow, type TrialView } from "../../api";
 import { Working } from "../../PaperUpload";
 import type { ItemData } from "./protocolEdits";
@@ -30,7 +30,7 @@ export default function CriteriaTrial({ slug, papers, version, criteria, revisio
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null); // the last trial could not be read
   const [loaded, setLoaded] = useState(0);
-  const held = useContext(Held);
+  const held = useRunWait(); // a running job, else no model connection (#995)
   const refused = useContext(Refused);
 
   useEffect(() => {

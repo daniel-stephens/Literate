@@ -7,7 +7,7 @@ import { api, type Directions, type Paper } from "../../api";
 import PaperViewer from "../../PaperViewer";
 import { useJob } from "../../useJob";
 import { connectorLabel } from "../../reviewConfig";
-import { Held, Refused, useCanAct, READ_ONLY } from "../../access";
+import { Refused, useCanAct, useRunWait, READ_ONLY } from "../../access";
 
 interface Props {
   slug: string;
@@ -38,7 +38,7 @@ export default function DirectionCards({ slug, person, revision, canDraft, folde
   const [viewing, setViewing] = useState<Paper | null>(null);
   const [job, setJob] = useState<{ id: string; what: string } | null>(null);
   const named = useCanAct(person);
-  const held = useContext(Held);
+  const held = useRunWait(); // a running job, else no model connection (#995): both hold a run
   const refused = useContext(Refused);
 
   // a failed explore leaves the stage as it was, so only the job says why: report it

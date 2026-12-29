@@ -3,6 +3,7 @@
 // the next round, and sees where the agent decided differently. The agent's verdicts on papers the
 // person has not labelled are never shown (rule 5): the API does not return them.
 import { useState } from "react";
+import { useRunWait } from "../../access";
 import { api } from "../../api";
 import { useLoad } from "../../data/useLoad";
 import { Working } from "../../PaperUpload";
@@ -26,6 +27,7 @@ export default function LearningRounds({ slug, titles, revision, onOpen, onChang
   const view = rounds.data;
   const [jobId, setJobId] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null); // a round that did not start or stopped
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
   const error = failed ?? rounds.error;
 
   useJob(slug, jobId, (message) => {
@@ -87,7 +89,8 @@ export default function LearningRounds({ slug, titles, revision, onOpen, onChang
             <p>
               <button
                 type="button"
-                disabled={!view.can_start}
+                disabled={!view.can_start || runWait !== null}
+                title={runWait ?? undefined}
                 onClick={() => {
                   setFailed(null);
                   api

@@ -1,5 +1,5 @@
 // The synthesis plan and certainty panels of a systematic review's Synthesis page (H8-6b, #386).
-import { CanWrite } from "../../access";
+import { CanWrite, OWN_MODEL_NEEDED, RunHeld } from "../../access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -177,6 +177,21 @@ describe("Synthesis plan (systematic)", () => {
     expect(screen.getByRole("form", { name: "Edit the plan" })).toBeInTheDocument();
   });
 
+  it("holds the agent's draft with the reason, and leaves the approval open, without a model connection (#995)", async () => {
+    const calls = server({ view: view({ latest: { version: 1, plan: PLAN } }) });
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <Page />
+      </RunHeld.Provider>,
+    );
+    const draft = await screen.findByRole("button", { name: "Draft a new plan with the agent" });
+    expect(draft).toBeDisabled();
+    expect(draft).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    expect(screen.getByRole("button", { name: "Write the report" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve plan v1" })).toBeEnabled(); // calls no model
+    expect(calls.filter((c) => c.path.endsWith("/run"))).toHaveLength(0);
+  });
+
   it("offers a read-only member no approval", async () => {
     const calls = server({ view: view({ latest: { version: 1, plan: PLAN } }) });
     render(
@@ -232,6 +247,23 @@ describe("Certainty (adapted from GRADE)", () => {
     render(<Page />);
     await userEvent.click(await screen.findByRole("button", { name: "Rate certainty with the agent" }));
     expect(sent(calls, "POST", "/projects/demo/certainty/run")).toHaveLength(1);
+  });
+
+  it("holds the rating with the reason, and leaves overrides open, without a model connection (#995)", async () => {
+    const calls = server({ view: rated([row("O1")]) });
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <Page />
+      </RunHeld.Provider>,
+    );
+    const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
+    const rate = screen.getByRole("button", { name: "Rate again with the agent" });
+    expect(rate).toBeDisabled();
+    expect(rate).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    await userEvent.selectOptions(within(defects).getByLabelText("Certainty for Defects"), "moderate");
+    await userEvent.type(within(defects).getByLabelText("Reason for Defects"), "large consistent effect");
+    expect(within(defects).getByRole("button", { name: "Override" })).toBeEnabled(); // calls no model
+    expect(sent(calls, "POST", "/projects/demo/certainty/run")).toHaveLength(0);
   });
 
   it("names the studies a rating rests on by their papers' titles, and by id until the library is read", async () => {

@@ -3,7 +3,7 @@
 // per-criterion checklist and the person's decision. A calibration paper the person has not
 // labelled hides the agent's verdict, so the label is the person's own (rule 5). Approve and
 // Send back stay in the decision dock; this page says what still blocks approval.
-import { useCanAct, cannot } from "../../access";
+import { useCanAct, useRunWait, cannot } from "../../access";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useVisibleRows } from "../../components/visibleRows";
 import { api, type Paper, type ProjectStatus } from "../../api";
@@ -466,6 +466,7 @@ function Controls({
   onSubmit: () => void;
   onShowCalibration: () => void;
 }) {
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
   if (running) return <Working text="The agent is screening the papers against the criteria…" />;
   if (status.status === "awaiting_review") {
     const unlabelled = new Set(ready.unlabelled);
@@ -504,7 +505,7 @@ function Controls({
         </p>
       )}
       <div className="actions">
-        <button type="button" disabled={!named || busy || needLabels} onClick={onRun}>
+        <button type="button" disabled={!named || busy || needLabels || runWait !== null} title={runWait ?? undefined} onClick={onRun}>
           {resume ? "Resume the filter agent" : "Run the filter agent"}
         </button>
         {ready.allByPerson && (

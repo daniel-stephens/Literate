@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CriteriaTrial, { summary } from "./CriteriaTrial";
 import type { TrialView } from "../../api";
+import { OWN_MODEL_NEEDED, RunHeld } from "../../access";
 
 const CRITERIA = [
   { id: "I1", text: "Evaluates an LLM" },
@@ -78,6 +79,19 @@ describe("CriteriaTrial (H7-2b)", () => {
     expect(within(items[1]).getByText("Not judged")).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([TRIAL_PATH]);
     expect(within(panel).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("holds the trial, with the reason, without a model connection (#995)", async () => {
+    const calls = server({ [`GET ${TRIAL_PATH}`]: null });
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <CriteriaTrial slug="demo" papers={3} version={2} criteria={CRITERIA} revision={0} />
+      </RunHeld.Provider>,
+    );
+    const start = await screen.findByRole("button", { name: "Try the criteria on 3 papers" });
+    expect(start).toBeDisabled();
+    expect(start).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   it("marks a trial of an older draft and offers to try again", async () => {

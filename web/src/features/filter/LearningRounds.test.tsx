@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LearningRounds from "./LearningRounds";
 import type { RoundsView } from "../../api";
+import { OWN_MODEL_NEEDED, RunHeld } from "../../access";
 
 const TITLES = new Map([
   ["p-1", "MDBench"],
@@ -95,6 +96,20 @@ describe("LearningRounds (H3-5c)", () => {
     expect(within(panel).getByText(/Screening waits: learning rounds: 4 of 4/)).toBeInTheDocument();
     const missed = within(panel).getByRole("heading", { name: "Where the agent decided differently" }).parentElement!;
     expect(within(missed).getByText(/round 2, guide v1: the agent said unsure, you decided exclude/)).toBeInTheDocument();
+  });
+
+  it("holds the next round, with the reason, without a model connection (#995)", async () => {
+    const calls = server({ [ROUNDS]: START });
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <LearningRounds slug="demo" titles={TITLES} revision={0} onOpen={vi.fn()} onChanged={vi.fn()} />
+      </RunHeld.Provider>,
+    );
+    const panel = await screen.findByRole("region", { name: "Learning rounds" });
+    const start = within(panel).getByRole("button", { name: "Start the next round" });
+    expect(start).toBeDisabled();
+    expect(start).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   it("shows why a round stopped", async () => {
