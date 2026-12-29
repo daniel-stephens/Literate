@@ -496,6 +496,48 @@ export interface HelpDatabase {
   export: string;
 }
 
+/** A count and the ids it counts (papers, or studies where it says so). */
+export interface FlowIds {
+  count: number;
+  ids: string[];
+}
+
+/** The review's progress from library to report (``GET /flow``, #965, core/flowcounts.py). A null
+ * count would give away a verdict the person may not see yet (blind screening), or belongs to a
+ * step not reached: never show it as 0. */
+export interface ReviewFlow {
+  library: FlowIds;
+  duplicates_removed: number;
+  title_abstract: { screened: FlowIds; excluded: FlowIds | null; left: FlowIds };
+  full_text: {
+    sought: FlowIds;
+    not_retrieved: FlowIds;
+    read: FlowIds;
+    excluded: { reason: string; text: string; count: number; ids: string[] }[] | null;
+    left: FlowIds;
+  } | null;
+  included: FlowIds | null;
+  review: {
+    papers: number;
+    answered: FlowIds;
+    checked: FlowIds;
+    left_to_answer: FlowIds;
+    /** The approval gate's own list. */
+    left_to_check: FlowIds;
+    /** ``spot``: checked and left to check do not add up to the papers. */
+    checks: "all" | "spot";
+  } | null;
+  appraisal: {
+    studies: number;
+    judged: FlowIds;
+    confirmed: FlowIds;
+    /** The approval gate's own list. */
+    left_to_confirm: FlowIds;
+    not_judged: FlowIds;
+  } | null;
+  report: { version: number | null; state: "not_started" | "drafting" | "awaiting_review" | "failed" | "signed_off" };
+}
+
 /** Query help (``GET /query-help``, #958): queries for the person to run themselves. */
 export interface QueryHelp {
   databases: HelpDatabase[];
@@ -1162,6 +1204,7 @@ export const api = {
     call<{ checkpoint: string; status: Status }>("POST", `/projects/${enc(slug)}/go-back`, { by, to, note }),
   /** The databases query help writes for and its latest plan (#958). */
   queryHelp: (slug: string) => call<QueryHelp>("GET", `/projects/${enc(slug)}/query-help`),
+  flow: (slug: string) => call<ReviewFlow>("GET", `/projects/${enc(slug)}/flow`),
   /** Draft a query per picked database as a job, or revise the saved plan. */
   draftQueries: (slug: string, databases: string[], request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/query-help/run`, { databases, request }),

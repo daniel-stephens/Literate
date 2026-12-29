@@ -1,0 +1,17 @@
+/* The progress strip in the facts band (#1020): the band's own tokens, numbers bold and words quiet,
+   the step in hand marked by a filled box with an edge (never colour alone). */
+.flow-strip { display: inline-flex; align-items: center; min-width: 0; }
+.flow-long { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 0.5rem; white-space: nowrap; }
+.flow-strip b { color: var(--frame-text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.flow-sep { color: var(--frame-edge); }
+.flow-step.done { color: var(--frame-soft); }
+/* the step in hand: the rail's own mark for the stage on screen, with an edge, not colour alone */
+.flow-step.here { padding: 0.05rem 0.5rem; border: 1px solid var(--frame-edge); border-radius: 0.45rem; background: var(--frame-here); color: #fff; }
+.flow-step.ahead { color: var(--frame-soft); opacity: 0.75; }
+.flow-short { display: none; }
+
+/* a phone (phone.css's breakpoint): one line, the step in hand and what is left */
+@media (max-width: 640px) {
+  .flow-long { display: none; }
+  .flow-short { display: inline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
