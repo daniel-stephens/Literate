@@ -27,7 +27,9 @@ interface Actions {
  */
 function useSteadyOrder(rows: ReviewRow[]): ReviewRow[] {
   const [order, setOrder] = useState(() => ({ ids: needsFirst(rows).map((r) => r.paper.id), needed: needing(rows) }));
-  if (rows.some((r) => r.needsYou && !order.needed.has(r.paper.id))) setOrder({ ids: needsFirst(rows).map((r) => r.paper.id), needed: needing(rows) });
+  const now = needing(rows);
+  if ([...now].some((id) => !order.needed.has(id))) setOrder({ ids: needsFirst(rows).map((r) => r.paper.id), needed: now });
+  else if (now.size < order.needed.size) setOrder({ ids: order.ids, needed: now }); // checked: it may need them again later
   const place = new Map(order.ids.map((id, i) => [id, i]));
   const at = (r: ReviewRow) => place.get(r.paper.id) ?? order.ids.length; // a paper included since goes last
   return [...rows].sort((x, y) => at(x) - at(y));
@@ -49,8 +51,8 @@ export default function PaperReview({
   /** Told the paper on show, and null when none is any more. */
   onPaper?: (paper: PaperOnScreen | null) => void;
 } & Actions) {
-  // pinned once: a save must not move the person to whichever paper needs them next
   const rows = useSteadyOrder(given);
+  // pinned once: a save must not move the person to whichever paper needs them next
   const [chosen, setChosen] = useState(() => (rows.find((r) => r.needsYou) ?? rows[0])?.paper.id ?? null);
   const [locked, setLocked] = useState(false); // an open edit holds the paper in place
   const [noteHeld, setNoteHeld] = useState(false); // and so does a note typed and not saved (#316)
@@ -136,14 +138,28 @@ export default function PaperReview({
 /** The papers, each with what it waits for or who checked it. */
 function PaperList({ rows, chosen, held, onChoose }: { rows: ReviewRow[]; chosen: string; held: boolean; onChoose: (id: string) => void }) {
   const { ref, pieces } = useVisibleRows(rows.length, { rowHeight: 62, keep: rows.findIndex((r) => r.paper.id === chosen) });
-  // the paper in hand is in the list's view, also when "Go to the next" chose one further down
+  // the paper in hand is in the list's view: when "Go to the next" chose one further down, and when
+  // the list comes on screen (the chat was closed) after the drop-down chose one
   useEffect(() => {
     const list = ref.current;
-    const here = list?.querySelector('[aria-current="true"]')?.getBoundingClientRect();
-    if (!list || !here) return;
-    const view = list.getBoundingClientRect();
-    if (here.top < view.top) list.scrollTop -= view.top - here.top;
-    else if (here.bottom > view.bottom) list.scrollTop += here.bottom - view.bottom;
+    if (!list) return;
+    const show = () => {
+      const here = list.querySelector('[aria-current="true"]')?.getBoundingClientRect();
+      const view = list.getBoundingClientRect();
+      if (!here || view.height === 0) return;
+      if (here.top < view.top) list.scrollTop -= view.top - here.top;
+      else if (here.bottom > view.bottom) list.scrollTop += here.bottom - view.bottom;
+    };
+    show();
+    if (typeof ResizeObserver === "undefined") return;
+    let hidden = list.getBoundingClientRect().height === 0;
+    const observer = new ResizeObserver(() => {
+      const gone = list.getBoundingClientRect().height === 0;
+      if (hidden && !gone) show(); // not at every size: the person may have scrolled the list
+      hidden = gone;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
   }, [chosen, ref]);
   return (
     <section className="paper-list" aria-label="Paper list">
