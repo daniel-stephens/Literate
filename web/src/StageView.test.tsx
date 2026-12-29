@@ -1100,16 +1100,16 @@ describe("StageView", () => {
     expect(await screen.findByText("no project 'demo'")).toBeInTheDocument();
   });
 
-  it("shows Gather as upload, search, and snowball without leaving the protocol", async () => {
+  it("shows Gather as Upload alone, ahead, without leaving the protocol (#1005)", async () => {
     const current = { status: status() };
     mockApi(scopingAwaitingReview(current));
     render(<StageView slug="demo" person="dana" />);
     await screen.findByText("Protocol v1");
     await userEvent.click(screen.getByRole("button", { name: "Gather" }));
     expect(screen.getByRole("heading", { name: "Upload" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Search" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Snowball" })).toBeInTheDocument();
-    expect(screen.getByText(/Your own PDFs/)).toBeInTheDocument(); // ahead: what each step does
+    expect(screen.queryByRole("heading", { name: "Search" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Snowball" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Upload opens once the protocol is approved/)).toBeInTheDocument(); // ahead
     expect(screen.queryByText("Protocol v1")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
     expect(screen.getByText("Protocol v1")).toBeInTheDocument();
