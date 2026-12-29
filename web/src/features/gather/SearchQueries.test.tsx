@@ -190,6 +190,33 @@ describe("SearchQueries (#958)", () => {
     expect(within(region).getByRole("textbox")).toHaveValue("English only");
   });
 
+  it("says why the last draft failed after the page was closed, and not while a new one runs (#1003)", async () => {
+    server({
+      [GET]: () => ({ data: { ...WITH_PLAN, last_failure: "max_turns: the model gave no answer" } }),
+      [RUN]: () => ({ code: 202, data: { job_id: "job-q" } }),
+      [JOB]: () => ({ data: { job_id: "job-q", state: "running" } }),
+    });
+    show();
+    const region = await panel();
+    // opened after the draft ended: the server's reason, said to be the draft's, with the last plan
+    expect(await within(region).findByRole("alert")).toHaveTextContent("The last draft failed: max_turns: the model gave no answer");
+    expect(within(region).getByText(QUERY)).toBeInTheDocument();
+    // a new draft (Scopus is picked from the plan): the old reason goes at once, although the
+    // server, which has not started the job yet, still sends it
+    expect(within(region).getByRole("checkbox", { name: "Scopus" })).toBeChecked();
+    await userEvent.click(within(region).getByRole("button", { name: "Revise the queries" }));
+    expect(await within(region).findByText(/The agent is writing a query/)).toBeInTheDocument();
+    expect(within(region).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing for an older server without the field, or a draft that went well (#1003)", async () => {
+    server({ [GET]: () => ({ data: WITH_PLAN }) });
+    show();
+    const region = await panel();
+    expect(await within(region).findByText(QUERY)).toBeInTheDocument();
+    expect(within(region).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("has the status read again when a draft is refused", async () => {
     server({ [GET]: () => ({ data: HELP }), [RUN]: () => ({ code: 409, data: { detail: "a job is running" } }) });
     const refused = vi.fn();

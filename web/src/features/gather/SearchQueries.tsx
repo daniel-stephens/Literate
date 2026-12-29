@@ -58,7 +58,10 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
     setEditsHere(next);
   };
   const named = useCanAct(person);
-  const error = failed ?? help.error;
+  // the latest draft's failure, also one that ended while this page was closed (#1003): only while
+  // no draft runs, since a queued one has not cleared it on the server yet
+  const lastFailure = job === null && help.data?.last_failure ? `The last draft failed: ${help.data.last_failure}` : null;
+  const error = failed ?? help.error ?? lastFailure;
 
   // take up a run this page did not start, so its end, and why it failed, are shown here too
   if (drafting !== null && drafting !== followed) {
