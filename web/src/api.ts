@@ -1244,6 +1244,9 @@ export const api = {
   /** Draft a query per picked database as a job, or revise the saved plan. */
   draftQueries: (slug: string, databases: string[], request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/query-help/run`, { databases, request }),
+  /** Save the person's edits of version ``base`` of the plan as the next version, at once; a 409 when there is a newer one. */
+  saveQueries: (slug: string, by: string, base: number, edit: PlanEdit) =>
+    call<NonNullable<QueryHelp["plan"]>>("PUT", `/projects/${enc(slug)}/query-help`, { by, base_version: base, ...edit }),
   /** The latest gap analysis of the library, with decisions (H13-2). */
   gaps: (slug: string) => call<GapsView>("GET", `/projects/${enc(slug)}/gaps`),
   /** Run the gap agent as a job; it takes no request (it works without the person's view). */

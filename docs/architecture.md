@@ -1310,8 +1310,12 @@ the certainty and the reporting details above it, once each has loaded or failed
 `web/src/features/gather/SearchQueries.tsx`, on the Gather page between Upload and Database exports, asks
 the agent for one query per database picked (query help, #958); the person runs them. Databases, their
 syntax and their export notes come from the server's answer only. "Import results" passes the query and
-the database to the import form (`ImportExport.tsx`). It follows its own job, and the queries are read again
-when any job ends, so a run started before the page was left is shown. Past Upload a saved plan is read-only.
+the database to the import form (`ImportExport.tsx`). It follows the running draft, whoever started it, and
+is read again when any job ends or the review moves. Past Upload a saved plan is read-only.
+
+A person's edits (#1004) are held with the plan version they were made on, which stays on screen until they are
+saved, cancelled or moved onto a newer version; they outlive leaving the page, not reloading it. A save sends every
+query with `was` or `add`, and the version as `base_version`.
 
 ### Refreshes while a job runs (#986)
 

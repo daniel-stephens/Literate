@@ -27,6 +27,12 @@ async function searchQueries(page: Page, form: Locator): Promise<void> {
   await help.getByRole("textbox", { name: "What should change (optional)" }).fill("Add foundation models.");
   await help.getByRole("button", { name: "Revise the queries" }).click();
   await expect(help.getByText('"language model*" OR "foundation model*"', { exact: false })).toBeVisible();
+  // the person's own words, saved without running anything
+  await help.getByRole("button", { name: "Edit the PubMed query" }).click();
+  await help.getByRole("textbox", { name: "PubMed query" }).fill('"foundation model*"[ti]');
+  await help.getByRole("button", { name: "Save the changes" }).click();
+  await expect(help.getByText('"foundation model*"[ti]', { exact: true })).toBeVisible();
+  await expect(help.getByText("Edited by dana.")).toBeVisible();
   await help.getByRole("button", { name: /^Import results of the .*Scopus/ }).click();
   await expect(form.getByRole("textbox", { name: "Source" })).toHaveValue("Scopus");
   await expect(form.getByRole("textbox", { name: "Query, exactly as run" })).toHaveValue(/foundation model/);
@@ -100,6 +106,7 @@ async function settle(second: Page, paper: RegExp, reason: string, other = false
 }
 
 test("a systematic review, from a new project to the PRISMA 2020 downloads", async ({ page, browser }) => {
+  test.setTimeout(180_000); // the longest journey: 1.3 to 1.7 minutes on a busy laptop, and once past the usual 2
   const title = await startReview(page, "Systematic");
   const slug = decodeURIComponent(new URL(page.url()).pathname.split("/")[2]); // /reviews/<slug>/…
   await addSecondPerson(page);
