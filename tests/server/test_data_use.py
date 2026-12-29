@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 from django.conf import settings
 
-from literate.connectors.base import FACTORIES
 from literate.runtime import openai_adapter
 from literate_server.routes import data_use
 from tests.api.backends import ApiBackend
@@ -21,7 +20,7 @@ KEY = "sk-test-not-a-real-key-4b"
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A server with only an OpenAI key, searching off, no policy and no bucket."""
+    """A server with only an OpenAI key, no policy and no bucket."""
     for name in (
         "ANTHROPIC_API_KEY",
         "OPENAI_BASE_URL",
@@ -29,7 +28,6 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
         "LITERATE_LOCAL_BASE_URL",
         "LITERATE_OPENAI_MODEL",
         "LITERATE_FAKE_SCRIPT",
-        "LITERATE_SEARCH",
         "IEEE_API_KEY",
         "SCOPUS_API_KEY",
         data_use.POLICY_ENV,
@@ -100,19 +98,15 @@ def test_it_says_what_each_stage_sends(backend: ApiBackend) -> None:
         assert words in sends, words
 
 
-def test_it_names_the_databases_searches_go_to(
+def test_it_says_no_paper_data_goes_to_any_database(
     backend: ApiBackend, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert _facts(backend)["search"] == {"enabled": False, "databases": []}
-    monkeypatch.setenv("LITERATE_SEARCH", "on")
-    assert _facts(backend)["search"]["enabled"] is True  # Explore's pilots still search (#974)
-    found = {d["name"]: d["host"] for d in _facts(backend)["search"]["databases"]}
-    assert found["openalex"] == "api.openalex.org" and found["pubmed"] == "eutils.ncbi.nlm.nih.gov"
-    assert "ieee" not in found and "scopus" not in found and "acm" not in found  # no key, no API
-
-
-def test_every_connector_that_can_run_has_its_address() -> None:
-    assert set(data_use.CONNECTOR_URLS) == set(FACTORIES) - {"acm"}
+    # #974: no connector is left; a database key changes nothing
+    monkeypatch.setenv("IEEE_API_KEY", "not-a-real-key")
+    facts = _facts(backend)
+    assert facts["search"] == {"enabled": False, "databases": [], "note": data_use.NO_DATABASE}
+    assert "No paper data and no query is sent to any database" in data_use.NO_DATABASE
+    assert {p["runtime"] for p in facts["providers"]} >= {"openai"}  # the LLM provider text stays
 
 
 def test_it_says_where_files_are_kept(backend: ApiBackend, monkeypatch: pytest.MonkeyPatch) -> None:

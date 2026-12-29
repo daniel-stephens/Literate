@@ -1,17 +1,17 @@
-"""What this server can run with: runtimes, models, budget and database connectors.
+"""What this server can run with: runtimes, models and budget.
 
 Read-only and secret-free: it says whether a key is set and which variable to set, never a value.
 Settings that come from the environment are changed on the server, not through the API.
 
-Route group H10-4h of ``docs/port/routes.md``: :func:`server_config`, :func:`connectors_check`,
-:func:`llm_check`, :func:`review_config`, :func:`set_review_config` and :func:`cost_estimate`
-(H13-5) hold the routes' logic;
-``literate_server.routes.config`` declares them. Nothing here imports a web framework; a refusal
-is an :class:`~literate.api.context.InputError` (422). Only ``PUT /projects/{slug}/config``
-writes, under the project's write lock; the checks call the databases and the LLM provider,
-never the store. A config or an LLM check holding a NUL character is refused (422) before the
-lock or any call: Postgres cannot store it, and on Django it would be refused only after the config
-was written, in the event that records who changed it.
+Route group H10-4h of ``docs/port/routes.md``: :func:`server_config`, :func:`llm_check`,
+:func:`review_config`, :func:`set_review_config` and :func:`cost_estimate` (H13-5) hold the
+routes' logic; ``literate_server.routes.config`` declares them. Nothing here imports a web
+framework; a refusal is an :class:`~literate.api.context.InputError` (422). Only
+``PUT /projects/{slug}/config`` writes, under the project's write lock; the LLM check calls the
+provider, never the store. The database connectors and their check
+(``POST /config/connectors/check``) were taken out in #974. A config or an LLM check holding a NUL
+character is refused (422) before the lock or any call: Postgres cannot store it, and on Django it
+would be refused only after the config was written, in the event that records who changed it.
 """
 
 from __future__ import annotations
@@ -20,8 +20,7 @@ import importlib.util
 import os
 import shutil
 import time
-from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
 from typing import Any, Literal
 
 import httpx2
@@ -29,12 +28,6 @@ from pydantic import BaseModel, Field, field_validator
 
 from literate.api.context import ApiContext, InputError, refuse_nul
 from literate.api.projects import HumanAction
-from literate.connectors.base import (
-    FACTORIES,
-    ConnectorError,
-    ConnectorUnavailableError,
-    available_connectors,
-)
 from literate.core.cost_estimate import RUNS, estimate_run
 from literate.core.machine import auto_approve_enabled
 from literate.core.model_check import MAX_SIZE, MIN_DECIDED
@@ -77,13 +70,6 @@ def _has_module(name: str) -> bool:
 
 def _key_reason(variable: str) -> str | None:
     return None if (os.environ.get(variable) or "").strip() else f"{variable} is not set"
-
-
-CHECK_TIMEOUT = 20.0
-"""Seconds the whole connection check may take; slower databases are reported as failed."""
-
-CHECK_QUERY = "systematic review"
-"""What the connection check searches for: common enough that every database has hits."""
 
 
 def _priced_models(name: str) -> list[dict[str, Any]]:
@@ -156,14 +142,6 @@ def server_config(
         budget = None
         problems.append(str(exc))
 
-    try:
-        ready, skipped = available_connectors()
-    except Exception as exc:  # a broken connector factory: say so, never a 500 for the page
-        ready, skipped = {}, {name: "could not be checked" for name in FACTORIES}
-        problems.append(f"the databases could not be checked: {type(exc).__name__}: {exc}")
-    for connector in ready.values():
-        connector.close()  # only asked whether they could run
-
     return {
         "runtimes": [_runtime(name, which, has_module) for name in RUNTIME_NAMES],
         "default_runtime": default_runtime,
@@ -172,82 +150,13 @@ def server_config(
         "budget_env": BUDGET_ENV,
         "fallback_price": {"input_usd": FALLBACK_PRICE[0], "output_usd": FALLBACK_PRICE[1]},
         "auto_approve": auto_approve_enabled(),
-        # always False since searching was taken out (#973); the web still reads it until #974
+        # always False since searching was taken out (#973); the web still reads it until #978
         "search": False,
-        "connectors": [
-            {"name": name, "ready": name in ready, "reason": skipped.get(name)}
-            for name in FACTORIES
-        ],
+        # always empty since the connectors were taken out (#974); the web reads the list (it
+        # refuses a config without it) until #978
+        "connectors": [],
         "problems": problems,
     }
-
-
-def check_connector(
-    name: str,
-    env: Mapping[str, str] | None = None,
-    transport: httpx2.BaseTransport | None = None,
-) -> dict[str, Any]:
-    """Search database ``name`` for one record and report how it went.
-
-    ``status`` is ``ok`` (with the database's total hits), ``skipped`` (it cannot run here, for
-    example its key is not set) or ``failed`` (it was called and did not answer properly).
-    """
-    started = time.monotonic()
-    status: str
-    reason: str | None
-    total: int | None
-    try:
-        factory = FACTORIES[name]
-        connector = factory(os.environ if env is None else env, transport)
-    except ConnectorUnavailableError as exc:
-        return {"name": name, "status": "skipped", "reason": str(exc), "total": None, "ms": 0}
-    except Exception as exc:  # a broken factory: this database failed, the others still report
-        reason = f"unexpected {type(exc).__name__}: {exc}"
-        return {"name": name, "status": "failed", "reason": reason, "total": None, "ms": 0}
-    try:
-        with connector:
-            page = connector.search_page(CHECK_QUERY, limit=1)
-    except ConnectorError as exc:
-        status, reason, total = "failed", str(exc), None
-    except Exception as exc:  # reported, not raised: one broken database must not hide the rest
-        status, reason, total = "failed", f"unexpected {type(exc).__name__}: {exc}", None
-    else:
-        status, reason, total = "ok", None, page.total
-    ms = round((time.monotonic() - started) * 1000)
-    return {"name": name, "status": status, "reason": reason, "total": total, "ms": ms}
-
-
-def check_all(
-    env: Mapping[str, str] | None = None,
-    transport: httpx2.BaseTransport | None = None,
-    timeout: float = CHECK_TIMEOUT,
-    names: Sequence[str] | None = None,
-) -> list[dict[str, Any]]:
-    """:func:`check_connector` for ``names`` (default: all databases), in parallel, in search order.
-
-    The whole check answers within ``timeout`` seconds: a database still retrying then (a rate
-    limit with a long ``Retry-After``) is reported as failed, and its thread finishes on its own,
-    bounded by the connector's own timeout and retries (about 70 s at most; arXiv, which retries
-    a 429 for longer, up to about 6 minutes in the worst case); a person clicking the check again
-    meanwhile starts a new set of threads. Leftover arXiv checks take their turn in arXiv's 3 s
-    pacing, so they can delay an arXiv search in the same process by a few seconds each.
-    """
-    chosen = [name for name in FACTORIES if names is None or name in names]
-    pool = ThreadPoolExecutor(max_workers=max(1, len(chosen)))
-    futures = {name: pool.submit(check_connector, name, env, transport) for name in chosen}
-    deadline = time.monotonic() + timeout
-    results: list[dict[str, Any]] = []
-    for name, future in futures.items():
-        try:
-            results.append(future.result(timeout=max(0.0, deadline - time.monotonic())))
-        except TimeoutError:
-            reason = f"no answer within {timeout:g} s"
-            ms = round(timeout * 1000)
-            results.append(
-                {"name": name, "status": "failed", "reason": reason, "total": None, "ms": ms}
-            )
-    pool.shutdown(wait=False, cancel_futures=True)
-    return results
 
 
 LLM_CHECK_TIMEOUT = 8.0
@@ -401,14 +310,10 @@ class ConfigIn(HumanAction):
     model: str | None = Field(default=None, max_length=100)
     base_url: str | None = Field(default=None, max_length=300)
     databases: list[str] | None = Field(default=None, max_length=20)
+    """Read and ignored since the connectors were taken out (#974); the web still sends it until
+    #978."""
     connection: int | None = None
     budget_usd: float | None = None
-
-
-class ConnectorCheckIn(BaseModel):
-    """Body of ``POST /config/connectors/check``: the databases to test; none means all."""
-
-    names: list[str] | None = Field(default=None, max_length=20)
 
 
 class LlmCheckIn(BaseModel):
@@ -426,17 +331,6 @@ class LlmCheckIn(BaseModel):
         return value
 
 
-def connectors_check(body: ConnectorCheckIn | None) -> dict[str, Any]:
-    """``POST /config/connectors/check``: a one-record search on the named databases (default:
-    all), and how each went; an unknown name is refused (422) before any database is called.
-    Blocking: an async server runs it off its event loop."""
-    names = body.names if body is not None else None
-    unknown = [n for n in names or () if n not in FACTORIES]
-    if unknown:
-        raise InputError(f"unknown database {', '.join(unknown)}")
-    return {"connectors": check_all(names=names)}
-
-
 def llm_check(body: LlmCheckIn) -> dict[str, Any]:
     """``POST /config/llm/check``: ask an LLM provider for its models (is the connection active,
     is the model there). Blocking: an async server runs it off its event loop."""
@@ -445,8 +339,8 @@ def llm_check(body: LlmCheckIn) -> dict[str, Any]:
 
 
 def review_config(ctx: ApiContext, slug: str) -> dict[str, Any]:
-    """``GET /projects/{slug}/config``: the review's runtime, model, databases and budget
-    (``None`` is the server's default)."""
+    """``GET /projects/{slug}/config``: the review's runtime, model, connection and budget
+    (``None`` is the server's default); ``databases`` is always ``None`` since #974."""
     try:
         return load_config(ctx.store(slug)).model_dump(mode="json")
     except ReviewConfigError as exc:
@@ -454,8 +348,8 @@ def review_config(ctx: ApiContext, slug: str) -> dict[str, Any]:
 
 
 def set_review_config(ctx: ApiContext, slug: str, body: ConfigIn) -> dict[str, Any]:
-    """``PUT /projects/{slug}/config``: replace the review's runtime, model, databases and
-    budget, recorded as an event, under the project's write lock."""
+    """``PUT /projects/{slug}/config``: replace the review's runtime, model, connection and
+    budget, recorded as an event, under the project's write lock; ``databases`` is ignored."""
     refuse_nul(body)
     values = body.model_dump(exclude={"by"})
     with ctx.writing(slug):

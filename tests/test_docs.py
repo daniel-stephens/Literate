@@ -81,7 +81,6 @@ def _walkthrough_commands() -> list[list[str]]:
     return [shlex.split(line)[1:] for line in block.splitlines() if line.startswith("literate ")]
 
 
-@pytest.mark.search_off
 def test_the_systematic_walkthrough_commands_run(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

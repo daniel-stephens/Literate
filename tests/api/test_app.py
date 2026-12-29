@@ -245,8 +245,7 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("PUT", "/projects/{slug}/papers/{paper_id}/abstract"),  # the paper's record (H9-1a)
         ("POST", "/projects/{slug}/export"),
         ("POST", "/projects/{slug}/merges"),  # a person's retry; no stage moves
-        ("PUT", "/projects/{slug}/config"),  # the review's model and databases
-        ("POST", "/config/connectors/check"),  # a read of the databases; nothing is written
+        ("PUT", "/projects/{slug}/config"),  # the review's model and budget
         ("POST", "/config/llm/check"),  # a read of the LLM provider; nothing is written
         ("POST", "/projects/{slug}/checkpoints/scoping/explore"),  # advice; never drafts (H1-6)
         ("POST", "/projects/{slug}/checkpoints/scoping/directions/{direction}/draft"),  # drafts

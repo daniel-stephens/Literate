@@ -7,7 +7,7 @@ import pytest
 import literate
 from literate.__main__ import main
 
-SUBPACKAGES = ["core", "runtime", "tools", "stages", "connectors", "ingest", "export", "api"]
+SUBPACKAGES = ["core", "runtime", "tools", "stages", "ingest", "export", "api"]
 
 
 def test_version_and_subpackages() -> None:
@@ -15,6 +15,12 @@ def test_version_and_subpackages() -> None:
     for name in SUBPACKAGES:
         module = importlib.import_module(f"literate.{name}")
         assert module.__doc__, f"literate.{name} needs a module docstring"
+
+
+def test_the_connectors_are_gone() -> None:
+    # #974: the database connectors were taken out; nothing may import them
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("literate.connectors")
 
 
 def test_main_prints_version(capsys: pytest.CaptureFixture[str]) -> None:

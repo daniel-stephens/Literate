@@ -4,11 +4,13 @@ Built from the running server's own config at each request, never from a list of
 here: the model providers a project may run with (:func:`literate.api.config.server_config`'s
 ready runtimes) and each one's host, the hosts of the person's own model connections and of the
 connections the project named by ``?project=`` runs on or was checked against (H13-6a, H13-6c),
-the databases searches go to
-(the connectors that can run), where the files are kept (``LITERATE_FILES_DIR``, the database's
+where the files are kept (``LITERATE_FILES_DIR``, the database's
 host and the S3 bucket of the backups, ``BACKUP_BUCKET``), and the organisation's own policy,
 ``LITERATE_DATA_POLICY`` (a file's path or the text itself), shown as is. Nothing here is a
 secret: no key, no password, no URL with credentials.
+
+No database is called since the connectors were taken out (#973, #974): ``search`` always says so
+(:data:`NO_DATABASE`), and keeps its old shape because the web page reads it until #978.
 """
 
 from __future__ import annotations
@@ -25,16 +27,6 @@ from ninja import NinjaAPI
 
 from literate.api import config as api_config
 from literate.api.context import ApiContext
-from literate.connectors import (
-    arxiv,
-    crossref,
-    ieee,
-    openalex,
-    pubmed,
-    scopus,
-    semantic_scholar,
-)
-from literate.connectors.base import searching_enabled
 from literate.core.model_check import MODEL_CHECKED
 from literate.core.review_config import ReviewConfigError, load_config
 from literate.core.store import StoreError
@@ -110,16 +102,11 @@ STAGES: tuple[tuple[str, tuple[str, ...], str], ...] = (
 """What each stage sends to the model provider (SPEC §3.8), as (stage, the checkpoints or agent
 contexts it covers, what is sent): a fact of the code, tied to the tool allowlists by a test."""
 
-CONNECTOR_URLS: dict[str, str] = {
-    "arxiv": arxiv.API_URL,
-    "pubmed": pubmed.BASE_URL,
-    "openalex": openalex.API_URL,
-    "semantic_scholar": semantic_scholar.API_URL,
-    "crossref": crossref.API_URL,
-    "ieee": ieee.API_URL,
-    "scopus": scopus.API_URL,
-}
-"""Each database's address, from its connector's module."""
+NO_DATABASE = (
+    "No paper data and no query is sent to any database: this server searches none. You run the"
+    " queries query help drafts in each database's own search page, and import what you export."
+)
+"""What the page says of databases since the connectors were taken out (#974)."""
 
 FEEDBACK = (
     "What you send with the Feedback button (its text, the page and the project you were on) is"
@@ -290,18 +277,13 @@ def data_use(connections: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The facts behind ``GET /data-use``; ``connections`` are the person's model connections'
     providers (:func:`_connection_providers`)."""
     facts = api_config.server_config()
-    databases = [
-        {"name": c["name"], "host": _host(CONNECTOR_URLS[c["name"]])}
-        for c in facts["connectors"]
-        if c["ready"] and c["name"] in CONNECTOR_URLS
-    ]
     bucket = os.environ.get(BUCKET_ENV, "").strip() or None
     return {
         "providers": _providers(facts) + (connections or []),
         "stages": [{"stage": stage, "sends": sends} for stage, _, sends in STAGES],
-        # Explore's pilot counts still reach the databases while the switch is on, until #974
-        # takes the connectors out: say so (review of #976, R1-1)
-        "search": {"enabled": searching_enabled(), "databases": databases},
+        # no database is called since #974; "enabled" and "databases" stay, always off and
+        # empty, because the web page reads them until #978
+        "search": {"enabled": False, "databases": [], "note": NO_DATABASE},
         "storage": {
             "files_dir": str(settings.LITERATE_FILES_DIR),
             "database_host": settings.DATABASES["default"].get("HOST") or None,

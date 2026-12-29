@@ -106,7 +106,8 @@ def test_the_env_files_shown_satisfy_the_servers_settings() -> None:
             line.split("=", 1) for line in block[1].splitlines() if "=" in line and line[0] != "#"
         )
         assert shown["LITERATE_ENV_FILE"] == name
-        assert shown["LITERATE_SEARCH"] == "on"  # searching is on for the server (H13-1d)
+        # no database setting since the connectors were taken out (#974)
+        assert not [key for key in shown if key.endswith("_SEARCH") or key == "IEEE_API_KEY"]
         # what compose adds to the file's values (compose.<env>.yaml), then the server's own check
         environ = {**shown, "LITERATE_ENV": env, "REDIS_URL": "redis://redis:6379/0"}
         environ["DATABASE_URL"] = "postgres://literate:x@db:5432/literate"

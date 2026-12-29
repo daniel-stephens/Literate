@@ -21,7 +21,6 @@ x-env: &env
   LITERATE_FILES_DIR: /var/lib/literate/files
   LITERATE_RUNTIME: fake
   LITERATE_FAKE_SCRIPT: /e2e/script.json
-  LITERATE_SEARCH: "off"
   LITERATE_AUTO_APPROVE: ""
 
 x-app: &app

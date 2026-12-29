@@ -2,8 +2,8 @@
 
 Approving ``gather.upload`` closes ``gather.search`` and ``gather.snowball`` as skipped, running
 either is refused with :data:`~literate.core.flow.SEARCH_REMOVED`, and a project stored with
-searches before then (``tests/fixtures/searched``) reads as before. The connectors' own switch,
-``LITERATE_SEARCH``, still keeps Scoping's pilot searches off until #974 takes them out.
+searches before then (``tests/fixtures/searched``) reads as before. The connectors themselves,
+with their switch and Scoping's pilot searches, were taken out in #974.
 """
 
 from __future__ import annotations
@@ -12,15 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from literate.connectors.base import (
-    FACTORIES,
-    SEARCH_ENV,
-    SEARCH_OFF,
-    ConnectorUnavailableError,
-    available_connectors,
-    connector_for,
-    searching_enabled,
-)
 from literate.core.directions import directions_from_yaml
 from literate.core.flow import (
     GATHER_SKIP_FAILED,
@@ -51,15 +42,8 @@ def flow(tmp_path: Path) -> ProjectFlow:
 # ---- approving gather.upload skips the two steps ---------------------------------------------
 
 
-@pytest.mark.parametrize("switch", ["on", None])
-def test_approving_upload_skips_search_and_snowball(
-    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch, switch: str | None
-) -> None:
-    # LITERATE_SEARCH=on no longer opens the steps: the skip is the only way through Gather
-    if switch is None:
-        monkeypatch.delenv(SEARCH_ENV, raising=False)
-    else:
-        monkeypatch.setenv(SEARCH_ENV, switch)
+def test_approving_upload_skips_search_and_snowball(flow: ProjectFlow) -> None:
+    # the skip is the only way through Gather
     to_filter(flow, SEEDS)  # ends with the person approving gather.upload
     machine = flow.machine
     assert (machine.current_checkpoint, machine.status) == ("filter", "not_started")
@@ -140,14 +124,9 @@ def test_other_steps_are_not_refused(checkpoint: str) -> None:
     require_searching(checkpoint)
 
 
-@pytest.mark.parametrize("switch", ["on", None])
-def test_the_project_status_says_there_is_no_searching(
-    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch, switch: str | None
-) -> None:
+def test_the_project_status_says_there_is_no_searching(flow: ProjectFlow) -> None:
     from literate.api.projects import status_view
 
-    if switch is None:
-        monkeypatch.delenv(SEARCH_ENV, raising=False)
     assert status_view(flow.store)["search"] is False
 
 
@@ -209,30 +188,9 @@ def test_its_search_strategy_exports(tmp_path: Path) -> None:
     assert "Seed check: 3 known papers, recall 67%; missed: p-missed." in md
 
 
-# ---- the connectors' switch, until #974 takes the connectors out --------------------------------
+# ---- Scoping's directions run no pilot search since #974 ---------------------------------------
 
 
-@pytest.mark.search_off
-def test_no_connector_is_built_while_searching_is_off() -> None:
-    assert not searching_enabled()
-    for name in FACTORIES:
-        with pytest.raises(ConnectorUnavailableError, match="switched off"):
-            connector_for(name, env={"OPENALEX_EMAIL": "x@example.org"})
-    ready, skipped = available_connectors()
-    assert ready == {}
-    assert skipped == dict.fromkeys(FACTORIES, SEARCH_OFF)
-
-
-@pytest.mark.search_off
-@pytest.mark.parametrize("value", ["", "off", "1", "true", "yes"])
-def test_only_on_switches_searching_on(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
-    monkeypatch.setenv(SEARCH_ENV, value)
-    assert not searching_enabled()
-    monkeypatch.setenv(SEARCH_ENV, " ON ")
-    assert searching_enabled()
-
-
-@pytest.mark.search_off
 def test_explore_proposes_directions_without_pilots(flow: ProjectFlow) -> None:
     flow.approve("project", by=HUMAN)
     tracker = CostTracker(flow.store, budget_usd=5.0)
@@ -242,9 +200,7 @@ def test_explore_proposes_directions_without_pilots(flow: ProjectFlow) -> None:
     saved = directions_from_yaml(flow.store.read_latest("directions")[1])  # type: ignore[index]
     assert len(saved.directions) == 3
     for direction in saved.directions:
-        assert direction.pilot is not None
-        assert direction.pilot.total is None
-        assert direction.pilot.reason == SEARCH_OFF
+        assert direction.pilot is None and direction.query  # the suggested query stays
 
 
 # ---- an old project left awaiting review at a search step (review of #976, R1-2) -----------------

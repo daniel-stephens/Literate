@@ -321,8 +321,8 @@ def revise_job(ctx: ApiContext, slug: str, body: ReviseIn) -> dict[str, Any]:
 
 
 def explore_job(ctx: ApiContext, slug: str, body: ExploreIn) -> dict[str, Any]:
-    """``POST …/scoping/explore`` (202): propose directions with pilot searches, as a background
-    job; the stage does not move."""
+    """``POST …/scoping/explore`` (202): propose directions, each with a search query, as a
+    background job; the stage does not move."""
     with ctx.writing(slug):
         project = ctx.flow(slug)
         machine = project.machine

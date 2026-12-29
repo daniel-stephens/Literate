@@ -111,7 +111,7 @@ def scoping_run(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
 
 @job_kind(SCOPING_EXPLORE)
 def scoping_explore(env: JobEnv, args: dict[str, Any]) -> dict[str, Any]:
-    """Propose directions with pilot searches. Args: ``request``, ``runtime``, ``model``."""
+    """Propose directions, each with a search query. Args: ``request``, ``runtime``, ``model``."""
     tracker, runtime, model = env.runtime(args)
     return explore_scoping(
         ProjectFlow(env.store), runtime, tracker, request=args["request"], model=model

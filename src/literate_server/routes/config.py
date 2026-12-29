@@ -1,10 +1,10 @@
-"""Route group H10-4h of ``docs/port/routes.md``: what the server can run with, the database and
-LLM connection checks, a review's own configuration, and a run's cost estimate (H13-5).
+"""Route group H10-4h of ``docs/port/routes.md``: what the server can run with, the LLM
+connection check, a review's own configuration, and a run's cost estimate (H13-5).
 
 Each handler wraps the function of :mod:`literate.api.config`;
-only the declaration (path, status, how the body is read) is Django's. The checks call the
-databases and the LLM provider and wait for them (up to their time limits); as sync views they run
-on the request's own thread, never on the event loop.
+only the declaration (path, status, how the body is read) is Django's. The LLM check calls the
+provider and waits for it (up to its time limit); as a sync view it runs on the request's own
+thread, never on the event loop. The database connection check went with the connectors (#974).
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from ninja import NinjaAPI
 from ninja.errors import HttpError
 
 from literate.api import config as routes
-from literate.api.config import ConfigIn, ConnectorCheckIn, LlmCheckIn
+from literate.api.config import ConfigIn, LlmCheckIn
 from literate.api.context import ApiContext
 from literate.core.review_config import ReviewConfigError, load_config
 from literate_server.connections.address import AddressError, check_address
@@ -77,15 +77,8 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
 
     @api.get("/config")
     def config(request: HttpRequest) -> dict[str, Any]:
-        """What this server can run with: runtimes, models, budget, connectors (no secrets)."""
+        """What this server can run with: runtimes, models and budget (no secrets)."""
         return routes.server_config()
-
-    @api.post("/config/connectors/check")
-    def check_connectors(
-        request: HttpRequest, body: ConnectorCheckIn | None = None
-    ) -> dict[str, Any]:
-        """Run a one-record search on the named databases (default: all) and say how each went."""
-        return routes.connectors_check(body)
 
     @api.post("/config/llm/check")
     def check_llm_route(request: HttpRequest, body: LlmCheckIn) -> dict[str, Any]:

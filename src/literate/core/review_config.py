@@ -1,27 +1,21 @@
-"""A review's own choices: the agent runtime and model, the databases it searches, its budget.
+"""A review's own choices: the agent runtime and model, its model connection, its budget.
 
 Kept in ``config.yaml`` in the project folder, apart from ``project.yaml`` (the stage position),
 so a change of model never shares a write with an approval. Each change is an event, so the audit
-trail says who switched the model or turned a database off, and when. API keys never live here:
-they stay in the server's environment, or encrypted in a person's model connection on the server
-(H13-6a), which the config names by id.
+trail says who switched the model, and when. The databases a review searched (``databases``) went
+with the connectors (#974): a config stored with them still loads, and the value is ignored. API
+keys never live here: they stay in the server's environment, or encrypted in a person's model
+connection on the server (H13-6a), which the config names by id.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from literate.connectors.base import (
-    FACTORIES,
-    Connector,
-    ConnectorUnavailableError,
-    connector_for,
-)
 from literate.core.machine import require_human
 from literate.core.models import Event
 from literate.core.store import CONFIG_FILE
@@ -30,11 +24,10 @@ from literate.runtime.cost import BUDGET_ENV, budget_from_env
 from literate.runtime.select import RUNTIME_NAMES
 
 CONFIG_EVENT = "config.changed"
-TURNED_OFF = "turned off for this review"
 
 
 class ReviewConfigError(ValueError):
-    """A config that names an unknown runtime or database, or a file that cannot be read."""
+    """A config that names an unknown runtime, or a file that cannot be read."""
 
 
 class ReviewConfig(BaseModel):
@@ -48,8 +41,10 @@ class ReviewConfig(BaseModel):
     """The model id for the runtime; ``None`` is the runtime's default."""
     base_url: str | None = Field(default=None, max_length=300)
     """The ``local`` runtime's OpenAI-compatible address (else ``$LITERATE_LOCAL_BASE_URL``)."""
-    databases: tuple[str, ...] | None = None
-    """Databases searches and lookups may use; ``None`` is every one that can run here."""
+    databases: None = None
+    """Always ``None``: the databases searches used, read and ignored since the connectors were
+    taken out (#974), so a config stored with them loads with no migration. Kept in the model
+    because the web reads it until #978."""
     connection: int | None = Field(default=None, ge=1)
     """The id of the owner's model connection on the server (H13-6a); when set, a run that names
     no runtime or model runs on it, and ``runtime``, ``model`` and ``base_url`` are not used."""
@@ -75,17 +70,11 @@ class ReviewConfig(BaseModel):
     def _http_url(cls, value: str | None) -> str | None:
         return http_url(value)
 
-    @field_validator("databases")
+    @field_validator("databases", mode="before")
     @classmethod
-    def _known_databases(cls, value: tuple[str, ...] | None) -> tuple[str, ...] | None:
-        if value is None:
-            return None
-        unknown = [name for name in value if name not in FACTORIES]
-        if unknown:
-            raise ValueError(
-                f"unknown database {', '.join(unknown)}; expected some of {', '.join(FACTORIES)}"
-            )
-        return tuple(name for name in FACTORIES if name in value)  # one each, in search order
+    def _ignored(cls, value: object) -> None:
+        """Whatever a config stored or a request sends, nothing uses it any more (#974)."""
+        return None
 
 
 def http_url(value: str | None) -> str | None:
@@ -137,8 +126,7 @@ def save_config(store: Store, values: dict[str, Any], by: str) -> ReviewConfig:
 
     Raises:
         ApprovalError: ``by`` is not a person's id.
-        ReviewConfigError: an unknown runtime or database, or a budget out of bounds; nothing is
-            written.
+        ReviewConfigError: an unknown runtime, or a budget out of bounds; nothing is written.
     """
     require_human(by, "change the review's configuration")
     try:
@@ -206,22 +194,3 @@ def resolve_agent(
     if runtime is None or runtime == config.runtime:
         return config.runtime if runtime is None else runtime, model or config.model
     return runtime, model
-
-
-ConnectorProvider = Callable[[str], Connector]
-
-
-def review_connectors(store: Store) -> ConnectorProvider:
-    """Builds connectors from the environment, refusing the databases the review turned off.
-
-    A refused database raises :class:`ConnectorUnavailableError`, so searches and lookups record
-    it as skipped with the reason, as they do for a missing key.
-    """
-    chosen = load_config(store).databases
-
-    def provider(name: str) -> Connector:
-        if chosen is not None and name not in chosen:
-            raise ConnectorUnavailableError(TURNED_OFF)
-        return connector_for(name)
-
-    return provider

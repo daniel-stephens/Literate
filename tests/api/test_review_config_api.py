@@ -1,18 +1,15 @@
-"""The review's config over HTTP, runs that follow it, and the live database check (H5-2b)."""
+"""The review's config over HTTP and runs that follow it (H5-2b); the live database check went
+with the connectors (#974)."""
 
 from __future__ import annotations
 
-import threading
-import time
 from pathlib import Path
 from typing import Any
 
-import httpx2
 import pytest
+import yaml
 from starlette.testclient import TestClient
 
-from literate.api.config import CHECK_QUERY, check_all, check_connector
-from literate.connectors.base import ConnectorError, ConnectorUnavailableError, SearchPage
 from literate.core.models import PaperRecord
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
@@ -66,6 +63,7 @@ def test_get_and_put(backend: ApiBackend, client: TestClient) -> None:
         "connection": None,
         "budget_usd": None,
     }
+    # the web still sends databases until #978: read and ignored since #974
     body = {"by": HUMAN, "runtime": "openai", "model": "gpt-4.1", "databases": ["pubmed"]}
     saved = client.put("/projects/demo/config", json=body)
     assert saved.status_code == 200
@@ -73,7 +71,7 @@ def test_get_and_put(backend: ApiBackend, client: TestClient) -> None:
         "runtime": "openai",
         "model": "gpt-4.1",
         "base_url": None,
-        "databases": ["pubmed"],
+        "databases": None,
         "connection": None,
         "budget_usd": None,
     }
@@ -82,9 +80,21 @@ def test_get_and_put(backend: ApiBackend, client: TestClient) -> None:
     assert stored is not None and "gpt-4.1" in stored
 
 
+def test_a_config_stored_with_databases_still_reads(
+    backend: ApiBackend, client: TestClient
+) -> None:
+    # #974: written before the connectors were taken out, with no migration
+    stored = {"runtime": "openai", "databases": ["pubmed", "jstor"], "budget_usd": 3.0}
+    backend.open("demo").write_config_text(yaml.safe_dump(stored))
+    read = client.get("/projects/demo/config")
+    assert read.status_code == 200, read.text
+    assert read.json()["databases"] is None and read.json()["runtime"] == "openai"
+    assert client.post("/projects/demo/chat", json={"text": "hi"}).is_success
+
+
 def test_put_refuses_bad_values(client: TestClient) -> None:
-    bad = client.put("/projects/demo/config", json={"by": HUMAN, "databases": ["jstor"]})
-    assert bad.status_code == 422 and "unknown database jstor" in bad.json()["detail"]
+    bad = client.put("/projects/demo/config", json={"by": HUMAN, "runtime": "jstor"})
+    assert bad.status_code == 422 and "unknown runtime 'jstor'" in bad.json()["detail"]
     agent = client.as_user("agent", "demo").put(
         "/projects/demo/config", json={"by": "agent", "runtime": "openai"}
     )
@@ -137,137 +147,3 @@ def test_runs_use_the_review_budget(
 def test_server_default_without_config(client: TestClient, factory: Factory) -> None:
     assert client.post("/projects/demo/chat", json={"text": "hi"}).status_code == 200
     assert factory.asked == ["fake"] and factory.built[0].tasks[0].model is None
-
-
-# ---- the live check, with stand-in connectors (never the network) ----------------------------
-
-
-class Stub:
-    def __init__(self, outcome: object) -> None:
-        self.outcome = outcome
-        self.queries: list[tuple[str, int]] = []
-        self.closed = False
-
-    def search_page(self, query: str, limit: int = 10) -> SearchPage:
-        self.queries.append((query, limit))
-        if isinstance(self.outcome, Exception):
-            raise self.outcome
-        return SearchPage(records=[], total=int(str(self.outcome)))
-
-    def close(self) -> None:
-        self.closed = True
-
-    def __enter__(self) -> Stub:
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self.close()
-
-
-def _factories(monkeypatch: pytest.MonkeyPatch, outcomes: dict[str, object]) -> dict[str, Stub]:
-    built: dict[str, Stub] = {}
-
-    def make(name: str) -> Any:
-        def factory(env: object, transport: object) -> Stub:
-            outcome = outcomes[name]
-            if isinstance(outcome, ConnectorUnavailableError):
-                raise outcome
-            built[name] = Stub(outcome)
-            return built[name]
-
-        return factory
-
-    monkeypatch.setattr("literate.api.config.FACTORIES", {name: make(name) for name in outcomes})
-    return built
-
-
-def test_check_reports_each_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
-    built = _factories(
-        monkeypatch,
-        {
-            "arxiv": 1200,
-            "semantic_scholar": ConnectorError("semantic_scholar: HTTP 429"),
-            "ieee": ConnectorUnavailableError("IEEE_API_KEY is not set"),
-            "pubmed": RuntimeError("parser bug"),
-        },
-    )
-    results = {r["name"]: r for r in check_all()}
-    assert list(results) == ["arxiv", "semantic_scholar", "ieee", "pubmed"]  # search order
-    assert results["arxiv"]["status"] == "ok" and results["arxiv"]["total"] == 1200
-    assert results["semantic_scholar"] == {
-        **results["semantic_scholar"],
-        "status": "failed",
-        "reason": "semantic_scholar: HTTP 429",
-    }
-    assert results["ieee"]["status"] == "skipped"
-    assert results["ieee"]["reason"] == "IEEE_API_KEY is not set"
-    assert results["pubmed"]["status"] == "failed"
-    assert results["pubmed"]["reason"] == "unexpected RuntimeError: parser bug"
-    assert built["arxiv"].queries == [(CHECK_QUERY, 1)] and built["arxiv"].closed
-    assert built["pubmed"].closed  # closed even when the search raised
-
-
-def test_check_reports_a_broken_factory(monkeypatch: pytest.MonkeyPatch) -> None:
-    def broken(env: object, transport: object) -> object:
-        raise RuntimeError("factory bug")
-
-    monkeypatch.setattr("literate.api.config.FACTORIES", {"arxiv": broken})
-    assert check_all() == [
-        {
-            "name": "arxiv",
-            "status": "failed",
-            "reason": "unexpected RuntimeError: factory bug",
-            "total": None,
-            "ms": 0,
-        }
-    ]
-
-
-def test_check_answers_within_its_time_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    release = threading.Event()
-
-    class Slow(Stub):
-        def search_page(self, query: str, limit: int = 10) -> SearchPage:
-            release.wait(5)  # a database stuck in retries
-            return SearchPage(records=[], total=1)
-
-    monkeypatch.setattr(
-        "literate.api.config.FACTORIES",
-        {"arxiv": lambda env, transport: Stub(7), "pubmed": lambda env, transport: Slow(0)},
-    )
-    started = time.monotonic()
-    results = {r["name"]: r for r in check_all(timeout=0.2)}
-    release.set()
-    assert time.monotonic() - started < 2
-    assert results["arxiv"]["status"] == "ok"
-    assert results["pubmed"] == {
-        "name": "pubmed",
-        "status": "failed",
-        "reason": "no answer within 0.2 s",
-        "total": None,
-        "ms": 200,
-    }
-
-
-def test_check_with_a_failing_transport() -> None:
-    """A real connector over a transport that always fails: failed, never raised."""
-    transport = httpx2.MockTransport(lambda request: httpx2.Response(500))
-    result = check_connector("crossref", env={}, transport=transport)
-    assert result["status"] == "failed" and result["total"] is None
-    assert check_connector("ieee", env={})["status"] == "skipped"
-
-
-def test_check_one_database(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    built = _factories(monkeypatch, {"arxiv": 5, "pubmed": 6})
-    response = client.post("/config/connectors/check", json={"names": ["pubmed"]})
-    assert [r["name"] for r in response.json()["connectors"]] == ["pubmed"]
-    assert list(built) == ["pubmed"]  # arxiv was not called
-    bad = client.post("/config/connectors/check", json={"names": ["jstor"]})
-    assert bad.status_code == 422 and "unknown database jstor" in bad.json()["detail"]
-
-
-def test_check_route(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    _factories(monkeypatch, {"arxiv": 5})
-    response = client.post("/config/connectors/check")
-    assert response.status_code == 200
-    assert [r["name"] for r in response.json()["connectors"]] == ["arxiv"]

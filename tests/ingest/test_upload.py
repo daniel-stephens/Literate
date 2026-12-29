@@ -113,16 +113,6 @@ def test_papers_uploaded_early_submit_the_library(flow: ProjectFlow, tmp_path: P
         submit_library(flow, by=HUMAN)
 
 
-def test_an_empty_library_is_not_submitted_even_with_the_old_switch_on(
-    flow: ProjectFlow, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # #973: no search fills an empty library any more, whatever LITERATE_SEARCH says
-    monkeypatch.setenv("LITERATE_SEARCH", "on")
-    _to_upload(flow)
-    with pytest.raises(UploadError, match="library is empty"):
-        submit_library(flow, by=HUMAN)
-
-
 def test_an_empty_library_is_not_submitted(flow: ProjectFlow) -> None:
     _to_upload(flow)
     before = flow.store.read("events")

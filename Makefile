@@ -11,7 +11,7 @@ INSTALLER = $(shell if [ -x $(VENV)/bin/uv ]; then echo "$(VENV)/bin/uv pip inst
                    elif command -v uv >/dev/null 2>&1; then echo "uv pip install --python $(PY) -q"; \
                    else echo "$(PY) -m pip install -q"; fi)
 
-.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-search eval-pdfs eval-parity eval-replication eval-headtohead e2e image image-check image-e2e web server clean
+.PHONY: setup install-dev web-setup check format lint type test load web-check eval eval-features eval-pdfs eval-parity eval-headtohead e2e image image-check image-e2e web server clean
 
 ## setup: create .venv (Python 3.11+) and install the package with dev dependencies
 setup:
@@ -84,32 +84,10 @@ eval-features:
 		LITERATE_AUTO_APPROVE=1 $(PY) -m literate eval-features --papers "$(EVAL_PAPERS)" \
 		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_FEATURES_SLUG)"
 
-## eval-search: the query-agent and gap-analysis evals (SPEC §6, H13-13b) on the same papers and
-## protocol, leaving out the topic of eval/search.yaml. Live and budget-capped; not part of `check`.
-## LITERATE_SEARCH=on lets the project reach gather.search; the eval still searches no database.
-EVAL_SEARCH_SLUG ?= eval-search-$(shell date -u +%Y%m%d-%H%M)
-eval-search:
-	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
-		LITERATE_AUTO_APPROVE=1 LITERATE_SEARCH=on $(PY) -m literate eval-search --papers "$(EVAL_PAPERS)" \
-		--labels "$(EVAL_LABELS)" --protocol "$(EVAL_PROTOCOL)" --slug "$(EVAL_SEARCH_SLUG)"
-
 ## eval-pdfs: the difficult-PDF eval (SPEC §6, H13-13c): a scan, a two-column page and a table,
 ## made in memory and read through the ingest pipeline (OCR when tesseract is installed). Offline.
 eval-pdfs:
 	$(PY) -m literate eval-pdfs
-
-## eval-replication: the replication eval on published reviews (SPEC §6, H13-13d): fetches the
-## SYNERGY records once (network), then the query agent's finds and the filter agent's keeps on the
-## included studies and a sample of the excluded ones. Live, estimated first and refused above
-## REPLICATION_MAX_USD; capped by LITERATE_BUDGET_USD; not part of `check`.
-REPLICATION_SLUG ?= eval-replication-$(shell date -u +%Y%m%d-%H%M)
-REPLICATION_MAX_USD ?= 1.50
-REPLICATION_SAMPLE ?= 150
-eval-replication:
-	@set -a; if [ -f .env ]; then . ./.env; fi; set +a; \
-		$(PY) -m literate eval-replication --fetch && \
-		LITERATE_AUTO_APPROVE=1 LITERATE_SEARCH=on $(PY) -m literate eval-replication --slug "$(REPLICATION_SLUG)" \
-		--max-usd "$(REPLICATION_MAX_USD)" --sample "$(REPLICATION_SAMPLE)"
 
 ## eval-headtohead: the head-to-head eval's screening half (SPEC §6, #716): a systematic project on a
 ## published review's included and excluded papers, scored against its decisions. Needs an answer key
