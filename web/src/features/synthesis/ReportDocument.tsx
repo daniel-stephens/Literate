@@ -150,7 +150,7 @@ function Blocks({ blocks, ...linking }: { blocks: Block[] } & Linking) {
         }
         if (block.kind === "table") {
           return (
-            <div key={i} className="report-table">
+            <div key={i} className="wide-table report-table">
               <table className="data">
                 <thead>
                   <tr>

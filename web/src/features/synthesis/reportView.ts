@@ -1,7 +1,7 @@
 // The synthesis report as data for the web app (H5-14). The report is Markdown written by
 // render_report (src/literate/core/synthesis.py), so only its subset is read: `#`–`####` headings,
-// paragraphs, `-` lists, pipe tables (the summary of findings, #1034), `**bold**`, `*italic*`, `[key]` and `[k1; k2]` citations, the entities
-// `&amp;` `&lt;` `&gt;` and backslash escapes. Nothing becomes HTML: the page renders these pieces as
+// paragraphs, `-` lists, pipe tables (the summary of findings, #1034), `**bold**`, `*italic*`,
+// `[key]` and `[k1; k2]` citations, the entities `&amp;` `&lt;` `&gt;` and backslash escapes. Nothing becomes HTML: the page renders these pieces as
 // React elements, so a title with `<script>` in it stays text.
 //
 // The Evidence and References sections are read in plain mode: only entities are decoded and only
