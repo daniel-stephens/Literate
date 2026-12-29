@@ -136,38 +136,40 @@ function CertaintyOutcome({ slug, person, row, name, studies, closed, onChanged 
       </h4>
       <p>{row.finding}</p>
       <p className="hint">Studies: {studies.join("; ")}</p>
-      <table className="data">
-        <caption className="visually-hidden">Domains for {name}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Domain</th>
-            <th scope="col">Rating</th>
-            <th scope="col">Reason</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row">Starting level</th>
-            <td>{LEVELS[row.start]}</td>
-            <td>{row.start_reason}</td>
-          </tr>
-          {(Object.keys(DOMAINS) as CertaintyDomain[]).map((key) => {
-            const domain = row.domains[key];
-            return (
-              <tr key={key}>
-                <th scope="row">{DOMAINS[key]}</th>
-                <td>{domain ? RATINGS[domain.rating] : "Missing"}</td>
-                <td>
-                  {domain?.reason}
-                  {domain && domain.appraisal_ids.length > 0 && (
-                    <span className="hint"> Appraisal records: {domain.appraisal_ids.join(", ")}</span>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <div className="wide-table">
+        <table className="data">
+          <caption className="visually-hidden">Domains for {name}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Domain</th>
+              <th scope="col">Rating</th>
+              <th scope="col">Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Starting level</th>
+              <td>{LEVELS[row.start]}</td>
+              <td>{row.start_reason}</td>
+            </tr>
+            {(Object.keys(DOMAINS) as CertaintyDomain[]).map((key) => {
+              const domain = row.domains[key];
+              return (
+                <tr key={key}>
+                  <th scope="row">{DOMAINS[key]}</th>
+                  <td>{domain ? RATINGS[domain.rating] : "Missing"}</td>
+                  <td>
+                    {domain?.reason}
+                    {domain && domain.appraisal_ids.length > 0 && (
+                      <span className="hint"> Appraisal records: {domain.appraisal_ids.join(", ")}</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
       <p>
         Computed default: <strong>{LEVELS[row.default]}</strong>
       </p>

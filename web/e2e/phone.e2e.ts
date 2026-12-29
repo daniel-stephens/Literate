@@ -1,24 +1,12 @@
 // A phone (#981): 390 by 844, an iPhone's window. The owner's first look at the live site on one
 // showed a header over a quarter of the screen and the New review form over the end of the list.
-import { expect, test, type Locator, type Page } from "@playwright/test";
-import { approveProtocol, logIn, startReview } from "./steps";
-
-const PHONE = { width: 390, height: 844 };
+import { expect, test, type Locator } from "@playwright/test";
+import { approveProtocol, expectNoSideways, logIn, PHONE, startReview } from "./steps";
 
 async function box(part: Locator) {
   const found = await part.boundingBox();
   expect(found).not.toBeNull();
   return found!;
-}
-
-/** Nothing on the page is wider than the window, so it does not scroll sideways. */
-async function expectNoSideways(page: Page): Promise<void> {
-  const wide = await page.evaluate(() =>
-    [...document.querySelectorAll("html, body, #root, .app, .app > header, main, .stage-scroll")]
-      .filter((el) => el.scrollWidth > el.clientWidth + 1)
-      .map((el) => `${el.tagName}.${el.className} ${el.scrollWidth} > ${el.clientWidth}`),
-  );
-  expect(wide).toEqual([]);
 }
 
 test("the home page on a phone: a one-line header with a Menu, and nothing over anything else", async ({ page }) => {
@@ -85,4 +73,12 @@ test("a review on a phone keeps most of the window for the work and never scroll
     await expect(stages.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
     await expectNoSideways(page);
   }
+
+  // the people of the review, one with a username no column has room for
+  await page.route(/\/api\/projects\/[^/]+\/members$/, (route) =>
+    route.fulfill({ json: { members: [{ username: "dana", role: "owner" }, { username: "researcher.with.a.long.name@example.org", role: "reviewer" }] } }),
+  );
+  await page.getByRole("button", { name: "Members" }).click();
+  await expect(page.getByRole("cell", { name: "researcher.with.a.long.name@example.org" })).toBeVisible();
+  await expectNoSideways(page);
 });

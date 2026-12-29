@@ -28,6 +28,7 @@ function page() {
         <WithDialog />
       </AccountMenu>
       <p>The page</p>
+      <a href="#next">Next on the page</a>
     </>,
   );
   return screen.getByRole("button", { name: "Menu" });
@@ -49,6 +50,17 @@ describe("AccountMenu", () => {
     await userEvent.keyboard("{Escape}");
     expect(menu).toHaveAttribute("aria-expanded", "false");
     expect(menu).toHaveFocus();
+  });
+
+  it("closes when Tab goes past its last control into the page", async () => {
+    const menu = page();
+    await userEvent.click(menu);
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Feedback" })).toHaveFocus();
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+    await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Next on the page" })).toHaveFocus();
+    expect(menu).toHaveAttribute("aria-expanded", "false");
   });
 
   it("stays open under a dialog opened from it, whose Escape closes the dialog alone", async () => {

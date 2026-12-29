@@ -9,6 +9,10 @@ interface Props {
   children: ReactNode;
 }
 
+/** A dialog opened from the menu is over it: it takes its own clicks and Escape, and gives focus back
+ * to the control that opened it, so the menu stays open under it. */
+const dialogOpen = () => document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
+
 export default function AccountMenu({ username, children }: Props) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -16,9 +20,6 @@ export default function AccountMenu({ username, children }: Props) {
 
   useEffect(() => {
     if (!open) return;
-    // A dialog opened from the menu is over it: it takes its own clicks and Escape, and gives focus
-    // back to the control that opened it, so the menu stays open under it.
-    const dialogOpen = () => document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
     const onPress = (event: MouseEvent) => {
       if (!box.current?.contains(event.target as Node) && !dialogOpen()) setOpen(false);
     };
@@ -37,7 +38,16 @@ export default function AccountMenu({ username, children }: Props) {
   }, [open]);
 
   return (
-    <div ref={box} className={open ? "account open" : "account"}>
+    <div
+      ref={box}
+      className={open ? "account open" : "account"}
+      onBlur={(event) => {
+        // Tab past the last control goes on into the page, which the menu must not cover; into a
+        // dialog opened from here it stays open. A press outside is onPress's: it may focus nothing
+        const to = event.relatedTarget;
+        if (to instanceof Node && !box.current?.contains(to) && !dialogOpen()) setOpen(false);
+      }}
+    >
       <button
         ref={button}
         type="button"

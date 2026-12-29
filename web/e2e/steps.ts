@@ -128,3 +128,24 @@ export async function approveProtocol(page: Page): Promise<void> {
   await expectPlace(page, "Gather papers", "gather.upload · not started", "protocol v1", "0 papers");
   await expect(stage(page, "Scoping")).toContainText("Done");
 }
+
+/** A phone's window: an iPhone's (#981). */
+export const PHONE = { width: 390, height: 844 };
+
+/** Nothing on the page is wider than the window, so it does not scroll sideways. */
+export async function expectNoSideways(page: Page): Promise<void> {
+  const wide = await page.evaluate(() =>
+    [...document.querySelectorAll("html, body, #root, .app, .app > header, main, .stage-scroll")]
+      .filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .map((el) => `${el.tagName}.${el.className} ${el.scrollWidth} > ${el.clientWidth}`),
+  );
+  expect(wide).toEqual([]);
+}
+
+/** The page as it is now also fits a phone; the window is put back afterwards. */
+export async function expectFitsPhone(page: Page): Promise<void> {
+  const before = page.viewportSize()!;
+  await page.setViewportSize(PHONE);
+  await expectNoSideways(page);
+  await page.setViewportSize(before);
+}
