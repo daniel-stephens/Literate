@@ -3,7 +3,7 @@
 Newest run summary first. The Lead appends a line after every merged PR (AGENTS.md §2, step 7) and writes
 an end-of-run summary before stopping (AGENTS.md §9).
 
-## Run summary, sessions 15 (2026-12-26 to 2026-12-29: head-to-head eval, query help, connectors out, the AWS pilot)
+## Run summary, session 15 (2026-12-26 to 2026-12-29: head-to-head eval, query help, connectors out, the AWS pilot)
 
 **Merged (44 PRs since #917; the progress PRs #918 and #922 are left out).**
 - **The head-to-head eval** (#930 #932 #935 #937 #942 #943 #945 #949 #952 #955): answer keys for three published reviews, the screen and extract modes, repeated runs with each measure's mean and range, and an independent judge with blind rubrics.
@@ -15,7 +15,7 @@ an end-of-run summary before stopping (AGENTS.md §9).
 - **Fixes, tech debt and smaller features** (#919 #920 #921 #923 #928 #929 #933 #934 #946 #947 #951 #954 #970 #985 #998): among them the chat knows the paper on screen (H5-12, H5-12b), screening agents judge what a study measures (#699), and scoping's corrections that let a draft pass (#559).
 
 **The AWS pilot (2026-12-29).**
-- A Lightsail small_3_0 at 100.58.63.2 (https://100-58-63-2.sslip.io).
+- One Lightsail small_3_0 instance; its address is kept with the deploy kit, not in this repository.
 - `LITERATE_SERVER_MODELS=off`, so each review runs on its own model connection.
 - The feedback email is on.
 - NIST testers use it from 2026-12-29.
@@ -28,7 +28,13 @@ an end-of-run summary before stopping (AGENTS.md §9).
 - #1009, tech debt.
 - #987, a flaky Synthesis test.
 
-**Cost.** About **$30.05** of the $100 cap. No live run since #933.
+**Eval results.** No `make eval` ran in this period. The head-to-head eval's runs and scores stay in `.run/h2h/`, outside the repository; this record has no figures from them.
+
+**needs-human.** Two-person blind screening between real accounts (#562), which still blocks H12-3. Tester feedback from the NIST pilot, as the orchestrator relays it.
+
+**Next.** The web half of #1003, once #1008 lands; #1009's last item (`LibraryPanel`); then tester feedback first, ahead of the queue.
+
+**Cost.** About **$30.05** of the $100 cap, from the orchestrator's running total. It rose from $21.60 after #922 to $30.05 by #933, in live runs (mostly the head-to-head eval's) whose run-by-run costs were not recorded here, so the rows show the later total from #923 on. No live run since #933.
 
 ## The demo rehearsal (2026-12-26, after the freeze)
 
