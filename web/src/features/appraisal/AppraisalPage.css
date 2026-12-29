@@ -50,3 +50,12 @@
 @container (min-width: 70rem) {
   .appraisal-columns { grid-template-columns: minmax(0, 1fr) 24rem; }
 }
+
+/* study by study: each judgement on a line, the one in hand opened under its question */
+.appraisal-page .workspace-answers .study-beside { display: flex; flex-flow: row wrap; gap: 0.4rem; margin: 0.35rem 0 0; padding: 0; border: 0; }
+.appraisal-page .workspace-answers .design-reason, .appraisal-page .workspace-answers .study-beside form { flex: 1 0 100%; margin: 0; }
+/* clear of the decision bar over the end of the page */
+.appraisal-page .paper-answer.focused { scroll-margin: 1rem 0 9rem; }
+.judgement-line { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.judgement-line .verdict { flex: none; }
+.appraisal-page .paper-answer p, .appraisal-page .paper-answer blockquote { margin: 0; }

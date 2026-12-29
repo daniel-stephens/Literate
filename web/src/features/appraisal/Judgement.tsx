@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { AppraisalRecord, AppraisalTool, Paper } from "../../api";
 import { CHECK_HELP, CHECK_WORDS } from "../../reviewView";
-import { isGap, isOpen, needsQuote, type Draft, type OverrideInput } from "./appraisalView";
+import { failed, isGap, isOpen, needsQuote, type OverrideDraft, type OverrideInput } from "./appraisalView";
 
 /** What a judgement rests on, to read: the answer, its reason, its quote and the quote's check, who
  * made it, and what a person had decided before this draft (#395), with `start` under that. */
@@ -107,8 +107,8 @@ export function OverrideForm({
   /** The study's reports; the quote is from one of them. */
   reports: string[];
   papers: Map<string, Paper>;
-  draft: Draft;
-  onDraft: (draft: Draft | null) => void;
+  draft: OverrideDraft;
+  onDraft: (draft: OverrideDraft | null) => void;
   /** The report on show, which a quote is taken from. */
   report: string;
   onReport: (id: string) => void;
@@ -198,5 +198,40 @@ export function OverrideForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/** A cell of the grid: the answer, with a mark for a failed quote check or one not reported. The
+ * colour follows yes and no, the answers both tools share; the word says it too. */
+export function CellFace({ record: r, label }: { record: AppraisalRecord; label: string }) {
+  const tone = isGap(r) ? "gap" : r.judgement === "yes" || r.judgement === "no" ? r.judgement : "other";
+  const mark = isGap(r) ? null : failed(r) ? "!" : r.quote === null ? "n/r" : null;
+  return (
+    <span className={`verdict ${tone}`}>
+      <span className="cell-answer" aria-hidden={isGap(r) || undefined}>
+        {isGap(r) ? "?" : label}
+      </span>
+      {mark && (
+        <span className={`cell-mark${mark === "!" ? " bad" : ""}`} aria-hidden="true">
+          {mark}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Take a person's earlier judgement as the start of their new one. */
+export function StartFrom({ disabled, typed, onStart }: { disabled: boolean; typed: boolean; onStart: () => void }) {
+  return (
+    <button
+      type="button"
+      className="secondary small"
+      // it would replace what the person has typed in their own form
+      disabled={disabled || typed}
+      title={typed ? "Clear what you have typed in your judgement first." : undefined}
+      onClick={onStart}
+    >
+      Start from it
+    </button>
   );
 }

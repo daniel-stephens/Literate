@@ -1,5 +1,6 @@
-// The list beside the work in hand (#1013): the papers of the Review page. Each says in words what it
-// waits for; the mark before it is drawn by index.css (`.paper-state`).
+// The list beside the work in hand (#1013): the papers of the Review page, the studies of the
+// Appraisal page. Each says in words what it waits for; the mark before it is drawn by index.css
+// (`.paper-state`). Where the page has no room for the list, index.css shows WorkPicker instead.
 import { useEffect, type RefObject } from "react";
 import { count } from "../Workbench";
 import { useVisibleRows } from "./visibleRows";
@@ -14,6 +15,37 @@ export interface WorkItem {
   mark: "problem" | "needs" | "done" | "none";
   /** What it waits for, or who checked it. */
   words: string;
+  /** Marks before the title in the drop-down, which has no room for words. */
+  flags: string;
+}
+
+/** The drop-down for a page with no room for the list: one item back, any item, one item on. */
+export function WorkPicker({ one, items, chosen, held, onChoose, many = `${one}s` }: { one: string; many?: string; items: WorkItem[]; chosen: string; held: boolean; onChoose: (id: string) => void }) {
+  const index = items.findIndex((item) => item.id === chosen);
+  const name = (word: string) => word[0].toUpperCase() + word.slice(1);
+  return (
+    <nav className="workspace-nav" aria-label={name(many)}>
+      <button type="button" className="secondary small" disabled={held || index <= 0} onClick={() => onChoose(items[index - 1].id)}>
+        ← Previous
+      </button>
+      <label>
+        <span className="hint">
+          {name(one)} {index + 1} of {items.length}
+        </span>
+        <select aria-label={name(one)} value={chosen} disabled={held} onChange={(e) => onChoose(e.target.value)}>
+          {items.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.flags}
+              {item.title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" className="secondary small" disabled={held || index === items.length - 1} onClick={() => onChoose(items[index + 1].id)}>
+        Next →
+      </button>
+    </nav>
+  );
 }
 
 /** The list, each item with what it waits for or who checked it. */

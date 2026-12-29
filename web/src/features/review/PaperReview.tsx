@@ -4,9 +4,9 @@
 // Choosing an answer finds its quote in the paper; text selected there can become a person's quote.
 // An agent answer on a calibration paper stays hidden until the person answers or asks to see it
 // (SPEC §2 rule 5).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSteadyOrder } from "../../components/steadyOrder";
-import WorkList from "../../components/WorkList";
+import WorkList, { WorkPicker, type WorkItem } from "../../components/WorkList";
 import { Correction, Note, type AnswerInput } from "./EvidencePanel";
 import PaperSource from "../../PaperSource";
 import { CHECK_HELP, CHECK_WORDS, FAILED, needsFirst, nextCell, paperState, type AnswerFact, type Cell, type CellRef, type PaperOnScreen, type ReviewRow } from "../../reviewView";
@@ -21,6 +21,9 @@ interface Actions {
   onVerify: (cell: CellRef) => Promise<string | null>;
   onSave: (cell: CellRef, input: AnswerInput) => Promise<string | null>;
 }
+
+const paperId = (r: ReviewRow) => r.paper.id;
+const needsPerson = (r: ReviewRow) => r.needsYou;
 
 /** The workspace over ``rows``; the first paper that needs the person opens first. */
 export default function PaperReview({
@@ -37,7 +40,7 @@ export default function PaperReview({
   /** Told the paper on show, and null when none is any more. */
   onPaper?: (paper: PaperOnScreen | null) => void;
 } & Actions) {
-  const rows = useSteadyOrder(given, (r) => r.paper.id, (r) => r.needsYou, needsFirst);
+  const rows = useSteadyOrder(given, paperId, needsPerson, needsFirst);
   // pinned once: a save must not move the person to whichever paper needs them next
   const [chosen, setChosen] = useState(() => (rows.find((r) => r.needsYou) ?? rows[0])?.paper.id ?? null);
   const [locked, setLocked] = useState(false); // an open edit holds the paper in place
@@ -73,47 +76,25 @@ export default function PaperReview({
     onPaper?.({ id, title, withheld });
     return () => onPaper?.(null);
   }, [id, title, withheld, onPaper]);
+  const items = useMemo<WorkItem[]>(() => rows.map((r) => ({
+    id: r.paper.id,
+    title: r.paper.title,
+    note: r.paper.year ? `${r.paper.year}` : null,
+    needs: r.needsYou,
+    flags: `${r.needsYou ? "● " : ""}${r.cells.some((c) => c.failed && !c.blind) ? "⚠ " : ""}`,
+    ...paperState(r),
+  })), [rows]);
   if (!row) return null;
-  const index = rows.indexOf(row);
-  const go = (next: number) => setChosen(rows[next].paper.id);
   return (
     <div className="paper-workspace" ref={workspace}>
-      <nav className="workspace-nav" aria-label="Papers">
-        <button type="button" className="secondary small" disabled={held || index === 0} onClick={() => go(index - 1)}>
-          ← Previous
-        </button>
-        <label>
-          <span className="hint">
-            Paper {index + 1} of {rows.length}
-          </span>
-          <select aria-label="Paper" value={row.paper.id} disabled={held} onChange={(e) => setChosen(e.target.value)}>
-            {rows.map((r) => (
-              <option key={r.paper.id} value={r.paper.id}>
-                {r.needsYou ? "● " : ""}
-                {r.cells.some((c) => c.failed && !c.blind) ? "⚠ " : ""}
-                {r.paper.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" className="secondary small" disabled={held || index === rows.length - 1} onClick={() => go(index + 1)}>
-          Next →
-        </button>
-      </nav>
+      <WorkPicker one="paper" items={items} chosen={row.paper.id} held={held} onChoose={setChosen} />
       {locked ? (
         <p className="hint">Save or cancel your edit to change paper.</p>
       ) : (
         noteHeld && <p className="hint">Save your note, or undo your changes to it, to change paper.</p>
       )}
       <div className="workspace-columns">
-        <WorkList
-          label="Paper list"
-          one="paper"
-          items={rows.map((r) => ({ id: r.paper.id, title: r.paper.title, note: r.paper.year ? `${r.paper.year}` : null, needs: r.needsYou, ...paperState(r) }))}
-          chosen={row.paper.id}
-          held={held}
-          onChoose={setChosen}
-        />
+        <WorkList label="Paper list" one="paper" items={items} chosen={row.paper.id} held={held} onChoose={setChosen} />
         <PaperPanes
           key={row.paper.id}
           row={row}

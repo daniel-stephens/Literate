@@ -1321,6 +1321,10 @@ and `AppraisalPage.css` shows it where the page has 62rem; `hasSide()` asks whet
 whether a cell, `j`/`k` or "Go to the next" fills it or opens the panel beside the paper. `useSteadyOrder`
 (`components/steadyOrder.ts`, shared with Review) keeps each study's place through a save.
 
+`StudyReview.tsx` (#1026) shows the same judgements study by study, in Review's columns: `WorkList` or `WorkPicker`
+(`components/WorkList.tsx`), the paper, and the study's judgements. `AppraisalPage` keeps the order, the judgement in
+hand and the keyboard for both views; the open form is `StudyReview`'s, and holds its study in place.
+
 ### The Search queries panel (#963)
 
 `web/src/features/gather/SearchQueries.tsx`, on the Gather page between Upload and Database exports, asks

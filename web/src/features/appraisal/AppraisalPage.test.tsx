@@ -138,6 +138,7 @@ function server(state: ProjectStatus["status"], routes: Record<string, Route> = 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  localStorage.clear();
 });
 
 async function open(person = "dana") {
@@ -790,6 +791,25 @@ describe("Appraisal page", () => {
       expect(grid.querySelector('[aria-current="true"]')).toHaveAccessibleName(/^4 for s-299/);
     });
 
+    it("keeps the judgement in hand when a colleague confirms it, so Confirm never lands on another", async () => {
+      wide();
+      const calls = server("awaiting_review");
+      const show = (revision: number) => (
+        <AppraisalPage slug="demo" person="dana" status={status("awaiting_review")} revision={revision} onChanged={() => {}} />
+      );
+      const { rerender } = render(show(0));
+      await screen.findByRole("region", { name: "Judgements by study" });
+      expect(beside()).toHaveTextContent("4 · Long study");
+      const theirs = VIEW.studies.map((s) => (s.study_id === "p-long" ? { ...s, judgements: [judgement("p-long", "4", { by: "lee", confirms: "x" }), judgement("p-long", "1")] } : s));
+      vi.unstubAllGlobals();
+      server("awaiting_review", {}, { ...VIEW, studies: theirs });
+      rerender(show(1));
+      await waitFor(() => expect(beside()).toHaveTextContent("Confirmed by lee."));
+      expect(beside()).toHaveTextContent("4 · Long study");
+      await userEvent.keyboard("c");
+      expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    });
+
     it("goes to the next from what blocks approval: beside the grid, or in the panel without room", async () => {
       const room = wide();
       server("awaiting_review");
@@ -808,6 +828,217 @@ describe("Appraisal page", () => {
       await open();
       await userEvent.keyboard("c");
       expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    });
+  });
+
+  describe("study by study (#1026)", () => {
+    async function openStudies(routes: Record<string, Route> = {}, view: unknown = VIEW) {
+      const calls = server("awaiting_review", routes, view);
+      render(<StageView slug="demo" person="dana" />);
+      await userEvent.click(await screen.findByRole("button", { name: "Study by study" }));
+      return calls;
+    }
+    const list = () => screen.getByRole("region", { name: "Study list" });
+    const judgements = (title: string) => screen.getByRole("region", { name: `Judgements of ${title}` });
+    const inHand = () => document.querySelector('.paper-question[aria-pressed="true"]');
+
+    it("lists the studies with what each waits for, and shows the one in hand beside its paper", async () => {
+      await openStudies();
+      expect(within(list()).getAllByRole("button").map((b) => b.textContent)).toEqual([
+        "Long studyQuote check failed · 3 to confirm",
+        "Second study2 to confirm",
+        "Done studyconfirmed by dana",
+      ]);
+      // the tool's order, each on its line; the one in hand opened
+      expect(within(judgements("Long study")).getAllByRole("listitem").map((li) => li.querySelector(".crit-id")?.textContent)).toEqual(["1", "4", "5"]);
+      // the judgement that was in hand beside the table stays in hand
+      expect(inHand()).toHaveTextContent("4 Was the research design appropriate?");
+      expect(await screen.findByText(/The quote could not be found on page 1/)).toBeInTheDocument();
+      await userEvent.click(within(judgements("Long study")).getByRole("button", { name: /^1 / }));
+      expect(await screen.findByText("The quote is highlighted below.")).toBeInTheDocument();
+      await userEvent.click(within(list()).getByRole("button", { name: /^Second study/ }));
+      expect(inHand()).toHaveTextContent("1 Is the paper based on research?");
+      expect(judgements("Second study")).toHaveTextContent("One company is observed over a year.");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Judgements by study" })).not.toBeInTheDocument();
+    });
+
+    it("remembers the choice of view", async () => {
+      await openStudies();
+      expect(localStorage.getItem("literate.appraisal.layout")).toBe("studies");
+      await userEvent.click(screen.getByRole("button", { name: "Table" }));
+      expect(await screen.findByRole("region", { name: "Judgements by study" })).toBeInTheDocument();
+      expect(localStorage.getItem("literate.appraisal.layout")).toBe("table");
+    });
+
+    it("confirms within the study, by the button or c, and Go to the next leads on to the next study", async () => {
+      const calls = await openStudies({ "POST /projects/demo/appraisal/confirm": { recorded: {} } });
+      await userEvent.click(within(list()).getByRole("button", { name: /^Second study/ }));
+      await userEvent.click(within(judgements("Second study")).getByRole("button", { name: "Confirm" }));
+      await waitFor(() => expect(inHand()).toHaveTextContent("5 Was the recruitment strategy appropriate?"));
+      expect(inHand()).toHaveFocus(); // the button that was pressed is gone
+      await userEvent.keyboard("c");
+      const confirmed = () => posted(calls, "/projects/demo/appraisal/confirm");
+      await waitFor(() => expect(confirmed()).toEqual([
+        { by: "dana", study: "p-two", item: "1" },
+        { by: "dana", study: "p-two", item: "5" },
+      ]));
+      // the server of this test keeps them open, so it goes round within the study, never out of it
+      await waitFor(() => expect(inHand()).toHaveTextContent("1 Is the paper based on research?"));
+      expect(judgements("Second study")).toBeInTheDocument();
+      const next = screen.getByRole("button", { name: "Go to the next" });
+      await userEvent.click(next);
+      await userEvent.click(next);
+      expect(judgements("Long study")).toBeInTheDocument();
+      expect(inHand()).toHaveFocus();
+    });
+
+    it("stays with the study, and keeps its place, when its last judgement is confirmed", async () => {
+      localStorage.setItem("literate.appraisal.layout", "studies");
+      const one = (by: string) => ({ tool: TOOL, studies: [study("p-long", [judgement("p-long", "1", { by, id: by })]), study("p-two", [judgement("p-two", "1")])] });
+      server("awaiting_review", { "POST /projects/demo/appraisal/confirm": { recorded: {} } }, one("appraisal-agent"));
+      const show = (revision: number) => (
+        <AppraisalPage slug="demo" person="dana" status={status("awaiting_review")} revision={revision} onChanged={() => {}} />
+      );
+      const { rerender } = render(show(0));
+      await userEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+      await screen.findByText("Confirmed.");
+      vi.unstubAllGlobals();
+      server("awaiting_review", {}, one("dana"));
+      rerender(show(1));
+      await waitFor(() => expect(judgements("Long study")).toHaveTextContent("Judged by dana."));
+      expect(within(list()).getAllByRole("button").map((b) => b.querySelector(".queue-title")?.textContent)).toEqual(["Long study", "Second study"]);
+      expect(inHand()).toHaveFocus();
+    });
+
+    it("writes the person's own judgement beside the paper, and holds the study until it is saved", async () => {
+      const calls = await openStudies({ "POST /projects/demo/appraisal/override": { recorded: {} }, "POST /projects/demo/appraisal/confirm": { recorded: {} } });
+      await userEvent.click(within(judgements("Long study")).getByRole("button", { name: /^1 / }));
+      await userEvent.click(within(judgements("Long study")).getByRole("button", { name: "Change it" }));
+      const form = screen.getByRole("form", { name: "Your judgement" });
+      expect(screen.getByText("Save or cancel your judgement to change study.")).toBeInTheDocument();
+      expect(within(list()).getByRole("button", { name: /^Second study/ })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Table" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Go to the next" })).toBeDisabled();
+      (document.activeElement as HTMLElement).blur();
+      const was = inHand()?.textContent;
+      await userEvent.keyboard("cj");
+      expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+      expect(inHand()?.textContent).toBe(was);
+      await userEvent.selectOptions(within(form).getByLabelText("Judgement"), "yes");
+      await userEvent.type(within(form).getByLabelText("Reason (required)"), "It says so on page 1.");
+      const text = await screen.findByText(/with twelve teams/);
+      vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => "with twelve teams", anchorNode: text.firstChild } as unknown as Selection);
+      await userEvent.click(screen.getByRole("button", { name: "Use selected text as the quote" }));
+      expect(within(form).getByLabelText("Quote")).toHaveValue("with twelve teams");
+      await userEvent.click(within(form).getByRole("button", { name: "Save my judgement" }));
+      await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/override")).toEqual([
+        { by: "dana", study: "p-long", item: "1", judgement: "yes", reason: "It says so on page 1.", quote: "with twelve teams", paper: "p-long", page: 1 },
+      ]));
+      await waitFor(() => expect(screen.queryByRole("form", { name: "Your judgement" })).not.toBeInTheDocument());
+      expect(within(list()).getByRole("button", { name: /^Second study/ })).toBeEnabled();
+    });
+
+    /** The page alone, so a test decides when it reloads and with what. */
+    async function reloadable(routes: Record<string, Route> = {}) {
+      localStorage.setItem("literate.appraisal.layout", "studies");
+      const calls = server("awaiting_review", routes);
+      const show = (revision: number) => (
+        <AppraisalPage slug="demo" person="dana" status={status("awaiting_review")} revision={revision} onChanged={() => {}} />
+      );
+      const { rerender } = render(show(0));
+      await screen.findByRole("region", { name: "Judgements of Long study" });
+      /** Reload with these items of the long study confirmed by ``by``. */
+      const reload = async (by: string, ...items: string[]) => {
+        vi.unstubAllGlobals();
+        const studies = VIEW.studies.map((s) =>
+          s.study_id !== "p-long" ? s : { ...s, judgements: (s.judgements as ReturnType<typeof judgement>[]).map((j) => (items.includes(j.item_id) ? { ...j, id: `${j.id}-2`, by, confirms: "x" } : j)) },
+        );
+        const after = server("awaiting_review", routes, { ...VIEW, studies });
+        rerender(show(1));
+        const left = 3 - items.length;
+        await waitFor(() => expect(within(list()).getByRole("button", { name: /^Long study/ })).toHaveTextContent(left ? `${left} to confirm` : `confirmed by ${by}`));
+        return after;
+      };
+      return { calls, reload };
+    }
+
+    it("saves a person's judgement to the item its form was opened on, also after a reload that confirmed it", async () => {
+      const { reload } = await reloadable({ "POST /projects/demo/appraisal/override": { recorded: {} } });
+      // nothing was chosen: the first judgement that needs the person is in hand
+      await userEvent.click(within(judgements("Long study")).getByRole("button", { name: "Change it" }));
+      expect(screen.getByRole("button", { name: "Confirm all for this study" })).toBeDisabled();
+      await userEvent.selectOptions(screen.getByLabelText("Judgement"), "no");
+      await userEvent.type(screen.getByLabelText("Reason (required)"), "It is an opinion piece.");
+      const after = await reload("lee", "1", "5"); // a colleague confirmed two; 4 is now the first left
+      expect(inHand()).toHaveTextContent("1 Is the paper based on research?");
+      expect(screen.getByLabelText("Reason (required)")).toHaveValue("It is an opinion piece.");
+      await userEvent.click(screen.getByRole("button", { name: "Save my judgement" }));
+      await waitFor(() => expect(posted(after, "/projects/demo/appraisal/override")).toMatchObject([{ study: "p-long", item: "1", judgement: "no" }]));
+    });
+
+    it("stays with the study, and the open form, when all of it is confirmed elsewhere", async () => {
+      const { reload } = await reloadable();
+      await userEvent.click(within(judgements("Long study")).getByRole("button", { name: "Change it" }));
+      await userEvent.type(screen.getByLabelText("Reason (required)"), "Mine.");
+      await reload("lee", "1", "4", "5");
+      expect(within(judgements("Long study")).getByLabelText("Reason (required)")).toHaveValue("Mine.");
+    });
+
+    it("stays with the study after Confirm all on a page just opened", async () => {
+      const { reload } = await reloadable({ "POST /projects/demo/appraisal/confirm-study": { recorded: [{}, {}, {}], skipped: [] } });
+      await userEvent.click(screen.getByRole("button", { name: "Confirm all for this study" }));
+      await screen.findByText(/Confirmed 3 judgements of Long study/);
+      await reload("dana", "1", "4", "5");
+      expect(judgements("Long study")).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Judgements of Second study" })).not.toBeInTheDocument();
+    });
+
+    it("shows each judgement's answer on its line, with the mark for a failed quote", async () => {
+      await openStudies();
+      await userEvent.click(within(judgements("Long study")).getByRole("button", { name: /^1 / }));
+      const lines = within(judgements("Long study")).getAllByRole("listitem");
+      expect(lines[1].querySelector(".verdict")).toHaveTextContent("Yes!");
+      expect(lines[2].querySelector(".verdict")).toHaveTextContent("Non/r");
+    });
+
+    it("keeps the form, with the reason, when the server refuses it", async () => {
+      await openStudies({ "POST /projects/demo/appraisal/override": { status: 422, body: { detail: "that quote is not on page 1" } } });
+      await userEvent.click(within(judgements("Long study")).getByRole("button", { name: "Change it" }));
+      await userEvent.selectOptions(screen.getByLabelText("Judgement"), "no");
+      await userEvent.type(screen.getByLabelText("Reason (required)"), "No.");
+      await userEvent.click(screen.getByRole("button", { name: "Save my judgement" }));
+      expect(await within(judgements("Long study")).findByRole("alert")).toHaveTextContent("that quote is not on page 1");
+      expect(screen.getByLabelText("Reason (required)")).toHaveValue("No.");
+    });
+
+    it("judges what the agent could not, and starts from an earlier judgement with its own report (#395)", async () => {
+      const earlier = { judgement: "yes", reason: "Said before.", quote: "Results follow.", paper_id: "p-two", page: 2, quote_check: "exact", by: "dana", at: "2026-12-01T10:00:00Z", confirmed: false };
+      const calls = await openStudies(
+        { "POST /projects/demo/appraisal/override": { recorded: {} } },
+        { tool: TOOL, studies: [study("p-long", [], { report_ids: ["p-long", "p-two"], needs_person: [{ item_id: "4", category: null, reason: "no quote was given", earlier }] })] },
+      );
+      const mine = judgements("Long study");
+      expect(mine).toHaveTextContent("Why: no quote was given.");
+      expect(within(mine).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+      expect(within(mine).getByRole("button", { name: "Give your judgement" })).toBeEnabled();
+      await userEvent.click(within(mine).getByRole("button", { name: "Start from it" }));
+      expect(within(mine).getByLabelText("Report")).toHaveValue("p-two");
+      await userEvent.click(within(mine).getByRole("button", { name: "Save my judgement" }));
+      await waitFor(() => expect(posted(calls, "/projects/demo/appraisal/override")).toEqual([
+        { by: "dana", study: "p-long", item: "4", judgement: "yes", reason: "Said before.", quote: "Results follow.", paper: "p-two", page: 2 },
+      ]));
+    });
+
+    it("lets a read-only member look and record nothing", async () => {
+      server("awaiting_review");
+      asReadOnlyMember();
+      render(<StageView slug="demo" person="rita" />);
+      await userEvent.click(await screen.findByRole("button", { name: "Study by study" }));
+      await userEvent.click(within(judgements("Long study")).getByRole("button", { name: /^4 / }));
+      expect(judgements("Long study")).toHaveTextContent("a claim of 99% accuracy");
+      expect(within(judgements("Long study")).getByRole("button", { name: "Confirm" })).toBeDisabled();
+      expect(within(judgements("Long study")).getByRole("button", { name: "Change it" })).toBeDisabled();
     });
   });
 });
