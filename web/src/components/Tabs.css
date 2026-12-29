@@ -1,6 +1,7 @@
 /* Tabs over parts of one page (Tabs.tsx): an underline for the selected one, as in the Ink mock-up */
-.tabs { display: flex; gap: 0.25rem; margin: 0 0 1.1rem; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 0.25rem; margin: 0 0 1.1rem; border-bottom: 1px solid var(--line); }
 .tabs button[role="tab"] {
+  white-space: nowrap; /* on a phone a tab goes to the next row whole (#1030) */
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;

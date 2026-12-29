@@ -333,7 +333,11 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   // Synthesis: the plan, approved before certainty is rated, then the report and sign-off
   await expectPlace(page, "Synthesis", "synthesis · not started", "protocol v1", "6 papers");
   await expect(stage(page, "Appraisal")).toContainText("Done");
+  // the report comes first, but the plan holds it back: the page opens on the plan, and says so
+  const parts = page.getByRole("tablist", { name: "Synthesis" });
+  await parts.getByRole("tab", { name: "Report", exact: true }).click();
   await expect(page.getByRole("button", { name: "Write the report" })).toBeDisabled();
+  await page.getByRole("button", { name: "Go to the plan" }).click();
   const plan = page.getByRole("region", { name: "Synthesis plan" });
   // the progress strip stays one row with a large review's counts (#1020): its next read, after the
   // plan's job, gets three-digit counts at every step
@@ -374,13 +378,18 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(plan.getByRole("heading", { name: "G1: Accuracy" })).toBeVisible();
   await plan.getByRole("button", { name: "Approve plan v1" }).click();
   await expect(plan.getByText(/^Plan v1, approved by dana on/)).toBeVisible();
+  await parts.getByRole("tab", { name: "Certainty · to rate" }).click();
   const certainty = page.getByRole("region", { name: "Certainty (adapted from GRADE)" });
   await certainty.getByRole("button", { name: "Rate certainty with the agent" }).click();
   const o1 = certainty.getByRole("region", { name: "Certainty of Accuracy on long documents" });
   await expect(o1.getByRole("heading", { name: "O1: Accuracy on long documents Low" })).toBeVisible();
   await expect(o1.getByRole("row", { name: /^Starting level Low 1 of 1 studies are not randomized/ })).toBeVisible();
+  await expect(parts.getByRole("tab", { name: "Certainty · rated" })).toBeVisible();
+  await expectFitsPhone(page); // the four tabs, at their longest
+  await parts.getByRole("tab", { name: "Report", exact: true }).click();
   await page.getByRole("button", { name: "Write the report" }).click();
   await expectPlace(page, "Synthesis", "synthesis · awaiting review", "protocol v1", "6 papers");
+  await expect(parts.getByRole("tab", { name: "Report v1" })).toHaveAttribute("aria-selected", "true");
   const report = page.getByRole("article", { name: "Report v1" });
   await expect(report).toContainText(
     "Records identified: 3 from databases, 3 uploaded, 0 from citation searching; 0 duplicates removed, " +

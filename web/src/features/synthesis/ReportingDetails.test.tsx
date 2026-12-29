@@ -41,45 +41,6 @@ describe("ReportingDetails", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("folds to one line after sign-off while nothing is on record, and shows the form once something is", async () => {
-    const calls = server(NONE);
-    render(<ReportingDetails slug="demo" person="dana" folded />);
-    const line = await screen.findByText("Add registration and funding");
-    expect(screen.getByLabelText("Funding")).not.toBeVisible(); // the fields are behind the line
-    await userEvent.click(line);
-    expect(screen.getByLabelText("Funding")).toBeVisible();
-    await userEvent.type(screen.getByLabelText("Funding"), "NIST internal");
-    const save = screen.getByRole("button", { name: "Save" });
-    await userEvent.click(save);
-    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
-    // saved: the form stays as it was drawn, open behind its line, so keyboard focus is not lost
-    // by a remount (#780); on the next load it shows open, with no line
-    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBe(save));
-    expect(screen.getByLabelText("Funding")).toHaveValue("NIST internal");
-    expect(screen.getByLabelText("Funding")).toBeVisible();
-    expect(save).toHaveFocus();
-  });
-
-  it("does not fold a recorded statement that the review is not registered", async () => {
-    // the statement is a recorded detail like the others (#747 met the fold of #779's lane)
-    server({ ...NONE, not_registered: true });
-    render(<ReportingDetails slug="demo" person="dana" folded />);
-    expect(await screen.findByRole("checkbox", { name: /This review is not registered/ })).toBeChecked();
-    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
-  });
-
-  it("does not fold what is already on record, and does not fold before sign-off", async () => {
-    server({ registration: null, funding: "A grant", competing_interests: null });
-    const first = render(<ReportingDetails slug="demo" person="dana" folded />);
-    expect(await screen.findByLabelText("Funding")).toHaveValue("A grant");
-    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
-    first.unmount();
-    server(NONE);
-    render(<ReportingDetails slug="demo" person="dana" />);
-    expect(await screen.findByLabelText("Funding")).toBeVisible();
-    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
-  });
-
   it("records the registration, funding and competing interests by name", async () => {
     const calls = server(NONE);
     render(<ReportingDetails slug="demo" person="dana" />);
@@ -168,17 +129,5 @@ describe("ReportingDetails", () => {
     await waitFor(() => expect(save).toHaveAttribute("aria-disabled", "false"));
     expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1);
     expect(save).toHaveFocus();
-  });
-
-  it("does not fold what was saved before sign-off when the review is signed off (#780)", async () => {
-    const calls = server(NONE);
-    const view = render(<ReportingDetails slug="demo" person="dana" />);
-    await userEvent.type(await screen.findByLabelText("Funding"), "NIST internal");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "false"));
-    view.rerender(<ReportingDetails slug="demo" person="dana" folded />); // the report is approved
-    expect(screen.queryByText("Add registration and funding")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Funding")).toBeVisible();
   });
 });

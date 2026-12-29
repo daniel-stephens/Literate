@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StageView from "../../StageView";
+import SynthesisPage from "./SynthesisPage";
 import type { ProjectStatus } from "../../api";
 import { OWN_MODEL_NEEDED } from "../../access";
 import { withoutModelConnection } from "../../runHeld.testing";
@@ -95,10 +96,10 @@ function hold(end: string): () => void {
 }
 
 describe("Synthesis page", () => {
-  it.each(["/synthesis-plan", "/reporting"])("draws the report together with what stands above it, not before %s has answered (#964)", async (path) => {
+  it("draws the page once the report and the plan have answered, not before (#964)", async () => {
     systematicPlan = true;
     const calls = server(status("awaiting_review", { review_type: "systematic" }), REPORT);
-    const arrive = hold(path);
+    const arrive = hold("/synthesis-plan");
     await open();
     expect(await screen.findByText("Loading the synthesis…")).toBeInTheDocument();
     await waitFor(() => expect(calls.some((c) => c.path === "/projects/demo/checkpoints/synthesis")).toBe(true));
@@ -106,11 +107,29 @@ describe("Synthesis page", () => {
     expect(screen.queryByRole("article", { name: "Report v2" })).toBeNull();
     arrive();
     expect(await screen.findByRole("article", { name: "Report v2" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Registration, funding and competing interests" })).toBeInTheDocument();
     expect(screen.queryByText("Loading the synthesis…")).toBeNull();
   });
 
-  it("opens, with the error, when the reporting details cannot be loaded", async () => {
+  it("opens a systematic review on its report, with the other parts in tabs (#1030)", async () => {
+    systematicPlan = true;
+    server(status("awaiting_review", { review_type: "systematic" }), REPORT);
+    await open();
+    expect(await screen.findByRole("article", { name: "Report v2" })).toBeInTheDocument();
+    const tabs = within(screen.getByRole("tablist", { name: "Synthesis" }));
+    expect(tabs.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Report v2", "Plan · to draft", "Certainty", "Reporting details"]);
+    expect(tabs.getByRole("tab", { name: "Report v2" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("region", { name: "Synthesis plan" })).toBeNull(); // nothing above the report
+    // what is typed in one tab is there on return
+    await userEvent.click(tabs.getByRole("tab", { name: "Reporting details" }));
+    expect(screen.queryByRole("article", { name: "Report v2" })).toBeNull();
+    await userEvent.type(await screen.findByLabelText("Funding"), "A grant");
+    await userEvent.click(tabs.getByRole("tab", { name: "Report v2" }));
+    await userEvent.click(tabs.getByRole("tab", { name: "Reporting details" }));
+    expect(screen.getByLabelText("Funding")).toBeVisible();
+    expect(screen.getByLabelText("Funding")).toHaveValue("A grant");
+  });
+
+  it("says in its own tab that the reporting details cannot be loaded, and opens on the report", async () => {
     systematicPlan = true;
     server(status("awaiting_review", { review_type: "systematic" }), REPORT);
     const sent = vi.mocked(fetch).getMockImplementation()!;
@@ -119,7 +138,32 @@ describe("Synthesis page", () => {
     );
     await open();
     expect(await screen.findByRole("article", { name: "Report v2" })).toBeInTheDocument();
-    expect(screen.getByText(/Could not load the registration and funding/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Reporting details" }));
+    expect(await screen.findByText(/Could not load the registration and funding/)).toBeVisible();
+  });
+
+  it("draws an earlier report only once the cost estimate above it has loaded or failed (#975)", async () => {
+    server(status("not_started"), REPORT); // this server gives no estimate: it fails
+    const arrive = hold("/cost-estimate?run=synthesis");
+    await open();
+    expect(await screen.findByRole("button", { name: "Write a new report" })).toBeEnabled();
+    expect(await screen.findByText("Loading the report…")).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Report v2" })).toBeNull();
+    arrive();
+    expect(await screen.findByRole("article", { name: "Report v2" })).toBeInTheDocument();
+  });
+
+  it("keeps the report on screen when it is sent back, while the cost estimate loads (#975)", async () => {
+    server(status("awaiting_review"), REPORT);
+    const page = (state: ProjectStatus["status"], revision: number) => (
+      <SynthesisPage slug="demo" person="dana" status={status(state)} revision={revision} onChanged={() => {}} />
+    );
+    const { rerender } = render(page("awaiting_review", 0));
+    const report = await screen.findByRole("article", { name: "Report v2" });
+    hold("/cost-estimate?run=synthesis"); // it never comes
+    rerender(page("sent_back", 1));
+    expect(await screen.findByTestId("earlier-report")).toHaveTextContent("the one you sent back");
+    expect(screen.getByRole("article", { name: "Report v2" })).toBe(report); // the same one: nothing in it is lost
   });
 
   it("runs the agent from the page, with no terminal commands", async () => {
@@ -193,6 +237,7 @@ describe("Synthesis page", () => {
     await open();
     expect(await screen.findByRole("button", { name: "Write the report" })).toBeEnabled();
     await waitFor(() => expect(calls.some((c) => c.path === "/projects/demo/synthesis-plan")).toBe(true));
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Synthesis plan" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Certainty (adapted from GRADE)" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("synthesis-blocked")).not.toBeInTheDocument();
@@ -237,17 +282,15 @@ describe("Synthesis page", () => {
     expect(screen.queryByRole("button", { name: /Write|Run again/ })).not.toBeInTheDocument();
   });
 
-  it("folds the empty registration and funding to one line in a systematic review after sign-off (#780)", async () => {
+  it("keeps the tabs after sign-off, with nothing said to wait and the downloads after the report", async () => {
     const signedOff = status("approved", { review_type: "systematic", settings_bundle: "systematic", checkpoint: "done", done: true });
-    systematicPlan = true; // a systematic plan: its panels and the registration form are drawn
+    systematicPlan = true;
     server(signedOff, REPORT);
     render(<StageView slug="demo" person="dana" view="synthesis" onView={() => {}} />);
-    const line = await screen.findByText("Add registration and funding");
-    expect(line.closest("details")).not.toHaveAttribute("open"); // folded behind the line
-    expect(screen.getByLabelText("Funding")).not.toBeVisible();
     // on the Synthesis view the downloads come after the report (on the done view, before it)
     const report = await screen.findByRole("article", { name: /Report v2/ });
     const downloads = await screen.findByRole("region", { name: "Downloads" });
     expect(report.compareDocumentPosition(downloads) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Report v2", "Plan", "Certainty", "Reporting details"]);
   });
 });

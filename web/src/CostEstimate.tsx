@@ -2,7 +2,7 @@
 // warnings the server sends while it runs (H13-5). Self-contained: a page mounts it next to a run
 // button with the run's name and whether its job is running. An estimate the server cannot give
 // (an older server without the route, say) shows nothing: the run button works as before.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type CostEstimate as Estimate } from "./api";
 import { useProjectEvents } from "./events";
 
@@ -40,6 +40,7 @@ export function CostEstimate({
   size,
   label = "Cost estimate",
   warnings: showWarnings = true,
+  onSettled,
 }: {
   slug: string;
   run: string;
@@ -50,6 +51,8 @@ export function CostEstimate({
   label?: string;
   /** False where another estimate on the page already shows the run's budget warnings. */
   warnings?: boolean;
+  /** Called once the estimate has loaded, or could not be had: nothing more will push the page. */
+  onSettled?: () => void;
 }) {
   const [estimate, setEstimate] = useState<Estimate | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -58,6 +61,11 @@ export function CostEstimate({
     setWasRunning(running);
     if (running) setWarnings([]); // a new run: only its own warnings
   }
+
+  const settled = useRef(onSettled);
+  useEffect(() => {
+    settled.current = onSettled;
+  });
 
   useEffect(() => {
     if (running) return;
@@ -69,7 +77,8 @@ export function CostEstimate({
       })
       .catch(() => {
         if (live) setEstimate(null); // no estimate: say nothing rather than show an error
-      });
+      })
+      .finally(() => live && settled.current?.());
     return () => {
       live = false;
     };
