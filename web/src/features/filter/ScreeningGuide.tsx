@@ -201,7 +201,8 @@ export default function ScreeningGuide({
             <button
               type="button"
               className="secondary"
-              disabled={working}
+              disabled={working || runWait !== null}
+              title={runWait ?? undefined}
               onClick={() => {
                 setError(null);
                 api

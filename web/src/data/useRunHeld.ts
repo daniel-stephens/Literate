@@ -1,5 +1,6 @@
 // Whether the open review's agent runs are held for want of a model connection (#995): the server
-// runs no model of its own and the review names none. One hook, called once by StageView.
+// runs no model of its own and the review names none. Called once by StageView, and once by
+// RunHeldFor for the chat beside it.
 import { useEffect, useState } from "react";
 import { OWN_MODEL_NEEDED, OWNER_MUST_CHOOSE, type Role } from "../access";
 import { useReviewConfig } from "../reviewConfig";

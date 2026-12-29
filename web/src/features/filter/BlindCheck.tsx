@@ -8,7 +8,7 @@ import { api } from "../../api";
 import { kappaWords, type BlindCheckFact, type CheckResult } from "./filterView";
 import { useJob } from "../../useJob";
 import { Working } from "../../PaperUpload";
-import { useCanAct, READ_ONLY } from "../../access";
+import { useCanAct, useRunWait, READ_ONLY } from "../../access";
 
 const THRESHOLD = 0.7; // core/holdout.py KAPPA_THRESHOLD
 const MAX_REASON = 1000; // core/holdout.py MAX_REASON
@@ -31,6 +31,7 @@ export default function BlindCheck({ slug, person, check, labelled, titles, onOp
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const named = useCanAct(person);
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
 
   useJob(slug, jobId, (message) => {
     setJobId(null);
@@ -104,6 +105,8 @@ export default function BlindCheck({ slug, person, check, labelled, titles, onOp
                 <button
                   type="button"
                   className="secondary"
+                  disabled={runWait !== null}
+                  title={runWait ?? undefined}
                   onClick={() => {
                     setError(null);
                     api

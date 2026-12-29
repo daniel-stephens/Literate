@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { missingPlans } from "./GatherPage";
 import StageView from "../../StageView";
 import type { ProjectStatus, QueryPlan, SnowballDraft } from "../../api";
+import { OWN_MODEL_NEEDED } from "../../access";
+import { withoutModelConnection } from "../../runHeld.testing";
 
 function status(checkpoint: string, state: ProjectStatus["status"]): ProjectStatus {
   return {
@@ -262,6 +264,19 @@ describe("Gather page", () => {
     const next = await screen.findByRole("button", { name: /Next: search the databases/ });
     expect(next.closest(".gather-next")).not.toBeNull();
     expect(next.closest("ol.gather")).toBeNull();
+  });
+
+  it("holds Next while searching is on, with the reason, when the review has no model connection (#995)", async () => {
+    const calls = server({
+      status: status("gather.upload", "awaiting_review"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
+    });
+    withoutModelConnection();
+    await openGather();
+    const next = await screen.findByRole("button", { name: /Next: search the databases/ });
+    await waitFor(() => expect(next).toHaveAttribute("title", OWN_MODEL_NEEDED)); // approving starts the query agent
+    expect(next).toBeDisabled();
+    expect(calls.filter((c) => c.method === "POST" && c.path.includes("/checkpoints/"))).toEqual([]);
   });
 
   it("offers a read-only member no Next", async () => {
@@ -730,6 +745,35 @@ describe("Gather page", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Run the searches" }));
     expect(calls.find((c) => c.path.endsWith("/gather.search/run"))?.body).toEqual({});
     expect(await screen.findByText("Running the approved queries…")).toBeInTheDocument();
+  });
+
+  it("holds the search and snowball runs, with the reason, when the review has no model connection (#995)", async () => {
+    let calls = server({
+      status: status("gather.search", "drafting"),
+      draft: { slug: "demo", checkpoint: "gather.search", version: 1, queries_approved_by: "dana", plan: PLAN, runs: [] },
+    });
+    withoutModelConnection();
+    await openGather();
+    const searches = await screen.findByRole("button", { name: "Run the searches" });
+    await waitFor(() => expect(searches).toHaveAttribute("title", OWN_MODEL_NEEDED));
+    expect(searches).toBeDisabled();
+    expect(calls.filter((c) => c.path.endsWith("/run"))).toEqual([]);
+    cleanup();
+    calls = server({ status: status("gather.search", "not_started"), draft: { slug: "demo", checkpoint: "gather.search", version: null } });
+    withoutModelConnection();
+    await openGather();
+    const draft = await screen.findByRole("button", { name: "Draft the queries" });
+    await waitFor(() => expect(draft).toHaveAttribute("title", OWN_MODEL_NEEDED));
+    expect(draft).toBeDisabled();
+    expect(calls.filter((c) => c.path.endsWith("/run"))).toEqual([]);
+    cleanup();
+    calls = server({ status: status("gather.snowball", "not_started"), draft: { slug: "demo", checkpoint: "gather.snowball", version: null } });
+    withoutModelConnection();
+    await openGather();
+    const lookup = await screen.findByRole("button", { name: "Look up citations" });
+    await waitFor(() => expect(lookup).toHaveAttribute("title", OWN_MODEL_NEEDED));
+    expect(lookup).toBeDisabled();
+    expect(calls.filter((c) => c.path.endsWith("/run"))).toEqual([]);
   });
 
   it("offers a read-only member no run and no approval (H12-2b)", async () => {
@@ -1279,6 +1323,19 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(screen.queryByRole("button", { name: /Next: search the databases/ })).not.toBeInTheDocument();
     // the person is taken on to the Filter page, not left on Gather (H9-1c)
     expect(await screen.findByRole("heading", { level: 1, name: "Filter papers" })).toBeInTheDocument();
+  });
+
+  it("leaves Next open with searching off even when the review has no model connection: it starts no run (#995)", async () => {
+    server({
+      status: off("gather.upload", "not_started"),
+      draft: { slug: "demo", checkpoint: "gather.upload", papers: [{ id: "p-1", title: "A" }] },
+    });
+    withoutModelConnection();
+    await openGather();
+    expect(await screen.findByText(OWN_MODEL_NEEDED)).toBeInTheDocument(); // the hold is in force
+    const next = screen.getByRole("button", { name: /Next: screen the papers/ });
+    expect(next).toBeEnabled();
+    expect(next).not.toHaveAttribute("title");
   });
 
   it("stays on Gather with the error when the library's approval is refused (H9-1c)", async () => {

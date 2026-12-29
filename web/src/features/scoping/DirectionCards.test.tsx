@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DirectionCards, { pilotNote } from "./DirectionCards";
 import type { Directions } from "../../api";
+import { OWN_MODEL_NEEDED, RunHeld } from "../../access";
 
 const FOUND: Directions = {
   version: 1,
@@ -93,6 +94,22 @@ describe("DirectionCards", () => {
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith('Drafting the protocol for "Wellbeing".'));
     expect(onDrafting).toHaveBeenCalledTimes(1);
     expect(calls.some((c) => c.url === "/api/projects/demo/checkpoints/scoping/directions/D2/draft")).toBe(true);
+  });
+
+  it("holds Explore and Draft this, with the reason, without a model connection (#995)", async () => {
+    const calls = stub(FOUND);
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <DirectionCards {...props} />
+      </RunHeld.Provider>,
+    );
+    const explore = await screen.findByRole("button", { name: "Explore again" });
+    const drafts = screen.getAllByRole("button", { name: "Draft this" });
+    for (const button of [explore, ...drafts]) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    }
+    expect(calls.filter((c) => !c.url.endsWith("/scoping/directions"))).toEqual([]); // only the directions were read
   });
 
   it("cannot draft while a draft awaits review, and folds away under a draft", async () => {

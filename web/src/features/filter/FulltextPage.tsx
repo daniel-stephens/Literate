@@ -4,7 +4,7 @@
 // reason, a protocol criterion or "other" in words; reports of one study are linked under a
 // primary report and count once. The paper table is the title/abstract one (FilterPage `Queue`).
 // `FilterSteps` puts the two steps side by side when the review type has both.
-import { useCanAct } from "../../access";
+import { useCanAct, useRunWait } from "../../access";
 import { useMemo, useState } from "react";
 import { api, type Paper, type ProjectStatus } from "../../api";
 import { useLoad } from "../../data/useLoad";
@@ -99,6 +99,7 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
   const current = status.checkpoint === FULLTEXT;
   const editable = current && status.status !== "approved";
   const named = useCanAct(person);
+  const runWait = useRunWait(); // no model connection (#995): a run would be refused
   const by = person.trim();
   const [dual, dualError] = useDual(slug, revision + reload);
   const phase = dualPhase(dual, FULLTEXT);
@@ -211,7 +212,8 @@ export default function FulltextPage({ slug, person, status, revision, onChanged
             <div className="actions">
               <button
                 type="button"
-                disabled={!named || busy}
+                disabled={!named || busy || runWait !== null}
+                title={runWait ?? undefined}
                 onClick={() => {
                   setFailed(null);
                   api

@@ -305,13 +305,14 @@ function Databases({ slug, onConfigure }: { slug: string; onConfigure: () => voi
  * it stopped) or is still going from the terminal or another tab (then running again is refused).
  */
 function Unfinished({ what, action, disabled, onRun }: { what: string; action: string; disabled: boolean; onRun: () => void }) {
+  const reason = useRunWait(); // it resumes an agent run (#995)
   return (
     <div className="step-body">
       <p>
         {what} has not finished. It may still be running from the terminal or another tab; if it stopped, resume
         it here and it picks up where it stopped.
       </p>
-      <button type="button" disabled={disabled} onClick={onRun}>
+      <button type="button" disabled={disabled} title={reason ?? undefined} onClick={onRun}>
         {action}
       </button>
     </div>
@@ -340,6 +341,7 @@ function Instruction({
   onRun: (request: string) => void;
 }) {
   const [request, setRequest] = useState("");
+  const reason = useRunWait(); // it starts an agent run (#995)
   return (
     <div className="run-row">
       <input
@@ -348,7 +350,7 @@ function Instruction({
         value={request}
         onChange={(e) => setRequest(e.target.value)}
       />
-      <button type="button" disabled={disabled} onClick={() => onRun(request)}>
+      <button type="button" disabled={disabled} title={reason ?? undefined} onClick={() => onRun(request)}>
         {action}
       </button>
     </div>

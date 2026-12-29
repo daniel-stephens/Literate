@@ -1,7 +1,7 @@
 import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CanWrite, OWNER_MUST_CHOOSE, RunHeld } from "../../access";
+import { CanWrite, OWN_MODEL_NEEDED, OWNER_MUST_CHOOSE, RunHeld } from "../../access";
 import ChatPanel from "./ChatPanel";
 import type { ChatMessage } from "../../api";
 import { FakeEventSource } from "../../setupTests";
@@ -404,6 +404,27 @@ describe("ChatPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Explore" }));
     expect(calls).toEqual([{ url: "/api/projects/demo/checkpoints/scoping/explore", body: { request: "chatbots and students" } }]);
     expect(await screen.findByText("Exploring directions…")).toBeInTheDocument();
+  });
+
+  it("holds Explore and Draft the protocol during scoping, saying why, without a model connection (#995)", async () => {
+    checkpoint = "scoping";
+    stub(() => [500, { detail: "nothing should be sent" }]);
+    const runs: string[] = [];
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      // opening the interview posts its fixed opening messages and calls no model
+      if (init?.method === "POST" && !String(url).endsWith("/scoping/open")) runs.push(String(url));
+      return base(url as string, init);
+    });
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <ChatPanel slug="demo" />
+      </RunHeld.Provider>,
+    );
+    await userEvent.type(await screen.findByLabelText("Message"), "chatbots and students");
+    expect(screen.getByText(OWN_MODEL_NEEDED)).toBeInTheDocument();
+    for (const name of ["Explore", "Draft the protocol"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+    expect(runs).toEqual([]);
   });
 
   it("says when exploring failed", async () => {

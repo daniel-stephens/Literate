@@ -249,6 +249,23 @@ describe("Certainty (adapted from GRADE)", () => {
     expect(sent(calls, "POST", "/projects/demo/certainty/run")).toHaveLength(1);
   });
 
+  it("holds the rating with the reason, and leaves overrides open, without a model connection (#995)", async () => {
+    const calls = server({ view: rated([row("O1")]) });
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <Page />
+      </RunHeld.Provider>,
+    );
+    const defects = await screen.findByRole("region", { name: "Certainty of Defects" });
+    const rate = screen.getByRole("button", { name: "Rate again with the agent" });
+    expect(rate).toBeDisabled();
+    expect(rate).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    await userEvent.selectOptions(within(defects).getByLabelText("Certainty for Defects"), "moderate");
+    await userEvent.type(within(defects).getByLabelText("Reason for Defects"), "large consistent effect");
+    expect(within(defects).getByRole("button", { name: "Override" })).toBeEnabled(); // calls no model
+    expect(sent(calls, "POST", "/projects/demo/certainty/run")).toHaveLength(0);
+  });
+
   it("names the studies a rating rests on by their papers' titles, and by id until the library is read", async () => {
     const papers = [
       { id: "p-long", title: "LongBench" },

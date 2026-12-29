@@ -1,4 +1,4 @@
-import { CanWrite } from "../../access";
+import { CanWrite, OWN_MODEL_NEEDED, RunHeld } from "../../access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +68,19 @@ describe("GapAnalysis (H13-2b)", () => {
     // a double click starts one run, not two
     expect(calls.filter((c) => c.method === "POST")).toEqual([{ method: "POST", path: "/projects/demo/gaps/run", body: {} }]);
     expect(await within(region).findByText("Work after 2024.", undefined, { timeout: 3000 })).toBeInTheDocument();
+  });
+
+  it("holds the run, with the reason, without a model connection (#995)", async () => {
+    const calls = server({ "GET /projects/demo/gaps": { analysis: null } });
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <GapAnalysis slug="demo" person="dana" papers={40} />
+      </RunHeld.Provider>,
+    );
+    const run = within(await panel()).getByRole("button", { name: "Run the gap analysis" });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   it("offers a read-only member no run, and shows why a run failed", async () => {

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import BlindCheck, { sentence } from "./BlindCheck";
 import type { BlindCheckFact } from "./filterView";
+import { OWN_MODEL_NEEDED, RunHeld } from "../../access";
 
 const TITLES = new Map([
   ["p-1", "MDBench"],
@@ -91,6 +92,22 @@ describe("BlindCheck (H3-6b)", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Start another round" }));
     expect(await within(panel).findByText("The filter agent is choosing the next round…")).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/projects/demo/screening/rounds"]);
+  });
+
+  it("holds another round, with the reason, and leaves going ahead open, without a model connection (#995)", async () => {
+    const calls = server({});
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <BlindCheck slug="demo" person="dana" check={FAILED} labelled={new Set()} titles={TITLES} onOpen={vi.fn()} onChanged={vi.fn()} />
+      </RunHeld.Provider>,
+    );
+    const panel = screen.getByRole("region", { name: "Blind check" });
+    const again = within(panel).getByRole("button", { name: "Start another round" });
+    expect(again).toBeDisabled();
+    expect(again).toHaveAttribute("title", OWN_MODEL_NEEDED);
+    await userEvent.type(within(panel).getByLabelText("Why you go ahead"), "borderline papers");
+    expect(within(panel).getByRole("button", { name: "Go ahead with this reason" })).toBeEnabled(); // calls no model
+    expect(calls).toEqual([]);
   });
 
   it("shows the reason after going ahead and says to run again", () => {

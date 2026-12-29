@@ -354,7 +354,7 @@ export default function ChatPanel({
    * the conversation, which is not rewound. */
   async function saveAnswer(time: string) {
     const wording = rewording.trim();
-    if (blocked || wording === "") return;
+    if (blocked || runHeld !== null || wording === "") return;
     setSending(true);
     clearError();
     try {
@@ -558,7 +558,11 @@ export default function ChatPanel({
         >
           <textarea aria-label="Your answer" value={rewording} autoFocus onChange={(e) => setRewording(e.target.value)} />
           <span className="message-edit-buttons">
-            <button type="submit" className="small" disabled={blocked || rewording.trim() === "" || rewording.trim() === m.text}>
+            <button
+              type="submit"
+              className="small"
+              disabled={blocked || runHeld !== null || rewording.trim() === "" || rewording.trim() === m.text}
+            >
               Save
             </button>
             <button
