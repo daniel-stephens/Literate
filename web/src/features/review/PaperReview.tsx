@@ -4,9 +4,9 @@
 // Choosing an answer finds its quote in the paper; text selected there can become a person's quote.
 // An agent answer on a calibration paper stays hidden until the person answers or asks to see it
 // (SPEC §2 rule 5).
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSteadyOrder } from "../../components/steadyOrder";
-import { useVisibleRows } from "../../components/visibleRows";
+import WorkList from "../../components/WorkList";
 import { Correction, Note, type AnswerInput } from "./EvidencePanel";
 import PaperSource from "../../PaperSource";
 import { CHECK_HELP, CHECK_WORDS, FAILED, needsFirst, nextCell, paperState, type AnswerFact, type Cell, type CellRef, type PaperOnScreen, type ReviewRow } from "../../reviewView";
@@ -106,7 +106,14 @@ export default function PaperReview({
         noteHeld && <p className="hint">Save your note, or undo your changes to it, to change paper.</p>
       )}
       <div className="workspace-columns">
-        <PaperList rows={rows} chosen={row.paper.id} held={held} onChoose={setChosen} />
+        <WorkList
+          label="Paper list"
+          one="paper"
+          items={rows.map((r) => ({ id: r.paper.id, title: r.paper.title, note: r.paper.year ? `${r.paper.year}` : null, needs: r.needsYou, ...paperState(r) }))}
+          chosen={row.paper.id}
+          held={held}
+          onChoose={setChosen}
+        />
         <PaperPanes
           key={row.paper.id}
           row={row}
@@ -118,67 +125,6 @@ export default function PaperReview({
         />
       </div>
     </div>
-  );
-}
-
-/** The papers, each with what it waits for or who checked it. */
-function PaperList({ rows, chosen, held, onChoose }: { rows: ReviewRow[]; chosen: string; held: boolean; onChoose: (id: string) => void }) {
-  const { ref, pieces } = useVisibleRows(rows.length, { rowHeight: 62, keep: rows.findIndex((r) => r.paper.id === chosen) });
-  // the paper in hand is in the list's view: when "Go to the next" chose one further down, and when
-  // the list comes on screen (the chat was closed) after the drop-down chose one
-  useEffect(() => {
-    const list = ref.current;
-    if (!list) return;
-    const show = () => {
-      const here = list.querySelector('[aria-current="true"]')?.getBoundingClientRect();
-      const view = list.getBoundingClientRect();
-      if (!here || view.height === 0) return;
-      if (here.top < view.top) list.scrollTop -= view.top - here.top;
-      else if (here.bottom > view.bottom) list.scrollTop += here.bottom - view.bottom;
-    };
-    show();
-    if (typeof ResizeObserver === "undefined") return;
-    let hidden = list.getBoundingClientRect().height === 0;
-    const observer = new ResizeObserver(() => {
-      const gone = list.getBoundingClientRect().height === 0;
-      if (hidden && !gone) show(); // not at every size: the person may have scrolled the list
-      hidden = gone;
-    });
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [chosen, ref]);
-  return (
-    <section className="paper-list" aria-label="Paper list">
-      <p className="hint">
-        {rows.some((r) => r.needsYou) && "Needs you first · "}
-        {rows.length} {rows.length === 1 ? "paper" : "papers"}
-      </p>
-      <ul className="queue-list" ref={ref as RefObject<HTMLUListElement>}>
-        {pieces.map((piece) => {
-          if (!("row" in piece)) return <li key={piece.key} data-spacer="true" aria-hidden="true" style={{ height: piece.room, flex: "none" }} />;
-          const { paper } = rows[piece.row];
-          const state = paperState(rows[piece.row]);
-          const here = paper.id === chosen;
-          return (
-            <li key={paper.id} aria-setsize={rows.length} aria-posinset={piece.row + 1}>
-              <button
-                type="button"
-                className={`queue-row paper-state ${state.mark}${here ? " chosen" : ""}`}
-                aria-current={here ? "true" : undefined}
-                disabled={held && !here}
-                onClick={() => onChoose(paper.id)}
-              >
-                <span className="queue-title">{paper.title}</span>
-                <span className="queue-meta">
-                  {paper.year && <span>{paper.year} ·</span>}
-                  <span>{state.words}</span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }
 
