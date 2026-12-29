@@ -2803,7 +2803,10 @@ version (`reports/certainty.vNNN.yaml`). For each outcome it records a finding, 
 every domain rated with a reason. Risk of bias cites the person-confirmed records of
 `appraisals.jsonl` (`certainty.appraisal_index`), or is `not_assessed` when there are none.
 `certainty.starting_level` (from `studies.jsonl` designs) and `certainty.default_level` compute
-the levels in code. `override_certainty` records a person's level with a reason. Each new version
+the levels in code. `override_certainty` records a person's level with a reason. Both refuse,
+writing nothing, while the approved plan no longer fits the protocol (`require_plan`, the reason
+the web shows as "to draft again"; the routes answer 409, and a job queued before the amendment
+fails with it, #1033). Each new version
 re-renders the latest report's summary-of-findings table (`synthesis_plan.refresh_report`), and
 `synthesis_plan_gate` refuses to approve `synthesis` until the report shows the latest version.
 

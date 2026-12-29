@@ -25,13 +25,14 @@ from literate.core.protocol import Protocol
 from literate.core.store_api import Store
 from literate.core.synthesis_plan import (
     METHODS,
+    ApprovedPlan,
     PlanError,
     SynthesisPlan,
     adopted_protocol,
-    approved_plan,
     not_closed,
     outcomes_of,
     refresh_report,
+    require_plan,
     to_yaml,
     write_plan,
 )
@@ -185,6 +186,19 @@ def run_plan(
     )
 
 
+def _current_plan(store: Store) -> ApprovedPlan:
+    """The approved plan certainty is rated under, if it still fits the adopted protocol.
+
+    Raises:
+        TransitionError: the review type has no plan, none is approved, or the approved one no
+            longer fits the protocol (``require_plan``'s reason, which the web shows).
+    """
+    approved = require_plan(store, before="rating certainty")
+    if approved is None:  # a review type without a synthesis plan rates no certainty
+        raise TransitionError("approve a synthesis plan before rating certainty")
+    return approved
+
+
 def run_certainty(
     store: Store,
     runtime: AgentRuntime,
@@ -199,11 +213,11 @@ def run_certainty(
     re-rendered from it.
 
     Raises:
-        TransitionError: no plan is approved, or synthesis is approved. Nothing is written.
+        TransitionError: no plan is approved, the approved plan no longer fits the protocol (the
+            check the route and the web's "to draft again" use, #1033), or synthesis is
+            approved. Nothing is written.
     """
-    approved = approved_plan(store)
-    if approved is None or not store.settings.quality_scoring:
-        raise TransitionError("approve a synthesis plan before rating certainty")
+    approved = _current_plan(store)
     if StageMachine(store).is_done:
         raise TransitionError("synthesis is approved; certainty can no longer change")
     protocol = adopted_protocol(store)
@@ -302,11 +316,13 @@ def override_certainty(
     Raises:
         DecisionError: ``by`` is not a person.
         CertaintyError: no certainty yet, no row for the outcome, or no reason.
-        TransitionError: synthesis is approved.
+        TransitionError: synthesis is approved, or no plan is approved or the approved plan no
+            longer fits the protocol (#1033). Nothing is written.
     """
     require_person(by)
     if StageMachine(store).is_done:
         raise TransitionError("synthesis is approved; certainty can no longer change")
+    _current_plan(store)
     found = cert.latest(store)
     if found is None:
         raise cert.CertaintyError("certainty is not rated yet")

@@ -11,10 +11,12 @@ from typing import Any
 
 import pytest
 
+from literate.api.jobs import CERTAINTY_RUN
 from literate.core import certainty as cert
 from literate.core.decisions import DecisionError
 from literate.core.flow import ProjectFlow
 from literate.core.gates import blocking_reason
+from literate.core.jobs import JobEnv, run_job
 from literate.core.machine import TransitionError
 from literate.core.models import Appraisal, Decision, Study
 from literate.core.protocol import Outcome, protocol_to_yaml
@@ -291,12 +293,45 @@ def test_a_plan_approved_before_extraction_says_nothing_of_it(tmp_path: Path) ->
 
 def test_an_amendment_that_drops_an_outcome_needs_a_new_plan(flow: ProjectFlow) -> None:
     _approved(flow)
-    protocol = PROTOCOL.model_copy(update={"outcomes": OUTCOMES[:1]})
-    flow.store.write_version("protocol", protocol_to_yaml(protocol))
-    flow.store.update_meta(protocol_version=2)
+    _amend_away_o2(flow.store)
     with pytest.raises(TransitionError, match="no longer fits protocol v2"):
         require_plan(flow.store)
     assert "unknown outcomes: ['O2']" in (blocking_reason(flow.store, "synthesis", HUMAN) or "")
+
+
+def _amend_away_o2(store: Any) -> None:
+    """Amend the protocol to drop outcome O2, so a plan approved before no longer fits it."""
+    protocol = PROTOCOL.model_copy(update={"outcomes": OUTCOMES[:1]})
+    store.write_version("protocol", protocol_to_yaml(protocol))
+    store.update_meta(protocol_version=2)
+
+
+def test_certainty_is_refused_under_a_plan_that_no_longer_fits(flow: ProjectFlow) -> None:
+    """The agent's rating, the job that runs it and a person's override all refuse a plan the
+    web marks "to draft again", with its reason, and write nothing (#1033)."""
+    _approved(flow)
+    rated = _rows(_domain("serious", ["ok-p-long"]))
+    assert _agent(flow, run_certainty, FakeTurn.final(rated))[0].ok
+    _amend_away_o2(flow.store)
+    stale = "synthesis plan v1 no longer fits protocol v2"
+    events = len(flow.store.read("events"))
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    runtime = FakeRuntime([FakeTurn.final(rated)], tracker, model="fake-1")
+    with pytest.raises(TransitionError, match=stale):
+        run_certainty(flow.store, runtime, tracker)
+    assert runtime.tasks == []  # no agent was asked
+    # the job, queued before the amendment, fails with the same reason
+    with pytest.raises(TransitionError, match=stale):
+        run_job(
+            CERTAINTY_RUN,
+            JobEnv(flow.store, lambda store, name, model: (tracker, runtime, model)),
+            {"request": "", "runtime": "fake", "model": None},
+        )
+    assert runtime.tasks == []
+    with pytest.raises(TransitionError, match=stale):
+        override_certainty(flow.store, "O1", "low", "small samples", by=HUMAN)
+    assert cert.latest(flow.store)[0] == 1  # type: ignore[index]
+    assert len(flow.store.read("events")) == events
 
 
 @pytest.mark.parametrize(
