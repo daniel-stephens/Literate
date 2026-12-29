@@ -363,6 +363,8 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
     const members = (await page.getByRole("button", { name: /^Members/ }).boundingBox())!;
     expect(members.x + members.width, `Members at ${width}px`).toBeLessThanOrEqual(box.x + box.width);
     await expectNoSideways(page);
+    // the way into the panel is never clipped away (#1021)
+    await expect(strip.getByRole("button", { name: "Paper flow" })).toBeInViewport({ ratio: 1 });
   }
   await page.setViewportSize(PHONE);
   await expect(strip.locator(".flow-short")).toHaveText("Report v12 to check");

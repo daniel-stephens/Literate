@@ -19,7 +19,8 @@
 .flow-step.ahead { color: var(--frame-soft); opacity: 0.75; }
 .flow-short { display: none; }
 .flow-strip button.link { color: var(--frame-soft); font-weight: 400; text-underline-offset: 2px; }
-.flow-open { margin-left: 0.75rem; }
+/* never clipped: the steps shrink first */
+.flow-open { flex: none; margin-left: 0.75rem; }
 
 /* a phone (phone.css's breakpoint): one line, the step in hand and what is left */
 @media (max-width: 640px) {
