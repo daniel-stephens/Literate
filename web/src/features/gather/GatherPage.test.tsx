@@ -667,9 +667,9 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Filter papers" })).toBeInTheDocument();
   });
 
-  it("says so at a search step left current and goes back to Upload", async () => {
+  it.each(["gather.search", "gather.snowball"])("says so at %s left current and goes back to Upload", async (step) => {
     const calls = server(
-      { status: off("gather.search", "drafting"), draft: { slug: "demo", checkpoint: "gather.search" } },
+      { status: off(step, "drafting"), draft: { slug: "demo", checkpoint: step } },
       { "POST /projects/demo/go-back": { checkpoint: "gather.upload", status: "awaiting_review" } },
     );
     await openGather();

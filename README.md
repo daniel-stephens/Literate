@@ -374,7 +374,7 @@ At Upload, **Import a database export** takes the export of a search you ran you
 `.nbib`, BibTeX or CSV) with the source, the query exactly as run and the date of the search, and
 optionally the platform, limits, filters and type of source. Duplicates are merged and counted, and
 the imported searches are listed with their counts on the same page.
-Click any paper title (in the library, a search run's papers or the snowball candidates) to open
+Click any paper title in the library to open
 it: uploaded PDFs show in the page with their extracted text, and papers from a database show their
 abstract and links to the source, the DOI and any open-access copy.
 
