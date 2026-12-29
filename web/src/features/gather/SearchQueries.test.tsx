@@ -1,4 +1,4 @@
-import { CanWrite, Held } from "../../access";
+import { CanWrite, Held, OWN_MODEL_NEEDED, RunHeld } from "../../access";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -140,6 +140,22 @@ describe("SearchQueries (#958)", () => {
     rerender(at(null));
     expect(await within(region).findByText(QUERY)).toBeInTheDocument();
     expect(calls).toHaveLength(2);
+  });
+
+  it("says a model connection is needed first, and only the draft waits for it (#995)", async () => {
+    server({ [GET]: () => ({ data: WITH_PLAN }) });
+    const onImport = vi.fn();
+    render(
+      <RunHeld.Provider value={OWN_MODEL_NEEDED}>
+        <SearchQueries slug="demo" person="dana" onChanged={() => {}} onImport={onImport} />
+      </RunHeld.Provider>,
+    );
+    const help = await panel();
+    await userEvent.click(within(help).getByText("Change the databases or ask for a revision"));
+    expect(within(help).getByRole("button", { name: "Revise the queries" })).toBeDisabled();
+    expect(within(help).getByText(OWN_MODEL_NEEDED)).toBeInTheDocument();
+    await userEvent.click(within(help).getByRole("button", { name: /^Import results/ }));
+    expect(onImport).toHaveBeenCalledTimes(1);
   });
 
   it("past Upload shows a saved plan to read, and nothing when there is none", async () => {

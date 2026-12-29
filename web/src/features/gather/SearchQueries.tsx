@@ -3,7 +3,7 @@
 // here. It is optional: nothing about it stops the library from being approved.
 import { useContext, useState } from "react";
 import { api, type HelpDatabase, type QueryPlan } from "../../api";
-import { Held, useCanAct, READ_ONLY } from "../../access";
+import { Held, READ_ONLY, useCanAct, useRunWait } from "../../access";
 import { useLoad } from "../../data/useLoad";
 import { useJob } from "../../useJob";
 import { Working } from "../../PaperUpload";
@@ -23,6 +23,7 @@ interface Props {
 
 export default function SearchQueries({ slug, person, onChanged, onImport }: Props) {
   const held = useContext(Held); // a running job: the server refuses a draft until it ends
+  const wait = useRunWait(); // that, or no model connection to run on (#995)
   // read again when a job ends, also one started before the person came back to this page
   const help = useLoad(`query-help:${slug}`, () => api.queryHelp(slug), { revision: held ?? "" });
   const [picked, setPicked] = useState<string[] | null>(null); // null: the saved plan's picks
@@ -89,7 +90,7 @@ export default function SearchQueries({ slug, person, onChanged, onImport }: Pro
       <button
         type="button"
         className={saved ? "secondary" : undefined}
-        disabled={!named || starting || held !== null || picks.length === 0}
+        disabled={!named || starting || wait !== null || picks.length === 0}
         onClick={() => void draft()}
       >
         {saved ? "Revise the queries" : "Draft the queries"}
@@ -98,6 +99,8 @@ export default function SearchQueries({ slug, person, onChanged, onImport }: Pro
         <p className="hint">{READ_ONLY}</p>
       ) : held !== null ? (
         <p className="hint">{held} You can ask for queries once it has finished.</p>
+      ) : wait !== null ? (
+        <p className="hint">{wait}</p>
       ) : (
         picks.length === 0 && <p className="hint">Pick at least one database.</p>
       )}

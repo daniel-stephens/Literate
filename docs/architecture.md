@@ -1305,6 +1305,14 @@ as before, and `DecisionSlot` (`Workbench.tsx`) says where; without a slot it is
 on Filter. While the page loads, `LoadingWork` keeps its room; Synthesis draws the report together with the plan,
 the certainty and the reporting details above it, once each has loaded or failed to.
 
+### The Search queries panel (#963)
+
+`web/src/features/gather/SearchQueries.tsx`, on the Gather page between Upload and Database exports, asks
+the agent for one query per database picked (query help, #958); the person runs them. Databases, their
+syntax and their export notes come from the server's answer only. "Import results" passes the query and
+the database to the import form (`ImportExport.tsx`). It follows its own job, and the queries are read again
+when any job ends, so a run started before the page was left is shown. Past Upload a saved plan is read-only.
+
 ### Refreshes while a job runs (#986)
 
 A page reads again after a burst of events (`useProjectBursts` in `web/src/events.ts`, one set of timers
