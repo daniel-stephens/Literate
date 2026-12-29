@@ -130,6 +130,8 @@ DJANGO_SECRET_KEY=<prod-secret-key>
 DJANGO_ALLOWED_HOSTS=app.<domain>
 
 # Encrypts the API keys people save with their own model connections (see "Model connections")
+# Runs use each review's own model connection only; the server bills no one (see "Bring your own model")
+LITERATE_SERVER_MODELS=off
 LITERATE_KEY_SECRET=<prod-key-secret>
 # LITERATE_MODEL_HOSTS=<optional: your own model servers inside the network, e.g. gpu.lab.internal>
 
@@ -141,7 +143,7 @@ LITERATE_KEY_SECRET=<prod-key-secret>
 # DEFAULT_FROM_EMAIL=Literate <literate@your.org>
 
 # API keys passed into both web and worker via env_file
-OPENAI_API_KEY=<key>
+# OPENAI_API_KEY=<only with LITERATE_SERVER_MODELS=on: the server's own runs bill this key>
 # ANTHROPIC_API_KEY=<optional>
 # OPENALEX_EMAIL=<optional>
 # SEMANTIC_SCHOLAR_API_KEY=<optional>
@@ -290,6 +292,30 @@ again (their connections, models and prices are kept). To rotate it, put the new
 old one after it, separated by a comma (`LITERATE_KEY_SECRET=<new>,<old>`), restart the web and the
 worker: keys saved from then on use the new one, and old keys still read. Remove the old one only
 once everyone has entered their keys again.
+
+### Bring your own model (`LITERATE_SERVER_MODELS`)
+
+With `LITERATE_SERVER_MODELS=off`, the server runs no model of its own and never bills its operator
+(#990). Every agent run (scoping, chat, query help, screening, full text, review, appraisal,
+synthesis and the rest) uses the model connection the review's owner chose, on that owner's key.
+
+- The settings page offers none of the server's runtimes (OpenAI, Anthropic, local, the CLI ones).
+- The check of the server's own models is refused.
+- A review with no connection cannot start a run. The answer is 409: "add your own model under
+  Model connections and choose it for this review".
+- Ingesting PDFs and text recognition (OCR) call no model and work as before.
+
+Whatever the mode, a connection never falls back to a server key or to the server's own local model
+address: `LITERATE_LOCAL_API_KEY` is never sent to a person's connection.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LITERATE_SERVER_MODELS` | `on` | `off`: runs use the review's model connection only. `on`: the server's own runtimes are offered too, with `OPENAI_API_KEY` and the like (dev, CI and the browser tests) |
+
+**The AWS server runs with it off.** Put `LITERATE_SERVER_MODELS=off` in `.env.prod` (and in
+`.env.staging` to rehearse) and leave `OPENAI_API_KEY` out. Everyone then adds their own model under
+Model connections, which needs `LITERATE_KEY_SECRET` (above). A value other than on or off stops the
+web and the worker at start-up.
 
 ### Upload limits
 

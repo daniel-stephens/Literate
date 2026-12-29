@@ -121,6 +121,16 @@ CONNECTOR_URLS: dict[str, str] = {
 }
 """Each database's address, from its connector's module."""
 
+BILLING = (
+    "A review's agents run on the model connection its owner chose for it, with that owner's"
+    " key: the provider bills them, whoever on the review starts the run."
+)
+"""Who pays for a run (#990): the connection the review's owner chose."""
+BILLING_SERVER = (
+    " Without a connection chosen, runs use the server's own models, which its operator pays for."
+)
+"""Added when the server also offers its own models (``LITERATE_SERVER_MODELS`` on)."""
+
 FEEDBACK = (
     "What you send with the Feedback button (its text, the page and the project you were on) is"
     " kept in this server's database for its admins to read, and so in the database's nightly"
@@ -310,6 +320,7 @@ def data_use(connections: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         },
         "policy": _policy(),
         "feedback": FEEDBACK,
+        "billing": BILLING + (BILLING_SERVER if facts["server_models"] else ""),
     }
 
 

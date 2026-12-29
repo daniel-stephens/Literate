@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
@@ -12,6 +13,25 @@ RUNTIME_ENV = "LITERATE_RUNTIME"
 DEFAULT_RUNTIME = "openai"
 RUNTIME_NAMES = ("openai", "anthropic", "local", "claude_agent_sdk", "codex", "fake")
 """The runtime adapters (SPEC §3.4)."""
+
+
+SERVER_MODELS_ENV = "LITERATE_SERVER_MODELS"
+"""``off``: the server runs no model of its own; every run uses the review's model connection,
+on its owner's key (#990). ``on`` (the default) also offers the server's own runtimes."""
+
+
+def server_models_enabled(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether the server may run its own runtimes (``LITERATE_SERVER_MODELS``, default on).
+
+    Raises:
+        ValueError: the setting is neither on nor off.
+    """
+    value = (os.environ if environ is None else environ).get(SERVER_MODELS_ENV, "").strip()
+    if value.lower() in ("", "on", "1", "true", "yes"):
+        return True
+    if value.lower() in ("off", "0", "false", "no"):
+        return False
+    raise ValueError(f"{SERVER_MODELS_ENV} must be on or off, not {value!r}")
 
 
 def runtime_name_from_env() -> str:

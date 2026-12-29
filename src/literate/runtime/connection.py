@@ -66,10 +66,23 @@ class ModelConnection:
 
         The key is passed even when ``None`` for ``local`` (which then sends a placeholder); the
         server refuses an ``openai`` or ``anthropic`` connection without one, so the server's own
-        key is never used for it."""
+        key is never used for it. A run checks both again (#990): it never falls back to a server
+        key or the server's default local address.
+
+        Raises:
+            ValueError: a local connection without an address, or another without a key.
+        """
+        if self.runtime == "local" and not self.base_url:
+            raise ValueError(
+                f"the connection {self.name!r} has no address; edit it under Model connections"
+            )
+        if self.runtime != "local" and not self.api_key:
+            raise ValueError(
+                f"the connection {self.name!r} has no key; add one under Model connections"
+            )
         options: dict[str, Any] = {"model": self.model, "api_key": self.api_key}
         if self.runtime == "local":
-            options.update(base_url=self.base_url, free=self.free)
+            options.update(base_url=self.base_url, free=self.free, server_key=False)
         return options
 
 

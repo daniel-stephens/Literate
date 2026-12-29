@@ -222,7 +222,17 @@ def start_job(
 ) -> dict[str, Any]:
     """Start the job kind ``kind`` (:mod:`literate.api.jobs`) with JSON ``args`` on the server's
     job manager, its events named ``name`` under ``stage``; the project is busy until it ends.
-    Call under ``ctx.writing(slug)``, after every check."""
+    Call under ``ctx.writing(slug)``, after every check.
+
+    An agent kind (its ``args`` name a runtime, model or connection, as
+    :func:`~literate.api.jobs.choice` makes them) has its runtime built here first, so a run that
+    cannot start (no model connection on a server that runs no model of its own, #990; a missing
+    key) is refused before anything is queued."""
+    if {"runtime", "model", "connection"} & args.keys():
+        if args.get("connection") is not None:
+            ctx.runtime_for(store, args.get("runtime"), args.get("model"), args["connection"])
+        else:
+            ctx.runtime_for(store, args.get("runtime"), args.get("model"))
     job_id = ctx.projects.start(store, name, kind, args, stage=stage, runtime_for=ctx.runtime_for)
     return {"job_id": job_id}
 
