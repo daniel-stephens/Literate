@@ -1024,6 +1024,8 @@ export interface DataUse {
   policy: { written: boolean; text: string; problem: string | null };
   /** Where the Feedback button's comments go (H12-5b): the server's database and its backups. */
   feedback: string;
+  /** Who pays for a run: the key of the review's model connection (#990). Absent from older servers. */
+  billing?: string;
 }
 
 /** What the Feedback button sends (POST /feedback, H12-5b); the server adds who sent it. */
