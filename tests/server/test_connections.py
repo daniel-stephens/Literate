@@ -454,8 +454,10 @@ def test_a_runs_estimate_prices_its_tasks_connection(client: ApiClient) -> None:
         answer = client.get("projects/demo/cost-estimate", params={"run": run}).json()
         return dict(answer["estimates"][0])
 
-    assert first("filter")["model"] == "gpt-4.1-mini"
-    assert first("scoping")["model"] == "gpt-4.1"
+    screening, scoping = first("filter"), first("scoping")
+    assert (screening["model"], screening["price_source"]) == ("gpt-4.1-mini", "connection")
+    assert (scoping["model"], scoping["price_source"]) == ("gpt-4.1", "connection")
+    assert screening["high_usd"] < scoping["high_usd"]  # $1/$2 against $7/$21 (R1-6)
 
 
 def test_a_config_saved_without_tasks_keeps_them_and_an_empty_map_clears_them(
@@ -504,3 +506,43 @@ def test_a_deleted_tasks_connection_refuses_that_tasks_runs(
     with pytest.raises(InputError, match="no longer exists"):
         client.context.runtime_for(backend.open("demo"), None, None, task="screening")
     client.context.runtime_for(backend.open("demo"), None, None, task="synthesis")  # still runs
+
+
+def test_a_named_connection_is_not_moved_to_another_slot_by_someone_else(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    """#1059 R1-2: an owner's synthesis connection is not the reviewer's or another owner's to
+    put on screening or on the whole review."""
+    costly = _create(client, {**OPENAI, "name": "Costly"})
+    body = {"by": TEST_USER, "tasks": {"synthesis": costly["id"]}}
+    assert client.put("projects/demo/config", json=body).status_code == 200
+    ben = client.as_user("ben", "demo")
+    moved = {"by": "ben", "tasks": {"synthesis": costly["id"], "screening": costly["id"]}}
+    assert ben.put("projects/demo/config", json=moved).status_code == 403
+    whole = {"by": "ben", "connection": costly["id"], "tasks": {"synthesis": costly["id"]}}
+    assert ben.put("projects/demo/config", json=whole).status_code == 403
+    lee = client.as_user("lee", "demo", role="owner")
+    taken = lee.put("projects/demo/config", json={**moved, "by": "lee"})
+    assert taken.status_code == 422 and taken.json()["detail"] == NOT_YOURS.format(id=costly["id"])
+    assert load_config(backend.open("demo")).tasks == {"synthesis": costly["id"]}
+
+
+def test_a_broken_config_is_replaced_by_a_save_without_tasks(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    """#1059 R1-4: the web sends no tasks; an unreadable config.yaml is still replaced."""
+    backend.open("demo").write_config_text("tasks: [\n")
+    saved = client.put("projects/demo/config", json={"by": TEST_USER, "model": "gpt-4.1"})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tasks"] == {}
+
+
+def test_data_use_names_the_host_of_each_tasks_connection(client: ApiClient) -> None:
+    """#1059 R1-3: a reviewer sees where screening's papers go too."""
+    gpu = {**OLLAMA, "name": "GPU", "base_url": "https://api.lab.example.org/v1"}
+    made = _create(client, gpu)
+    body = {"by": TEST_USER, "tasks": {"screening": made["id"]}}
+    assert client.put("projects/demo/config", json=body).status_code == 200
+    ben = client.as_user("ben", "demo")
+    seen = ben.get("data-use", params={"project": "demo"}).json()["providers"]
+    assert "api.lab.example.org" in [p["host"] for p in seen if p["connection"]]

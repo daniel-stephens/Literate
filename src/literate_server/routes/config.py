@@ -26,7 +26,13 @@ from literate_server.members import OWNER, OWNER_REFUSED
 NOT_YOURS = "You can choose only one of your own model connections: no connection {id} of yours"
 
 
-def may_name(request: HttpRequest, ctx: ApiContext, slug: str, connection: int | None) -> None:
+def may_name(
+    request: HttpRequest,
+    ctx: ApiContext,
+    slug: str,
+    connection: int | None,
+    task: str | None = None,
+) -> None:
     """Refuse a config that newly names a model connection unless the caller is an owner of the
     project and the connection is theirs (``decisions/608.md``); keeping the one already named is
     open to anyone who may change the config."""
@@ -34,7 +40,11 @@ def may_name(request: HttpRequest, ctx: ApiContext, slug: str, connection: int |
         return
     try:
         config = load_config(ctx.store(slug))
-        if connection == config.connection or connection in config.tasks.values():
+        # only the same slot unchanged is a keep: moving a named connection to another slot is
+        # naming it anew (#1059 R1-2)
+        slots: dict[str, int] = {str(k): v for k, v in config.tasks.items()}
+        kept = config.connection if task is None else slots.get(task)
+        if connection == kept:
             return
     except ReviewConfigError:
         pass  # an unreadable config.yaml is being replaced: check the connection as new
@@ -106,7 +116,7 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         """Replace the review's runtime, model, model connection and budget; recorded
         as an event. Only an owner may name a connection, and only their own."""
         may_name(request, ctx, slug, body.connection)
-        for connection in (body.tasks or {}).values():  # each task's own (#1057), as the review's
-            may_name(request, ctx, slug, connection)
+        for task, connection in (body.tasks or {}).items():  # each task's own (#1057)
+            may_name(request, ctx, slug, connection, task)
         may_call(_new_base_url(ctx, slug, body.base_url))
         return routes.set_review_config(ctx, slug, body)

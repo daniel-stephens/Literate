@@ -298,10 +298,14 @@ def model_check_job(ctx: ApiContext, slug: str, body: ModelCheckIn) -> dict[str,
             check_ready(project, body.size, body.seed)
         except ModelCheckError as exc:
             raise InputError(str(exc)) from exc
-        ctx.runtime_for(project.store, body.runtime, body.model, body.connection)  # 422 first
+        ctx.runtime_for(  # 422 first
+            project.store, body.runtime, body.model, body.connection, task="screening"
+        )
         used = body.connection
         if used is None and not (body.runtime or body.model):
-            used = load_config(project.store).connection  # the review's own, if it names one
+            # screening's own connection, else the review's, as the filter runs on (#1059 R1-1)
+            config = load_config(project.store)
+            used = config.tasks.get("screening") or config.connection
         name: str | None = None
         host: str | None = None
         if used is not None and ctx.connection_for is not None:

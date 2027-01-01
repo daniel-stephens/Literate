@@ -412,8 +412,11 @@ def set_review_config(ctx: ApiContext, slug: str, body: ConfigIn) -> dict[str, A
     values = body.model_dump(exclude={"by"})
     with ctx.writing(slug):
         try:
-            if body.tasks is None:  # kept as stored (#1057)
-                values["tasks"] = load_config(ctx.store(slug)).tasks
+            if body.tasks is None:  # kept as stored (#1057); an unreadable config has none
+                try:
+                    values["tasks"] = load_config(ctx.store(slug)).tasks
+                except ReviewConfigError:
+                    values["tasks"] = {}
             saved = save_config(ctx.store(slug), values, by=body.by)
         except ReviewConfigError as exc:
             raise InputError(str(exc)) from exc
