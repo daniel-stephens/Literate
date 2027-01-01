@@ -700,7 +700,8 @@ within the file) and what was added; `identification()` counts each import run o
 databases. A PDF uploaded later becomes the full text of the imported record without one that
 matches it (DOI first, else the one record with a matching title and year): an `ingest.attached`
 event (not `ingest.done`) names the `import_run_id`, so it is not counted as an upload. An upload
-that matches nothing counts under PRISMA 2020's other methods. `literate import` and
+that matches nothing counts under PRISMA 2020's other methods, unless the review has recorded
+searches (#1056), which makes the uploads the databases column's papers. `literate import` and
 `POST /projects/{slug}/imports` (the file as base64; `GET` lists the imports) call it, and the
 search-strategy appendix lists each import's source, platform, source type, query, date, limits,
 filters, file, SHA-256 and counts. On the web (H8-2b) the Gather page mounts
@@ -2164,7 +2165,18 @@ reports sought (final `filter` decision `include` or `unsure`), reports not retr
 `Retrieval` is `not_retrieved`; never assessed), reports assessed, excluded per reason (the first
 criterion in protocol order, or `other`) and included; then studies included (distinct
 `studies(store)` ids) and reports of included studies. Awaiting boxes appear only while screening
-is unfinished. Scoping and rapid reviews keep the flow above, byte for byte.
+is unfinished. Scoping and rapid reviews keep the flow above, byte for byte, unless the review has
+searches run on the databases' own sites.
+
+**Recorded searches in the flow (#1056).** `Identification.recorded` holds each search the person
+ran on a database's site and recorded (#1047), unless its export was also imported, and
+`excluded_before_upload` is their recorded total less the uploads (never below 0). The one-phase
+flow adds "Records identified on the databases' own sites", which leads to "Excluded before upload"
+and to the uploads. In PRISMA 2020 (`records_from_recorded_searches`,
+`uploads_from_recorded_searches`, `excluded_before_upload`), the Databases line includes the
+recorded records, the gap joins the records removed before screening, and uploads count in the
+databases column, not under other methods. `recorded_sentence` gives the report's Methods, the
+PRISMA-ScR item and the appendix the same counts.
 Its checklist (`export/prisma2020.py`, H8-7b) is PRISMA 2020's 27 items and sub-items (42 rows,
 named by section and topic, not the checklist's wording), written to `prisma_2020_checklist.md`
 and `.csv` instead of the PRISMA-ScR files when the bundle's `reporting_checklist` is

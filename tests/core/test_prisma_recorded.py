@@ -79,3 +79,48 @@ def test_without_recorded_searches_the_flows_are_unchanged(tmp_path: Path) -> No
 def test_more_uploads_than_records_recorded_is_never_a_negative_gap(tmp_path: Path) -> None:
     counts = prisma_2020(_review(tmp_path, "systematic", recorded=(1, 1)).store)
     assert counts.excluded_before_upload == 0
+
+
+def test_the_other_exports_give_the_same_recorded_counts(tmp_path: Path) -> None:
+    """#1058 R1-1, R1-2: the note, item 6, the Methods, the appendix and PRISMA-ScR agree."""
+    from literate.core.synthesis import QuestionSynthesis, Synthesis, render_report
+    from literate.export.checklist import prisma_scr_checklist
+    from literate.export.prisma2020 import prisma_2020_checklist
+    from literate.export.strategy import search_strategy, search_strategy_md
+
+    store = _review(tmp_path, "systematic").store
+    note = render_prisma(prisma_2020(store))
+    assert "uploads that matched no imported record" not in note
+    assert "Records identified by other methods (citation searching" in note
+    item6 = {i.item: i for i in prisma_2020_checklist(store).items}["6"].recorded
+    assert "Papers uploaded from the database searches: 3" in item6
+    assert "excluded before upload (screened on the database site): 397" in item6
+    assert "uploaded by hand" not in item6
+    synthesis = Synthesis(
+        overview="An overview.",
+        questions=(QuestionSynthesis(question_id="Q1", summary="A summary."),),
+    )
+    said = "Searched on the databases' own sites: 400 records retrieved (Scopus 340; "
+    assert said in render_report(synthesis, store, PROTOCOL)
+    appendix = search_strategy_md(search_strategy(store))
+    assert "| Retrieved on the databases' own sites (recorded) | 400 |" in appendix
+    assert "| Excluded before upload (screened on the database site) | 397 |" in appendix
+    scoping = _review(tmp_path / "s", "scoping").store
+    selection = {i.number: i for i in prisma_scr_checklist(scoping).items}[14].recorded
+    assert said in selection and "of which 397 were excluded before upload" in selection
+
+
+def test_more_uploads_than_recorded_is_explained_under_the_diagram(tmp_path: Path) -> None:
+    """#1058 R1-4: 3 uploaded, 2 recorded: the note says why nothing was excluded before upload."""
+    text = render_prisma(prisma_2020(_review(tmp_path, "systematic", recorded=(1, 1)).store))
+    assert "More papers were uploaded (3) than the recorded searches retrieved (2)" in text
+
+
+def test_the_reported_identification_carries_the_prisma_2020_gap(tmp_path: Path) -> None:
+    """#1058 R1-3: the texts read the same gap as the diagram."""
+    from literate.core.prisma import reported_identification
+
+    store = _review(tmp_path, "systematic").store
+    assert reported_identification(store).excluded_before_upload == (
+        prisma_2020(store).excluded_before_upload
+    )

@@ -616,6 +616,7 @@ def reported_identification(store: Store) -> Identification:
     return ident.model_copy(
         update={
             "records_from_uploads": flow.records_uploaded,
+            "excluded_before_upload": flow.excluded_before_upload,
             "duplicates_removed": flow.duplicates_removed,
             "records_after_duplicates_removed": ident.records_after_duplicates_removed
             + (flow.records_uploaded - ident.records_from_uploads)
@@ -739,9 +740,28 @@ def render_prisma_2020(counts: Prisma2020) -> str:
             if counts.uploads_from_recorded_searches
             else []
         ),
-        "Records identified by other methods (uploads that matched no imported record, and "
-        "citation searching) were screened on title and abstract like the others, so that column "
-        "also shows records screened and excluded. Records with a final *unsure* at title and "
+        *(
+            [
+                f"More papers were uploaded ({counts.databases_and_registers.records_identified}) "
+                f"than the recorded searches retrieved ({counts.records_from_recorded_searches}): "
+                "some were found another way, so no record is counted as excluded before upload.",
+                "",
+            ]
+            if counts.uploads_from_recorded_searches
+            and counts.excluded_before_upload == 0
+            and counts.records_from_recorded_searches
+            < counts.databases_and_registers.records_identified
+            else []
+        ),
+        (
+            "Records identified by other methods (citation searching, and websites or other "
+            "sources) were screened"
+            if counts.uploads_from_recorded_searches
+            else "Records identified by other methods (uploads that matched no imported record, "
+            "and citation searching) were screened"
+        ),
+        "on title and abstract like the others, so that column also shows records screened and "
+        "excluded. Records with a final *unsure* at title and "
         "abstract went on to full text. Each full-text exclusion has one reason: the first "
         "exclusion criterion that applies, in protocol order, or *other*.",
     ]
@@ -780,3 +800,18 @@ def _recorded_nodes(ident: Identification) -> list[str]:
         "    rec --> ebu",
         "    rec --> up",
     ]
+
+
+def recorded_sentence(ident: Identification) -> str:
+    """The sentence every export adds for searches run on the databases' own sites (#1056), so
+    the report, the appendix and the checklists agree with the flow diagram; ``""`` without
+    any."""
+    if not ident.recorded:
+        return ""
+    total = sum(r.records for r in ident.recorded)
+    each = "; ".join(f"{r.source} {r.records}" for r in ident.recorded)
+    return (
+        f"Searched on the databases' own sites: {total} records retrieved ({each}), of which "
+        f"{ident.excluded_before_upload} were excluded before upload (screened on the database "
+        "site); the papers found were uploaded."
+    )
