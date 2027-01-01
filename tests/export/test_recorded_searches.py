@@ -114,7 +114,7 @@ def test_a_search_recorded_and_imported_is_reported_once(tmp_path: Path) -> None
     text, _ = methods(flow.store)
     assert "- Web of Science, searched on 2027-01-02:" in text
     assert (
-        "70 records" not in text and "- Scopus, searched on [2026-12-01]" in text
+        text.count("70 records") == 1 and "- Scopus, searched on [2026-12-01]" in text
     )  # import reports it
     items = {i.item: i for i in prisma_2020_checklist(flow.store).items}
     assert "1 search(es) run on the databases' own sites" in items["7"].recorded
@@ -140,3 +140,85 @@ def test_the_scoping_checklist_says_an_undated_or_unreadable_recorded_search(
     items = {i.number: i for i in prisma_scr_checklist(broken.store).items}
     assert "The latest query plan could not be read" in items[8].recorded
     assert "The latest query plan could not be read" in items[7].recorded
+
+
+def test_the_prisma_2020_checklist_says_an_unreadable_plan(tmp_path: Path) -> None:
+    """#1052 R1-1: with or without an import, an unreadable plan is said; the items are partly."""
+    from literate.ingest.imports import import_export
+    from tests.ingest.test_imports import FIXTURES, SCOPUS
+    from tests.ingest.test_upload import HUMAN, _to_upload
+
+    alone = ProjectFlow.create(tmp_path / "a", "alone", "Alone", "systematic")
+    alone.store.write_version(QUERY_HELP_KIND, "concepts: [\n")
+    items = {i.item: i for i in prisma_2020_checklist(alone.store).items}
+    assert items["7"].status == "partly"
+    assert "The latest query plan could not be read" in items["7"].recorded
+    assert "no search was imported or recorded" not in items["7"].recorded
+    both = ProjectFlow.create(tmp_path / "b", "both", "Both", "systematic")
+    _to_upload(both)
+    import_export(both, "scopus.ris", (FIXTURES / "scopus.ris").read_bytes(), SCOPUS, by=HUMAN)
+    both.store.write_version(QUERY_HELP_KIND, "concepts: [\n")
+    items = {i.item: i for i in prisma_2020_checklist(both.store).items}
+    for n in ("6", "7"):
+        assert items[n].status == "partly", n
+        assert "The latest query plan could not be read" in items[n].recorded, n
+
+
+def test_a_recorded_count_that_differs_from_the_export_is_stated_and_the_csv_links_them(
+    tmp_path: Path,
+) -> None:
+    """#1052 R1-2, R1-5: 70 recorded, 4 in the Scopus export."""
+    flow = _recorded_and_imported(tmp_path)
+    text, _ = methods(flow.store)
+    assert "in the export; the database reported 70 records retrieved" in text
+    items = {i.item: i for i in prisma_2020_checklist(flow.store).items}
+    assert "Scopus 70 (4 in the export)" in items["6"].recorded
+    rows = search_strategy_csv(search_strategy(flow.store)).splitlines()
+    scopus = [r for r in rows if r.startswith("recorded,") and ",Scopus," in r]
+    assert (
+        len(scopus) == 1 and "also imported: its import row reports it, counted once" in scopus[0]
+    )
+
+
+def test_an_import_whose_records_were_not_merged_is_not_a_match(tmp_path: Path) -> None:
+    """#1052 R1-6: only a merged import reports the recorded search."""
+    from literate.core.models import SearchRun
+
+    flow = ProjectFlow.create(tmp_path, "unmerged", "Unmerged", "systematic")
+    query = "TITLE-ABS-KEY(sleep*)"
+    flow.store.write_search_run(
+        SearchRun(run_id="import-x", database="Scopus", query=query, kind="import")
+    )
+    plan = QueryPlan(
+        protocol_version=1,
+        concepts=(Concept(name="sleep", terms=("sleep*",)),),
+        queries=(PlannedQuery(database="scopus", query=query, retrieved=5),),
+    )
+    flow.store.write_version(QUERY_HELP_KIND, plan_to_yaml(plan))
+    assert [r.imported for r in search_strategy(flow.store).recorded] == [False]
+
+
+def test_the_scoping_checklist_takes_an_imports_date_and_reports_planned_with_recorded(
+    tmp_path: Path,
+) -> None:
+    """#1052 R1-3, R1-4: an import's date counts; failed planned searches are not hidden."""
+    from tests.export.test_checklist import _rewrite, _searched
+
+    flow = _recorded_and_imported(tmp_path / "dated")
+    strategy = search_strategy(flow.store)
+    scopus = next(r for r in strategy.recorded if r.database == "Scopus")
+    assert scopus.searched_on is None and scopus.search_date == date(2026, 12, 1)
+    mixed = _searched(tmp_path / "mixed")
+    _rewrite(mixed, lambda run: run.kind == "full", status="failed", reason="down", hits=0)
+    plan = QueryPlan(
+        protocol_version=1,
+        concepts=(Concept(name="x", terms=("x",)),),
+        queries=(
+            PlannedQuery(database="scopus", query="X", retrieved=3, searched_on=date(2027, 1, 2)),
+        ),
+    )
+    mixed.store.write_version(QUERY_HELP_KIND, plan_to_yaml(plan))
+    items = {i.number: i for i in prisma_scr_checklist(mixed.store).items}
+    assert items[8].status == "partly"
+    assert "planned database searches (0 ran)" in items[8].recorded
+    assert "1 with a date" in items[8].recorded

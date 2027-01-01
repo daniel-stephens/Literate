@@ -277,7 +277,7 @@ def _sources(f: _Facts) -> _Filled:
         parts.append(f"Citation searching added {cited} records (its lookups could not be read).")
     if f.strategy.recorded:
         names = ", ".join(
-            f"{r.database} ({r.searched_on.isoformat() if r.searched_on else 'date not recorded'})"
+            f"{r.database} ({r.search_date.isoformat() if r.search_date else 'date not recorded'})"
             for r in f.strategy.recorded
         )
         parts.append(f"Databases searched on their own sites: {names}.")
@@ -289,7 +289,7 @@ def _sources(f: _Facts) -> _Filled:
     lost = _lost(f)
     if not parts and not lost:
         return _yours("no search results have been approved and merged, and no paper was uploaded.")
-    undated = any(r.searched_on is None for r in f.strategy.recorded)
+    undated = any(r.search_date is None for r in f.strategy.recorded)
     status: Status = "partly" if lost or undated or f.strategy.recorded_unreadable else "reported"
     return status, " ".join([*parts, *lost]), ["search_strategy.md", "search_strategy.csv"]
 
@@ -302,14 +302,14 @@ def _search(f: _Facts) -> _Filled:
     recorded = f.strategy.recorded  # searches the person ran and recorded (#1047, #1051)
     said: list[str] = []
     whole = not lost
-    if ran:
+    if ran or (searches and recorded):
         said.append(
             f"The exact query for each of {len(searches)} planned database searches"
             f" ({len(ran)} ran), with dates, limits and counts."
         )
         whole = whole and len(ran) == len(searches)
     if recorded:
-        dated = sum(1 for r in recorded if r.searched_on)
+        dated = sum(1 for r in recorded if r.search_date)  # an import's date counts (#1051)
         said.append(
             f"The exact query of each of {len(recorded)} database searches run on the "
             f"databases' own sites, with the records each retrieved; {dated} with a date."

@@ -126,6 +126,10 @@ class _Facts(BaseModel):
     amendments: tuple[Amendment, ...]
     imports: tuple[SearchRun, ...]
     recorded: tuple[RecordedSearch, ...] = ()
+    recorded_unreadable: str | None = None
+    recorded_also_imported: tuple[RecordedSearch, ...] = ()
+    """Recorded searches an import reports, whose recorded count differs from its file's."""
+    """Why the latest query-help plan could not be read, when it could not (#1051)."""
     """Searches the person ran on each database's site, with the records retrieved (#1047)."""
     flow: Prisma2020
     screeners: dict[str, tuple[int, int, int, int]]
@@ -183,6 +187,7 @@ def _facts(store: Store) -> _Facts:
     plans = store.list_versions("synthesis_plan")
     certainty = store.list_versions("certainty")
     reports = store.list_versions("report")
+    recorded_found, recorded_unreadable = recorded_searches(store)
     return _Facts(
         meta=store.meta,
         settings=store.settings,
@@ -191,7 +196,11 @@ def _facts(store: Store) -> _Facts:
         amendments=tuple(amendments(store)),
         imports=tuple(r for r in runs if r.kind == "import"),
         # a recorded search whose export was also imported is reported by the import (#1051)
-        recorded=tuple(r for r in recorded_searches(store)[0] if not r.imported),
+        recorded=tuple(r for r in recorded_found if not r.imported),
+        recorded_unreadable=recorded_unreadable,
+        recorded_also_imported=tuple(
+            r for r in recorded_found if r.imported and r.retrieved != r.import_records
+        ),
         flow=prisma_2020(store),
         screeners=screeners,
         unsure_went_on=sum(
@@ -275,6 +284,15 @@ def _sources(f: _Facts) -> _Filled:
         for r in f.recorded
     ]
     text = "Sources searched: " + "; ".join(parts) + "." if parts else ""
+    if f.recorded_also_imported:
+        text += " Records retrieved, as recorded, where the export holds a different number: "
+        text += "; ".join(
+            f"{r.database} {r.retrieved} ({r.import_records} in the export)"
+            for r in f.recorded_also_imported
+        )
+        text += "."
+    if f.recorded_unreadable:
+        text += f" The latest query plan could not be read: {f.recorded_unreadable}."
     flow = f.flow
     if flow.records_uploaded:
         text += f" Papers uploaded by hand that matched no search: {flow.records_uploaded}."
@@ -283,11 +301,19 @@ def _sources(f: _Facts) -> _Filled:
     if not text:
         return _yours("no search export has been imported and no paper was uploaded.")
     dated = all(r.searched_on for r in f.imports) and all(r.searched_on for r in f.recorded)
-    return ("reported" if parts and dated else "partly"), text.strip(), STRATEGY
+    whole = parts and dated and not f.recorded_unreadable
+    return ("reported" if whole else "partly"), text.strip(), STRATEGY
 
 
 def _search(f: _Facts) -> _Filled:
+    lost = (
+        [f"The latest query plan could not be read: {f.recorded_unreadable}."]
+        if f.recorded_unreadable
+        else []
+    )
     if not f.imports and not f.recorded:
+        if lost:
+            return "partly", lost[0], STRATEGY
         return _yours("no search was imported or recorded, so no search strategy is on record.")
     full = [r for r in f.imports if r.query.strip() and r.searched_on]
     dated = [r for r in f.recorded if r.searched_on]
@@ -302,8 +328,8 @@ def _search(f: _Facts) -> _Filled:
             f"The exact query of {len(f.recorded)} search(es) run on the databases' own sites, "
             f"with the records each retrieved; {len(dated)} with a date."
         )
-    whole = len(full) == len(f.imports) and len(dated) == len(f.recorded)
-    return ("reported" if whole else "partly"), " ".join(said), STRATEGY
+    whole = len(full) == len(f.imports) and len(dated) == len(f.recorded) and not lost
+    return ("reported" if whole else "partly"), " ".join([*said, *lost]), STRATEGY
 
 
 def _selection(f: _Facts) -> _Filled:

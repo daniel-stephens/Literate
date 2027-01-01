@@ -13,6 +13,8 @@ from datetime import date
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.databases import DATABASES
+from literate.core.flow import PAPERS_MERGED
+from literate.core.prisma import IMPORT_RUN
 from literate.core.queryplan import QUERY_HELP_KIND, QueryPlanError, plan_from_yaml
 from literate.core.store import CorruptProjectError, UnknownRecordError
 from literate.core.store_api import Store
@@ -32,24 +34,44 @@ class RecordedSearch(BaseModel):
     version: int
     """The query-help plan version it was read from."""
     imported: bool = False
-    """The person also imported this search's export (same database and query, #1051): the
-    import reports it, so the methods and the PRISMA 2020 items count it once."""
+    """The person also imported this search's export and its records were merged (same database
+    and query, #1051): the import reports it, so the methods and the PRISMA 2020 items count it
+    once."""
+    import_searched_on: date | None = None
+    """The date given with that import, when there is one."""
+    import_records: int | None = None
+    """The records in that import's file, when known: it may differ from ``retrieved`` (an export
+    capped below the hit count, for one)."""
+
+    @property
+    def search_date(self) -> date | None:
+        """The search date, from the recorded result or else from its import."""
+        return self.searched_on or self.import_searched_on
 
 
 def _key(database: str, query: str) -> tuple[str, str]:
     return database.strip().lower(), " ".join(query.split())
 
 
-def _imported(store: Store) -> set[tuple[str, str]]:
-    """The (database, query) of every imported export, as :func:`_key` compares them."""
-    found: set[tuple[str, str]] = set()
+def _imported(store: Store) -> dict[tuple[str, str], tuple[date | None, int | None]]:
+    """Each merged import's (database, query), as :func:`_key` compares them, with its date and
+    the records in its file. An import whose records were never merged does not count: the
+    appendix does not list it either."""
+    merged = {
+        e.data.get(IMPORT_RUN)
+        for e in store.read("events")
+        if e.kind == PAPERS_MERGED and isinstance(e.data.get(IMPORT_RUN), str)
+    }
+    found: dict[tuple[str, str], tuple[date | None, int | None]] = {}
     for run_id in store.list_search_runs():
+        if run_id not in merged:
+            continue
         try:
             run = store.read_search_run(run_id)
         except (UnknownRecordError, CorruptProjectError):
             continue
         if run.kind == "import":
-            found.add(_key(run.database, run.query))
+            found.setdefault(_key(run.database, run.query), (run.searched_on, run.records_in_file))
     return found
 
 
@@ -64,20 +86,23 @@ def recorded_searches(store: Store) -> tuple[tuple[RecordedSearch, ...], str | N
     if latest is None or plan is None:
         return (), None
     imported = _imported(store)
-    found = tuple(
-        RecordedSearch(
-            database=DATABASES[q.database].label if q.database in DATABASES else q.database,
-            query=q.query,
-            retrieved=q.retrieved,
-            searched_on=q.searched_on,
-            recorded_by=q.recorded_by,
-            version=latest[0],
-            imported=_key(
-                DATABASES[q.database].label if q.database in DATABASES else q.database, q.query
+    found = []
+    for q in plan.queries:
+        if q.retrieved is None:
+            continue
+        label = DATABASES[q.database].label if q.database in DATABASES else q.database
+        match = imported.get(_key(label, q.query))
+        found.append(
+            RecordedSearch(
+                database=label,
+                query=q.query,
+                retrieved=q.retrieved,
+                searched_on=q.searched_on,
+                recorded_by=q.recorded_by,
+                version=latest[0],
+                imported=match is not None,
+                import_searched_on=match[0] if match else None,
+                import_records=match[1] if match else None,
             )
-            in imported,
         )
-        for q in plan.queries
-        if q.retrieved is not None
-    )
-    return found, None
+    return tuple(found), None
