@@ -367,6 +367,13 @@ Ollama the test says so. Server defaults: `LITERATE_LOCAL_BASE_URL`, `LITERATE_L
 `LITERATE_LOCAL_API_KEY` if the server wants one (sent only to the default address, never to
 an address typed in on the page).
 
+On a server that runs only on people's own models (`LITERATE_SERVER_MODELS=off`), **Change…** shows
+only your model connections: **Add a connection…** adds one there, with your own key, and chooses it,
+and **Test connection** asks its provider for its models with that key, at no cost. The header's
+**Model connections** dialog tests each connection as soon as it is saved, and has a **Test** button
+for each. The model server must be reachable from Literate's server: `localhost` is the server itself,
+not your computer.
+
 The Gather page is the upload step: add your PDFs and approve the library (the search and
 citation-searching steps were taken out, #973, and the database connectors with them, #974).
 At Upload, **Import a database export** takes the export of a search you ran yourself (RIS, PubMed

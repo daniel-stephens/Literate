@@ -60,15 +60,19 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   const [deleting, setDeleting] = useState<ModelConnection | null>(null);
   const [busy, setBusy] = useState(false);
   const [tests, setTests] = useState<Record<number, Tested>>({}); // each connection's last test (#1043)
+  const tickets = useRef<Record<number, number>>({}); // only a connection's newest test is shown
 
   /** Ask the provider for its models with the connection's own key; spends no tokens. */
   async function test(id: number) {
+    const ticket = (tickets.current[id] ?? 0) + 1;
+    tickets.current[id] = ticket;
+    const mine = () => tickets.current[id] === ticket; // a newer test (after an edit) wins
     setTests((now) => ({ ...now, [id]: { checking: true } }));
     try {
       const check = await api.checkConnection(id);
-      setTests((now) => ({ ...now, [id]: { checking: false, check } }));
+      if (mine()) setTests((now) => ({ ...now, [id]: { checking: false, check } }));
     } catch (err) {
-      setTests((now) => ({ ...now, [id]: { checking: false, error: message(err) } }));
+      if (mine()) setTests((now) => ({ ...now, [id]: { checking: false, error: message(err) } }));
     }
   }
 

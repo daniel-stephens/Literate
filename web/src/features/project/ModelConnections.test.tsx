@@ -78,9 +78,12 @@ async function openDialog() {
   return screen.findByRole("dialog", { name: "Model connections" });
 }
 
+const CONNECTED = provider;
+
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
   checked = [];
+  provider = CONNECTED;
 });
 
 afterEach(() => {
@@ -226,5 +229,30 @@ describe("Model connections", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Test Lab OpenAI" }));
     expect(await within(dialog).findByText("Not connected: the provider refused the key (HTTP 401)")).toBeInTheDocument();
     expect(checked).toEqual(["/api/connections/1/check"]);
+  });
+
+  it("shows only the newest test when an older one answers late (#1044 R1-4)", async () => {
+    serve([LAB]);
+    const served = vi.mocked(fetch).getMockImplementation()!;
+    let releaseFirst: () => void = () => {};
+    const first = new Promise<void>((resolve) => (releaseFirst = resolve));
+    let calls = 0;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/check") && (calls += 1) === 1) {
+        await first; // the first test is slow, and fails
+        return new Response(JSON.stringify({ ...provider, active: false, reason: "timed out" }), { status: 200 });
+      }
+      return served(url, init);
+    });
+    render(<ModelConnectionsButton />);
+    const dialog = await openDialog();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Test Lab OpenAI" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Edit Lab OpenAI" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText(/Connected in 85 ms/)).toBeInTheDocument();
+    releaseFirst();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(dialog).queryByText(/timed out/)).toBeNull();
+    expect(within(dialog).getByText(/Connected in 85 ms/)).toBeInTheDocument();
   });
 });

@@ -256,7 +256,9 @@ def check_with_key(
     """
     if kind == "anthropic":
         headers = {"x-api-key": key or "", "anthropic-version": "2023-06-01"}
-        return _list_models("anthropic", ANTHROPIC_MODELS_URL, headers, model, transport, None)
+        # the list is paged (20 a page by default): ask for the largest page (#1044 R1-1)
+        url = f"{ANTHROPIC_MODELS_URL}?limit=1000"
+        return _list_models("anthropic", url, headers, model, transport, None)
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     if kind == "openai":
         return _list_models("openai", f"{OPENAI_BASE_URL}/models", headers, model, transport, None)
@@ -299,6 +301,9 @@ def _list_models(
     except httpx2.HTTPError as exc:
         reason = f"cannot reach {url}: {type(exc).__name__}"
         return _llm_result(name, False, reason, model, base_url=base_url, started=started)
+    except UnicodeEncodeError:  # a key pasted with a curly quote or a dash (#1044 R1-3)
+        reason = "the key contains a character that cannot be sent: type or paste it again"
+        return _llm_result(name, False, reason, model, base_url=base_url, started=started)
     if response.status_code in (401, 403):
         reason = f"the provider refused the key (HTTP {response.status_code})"
         return _llm_result(name, False, reason, model, base_url=base_url, started=started)
@@ -310,8 +315,11 @@ def _list_models(
     except (ValueError, AttributeError, TypeError, KeyError):
         reason = f"{url} did not answer with a model list"
         return _llm_result(name, False, reason, model, base_url=base_url, started=started)
-    models = sorted(listed)[:200]
-    return _llm_result(name, True, None, model, models=models, base_url=base_url, started=started)
+    answer = _llm_result(name, True, None, model, models=listed, base_url=base_url, started=started)
+    # whether the model is listed is read from the whole list; only the list answered is cut
+    # (#1044 R1-1: a gateway such as OpenRouter lists far more than 200)
+    answer["models"] = sorted(listed)[:200]
+    return answer
 
 
 def _llm_result(

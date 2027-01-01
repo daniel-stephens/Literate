@@ -591,3 +591,16 @@ describe("LlmConnection: adding and testing a model connection in the dialog (#1
     expect(within(dialog).getByRole("button", { name: "Add a connection…" })).toBeInTheDocument();
   });
 });
+
+describe("LlmConnection: focus after the inline form (#1044 R1-5)", () => {
+  it("puts focus on the connection choice when adding is cancelled", async () => {
+    stub(DEFAULT_CONFIG, () => answer(), OWN_ONLY);
+    render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = await screen.findByRole("dialog", { name: "LLM connection" });
+    await within(dialog).findByRole("option", { name: "Lab server · llama3.1 (yours)" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add a connection…" }));
+    await userEvent.click(within(within(dialog).getByRole("form")).getByRole("button", { name: "Cancel" }));
+    expect(within(dialog).getByRole("combobox", { name: "Model connection" })).toHaveFocus();
+  });
+});

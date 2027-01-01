@@ -264,6 +264,12 @@ function LlmModal({
   const [addChoice, setAdding] = useState<boolean | null>(null);
   const adding = addChoice ?? (owner && ownOnly && loaded && mine.length === 0 && config.connection == null);
   const testable = connection !== null && mine.some((c) => c.id === connection); // the owner's own
+  const wasAdding = useRef(adding);
+  useEffect(() => {
+    // the form's buttons are gone once it closes: focus the choice, so focus stays in the dialog
+    if (wasAdding.current && !adding) first.current?.focus();
+    wasAdding.current = adding;
+  }, [adding]);
 
   useEffect(() => {
     first.current?.focus();

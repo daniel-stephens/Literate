@@ -362,3 +362,47 @@ def test_only_the_owner_checks_a_connection_and_a_moved_address_is_refused(
     refused = client.post(f"connections/{made['id']}/check")
     assert refused.status_code == 422 and "link-local" in refused.json()["detail"]
     assert seen == []  # the provider was never called
+
+
+def test_an_anthropic_connection_is_checked_with_its_own_key_in_its_header(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1044 R1-2: Anthropic takes the key as ``x-api-key`` at its own URL, a page of 1,000."""
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    claude = {"name": "Lab Claude", "kind": "anthropic", "model": "gpt-4.1", "api_key": KEY}
+    made = _create(client, claude)
+    answer = client.post(f"connections/{made['id']}/check")
+    assert answer.json()["active"] and answer.json()["model_listed"]
+    assert KEY not in answer.text
+    assert str(seen[0].url) == "https://api.anthropic.com/v1/models?limit=1000"
+    assert seen[0].headers["x-api-key"] == KEY and "Authorization" not in seen[0].headers
+
+
+def test_a_long_model_list_still_finds_the_model(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1044 R1-1: a gateway listing 500 models, the chosen one sorted last."""
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        ids = [f"vendor/model-{n:03d}" for n in range(499)] + ["zz/llama3.1"]
+        return httpx2.Response(200, json={"data": [{"id": i} for i in ids]})
+
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", httpx2.MockTransport(handle))
+    made = _create(
+        client, {**OLLAMA, "base_url": "https://api.lab.example.org/v1", "model": "zz/llama3.1"}
+    )
+    result = client.post(f"connections/{made['id']}/check").json()
+    assert result["model_listed"] is True and len(result["models"]) == 200
+
+
+def test_a_key_that_cannot_be_sent_is_said_not_a_server_error(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1044 R1-3: a key pasted with a curly quote cannot go in a header."""
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    made = _create(client, {**OPENAI, "api_key": "sk-pasted\u2019-from-a-document-1234"})
+    answer = client.post(f"connections/{made['id']}/check")
+    assert answer.status_code == 200
+    assert "cannot be sent" in answer.json()["reason"] and not answer.json()["active"]
