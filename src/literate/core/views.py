@@ -221,7 +221,8 @@ def _show_search(store: Store, out: View) -> None:
         out.fact(
             "version",
             None,
-            "nothing to show: no query plan (searching the databases was taken out, #973)",
+            "nothing to show: no query plan of the old search step; the queries are in query "
+            "help (#973)",
         )
         _show_identification(store, out)  # a project with no plan file left still has its counts
         return
@@ -289,7 +290,7 @@ def _show_snowball(store: Store, out: View) -> None:
         out.fact(
             "version",
             None,
-            "nothing to show: no snowball draft (citation searching was taken out, #973)",
+            "nothing to show: no snowball draft (citation searching is not a step any more, #973)",
         )
         return
     version, text = latest

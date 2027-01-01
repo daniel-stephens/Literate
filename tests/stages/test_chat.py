@@ -384,3 +384,12 @@ def test_the_chat_reads_the_persons_documents(flow: ProjectFlow, tracker: CostTr
     assert "# The person's own documents\n## notes.txt\nOnly studies after 2020." in (
         runtime.tasks[0].system
     )
+
+
+def test_the_chat_explains_gathering_as_query_help_and_never_as_search_switched_off() -> None:
+    """Owner feedback (2027-01-01): the agents told people the databases were switched off."""
+    from literate.stages.chat import SYSTEM_PROMPT
+
+    assert "Boolean query for each database" in SYSTEM_PROMPT
+    assert "records under the query" in SYSTEM_PROMPT and "(Import results)" in SYSTEM_PROMPT
+    assert "Never say" in SYSTEM_PROMPT and "switched off" in SYSTEM_PROMPT

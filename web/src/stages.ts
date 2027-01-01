@@ -236,7 +236,7 @@ function synthesisStep(status: ProjectStatus): NextStep {
 const LATER: Record<string, string> = {
   project: "The review's rules: who reviews, what a person must check, and the reporting checklist.",
   scoping: "You and the agent write the protocol: the review question, the questions to answer from each paper, and what to include or exclude.",
-  gather: "Papers come in by upload: the PDFs you add.",
+  gather: "The agent drafts keywords and a Boolean query for each database you pick; you run them on each database's site, record how many records each returned, import each export and upload the papers you found.",
   filter: "Each paper is included or excluded against the criteria you approved, with the criterion and the reason. The agent is checked against your own labels first.",
   review: "Each included paper is answered question by question, with a quote and a page number that are checked against the paper.",
   appraisal: "Each included study's quality is judged criterion by criterion with a published checklist; you confirm or override every judgement.",
@@ -360,14 +360,14 @@ function gatherStep(status: ProjectStatus): NextStep {
           tone: "you",
         }
       : {
-          title: "Add your PDFs",
-          body: "Upload the papers for this review below. Papers come in by upload only.",
+          title: "Search the databases, then add your PDFs",
+          body: "Ask the agent for keywords and a query for each database under Search queries, run them on each database's site and record under each query how many records it returned. Then import each database's export and upload the PDFs you found below.",
           tone: "you",
         };
   }
   return {
-    title: "Searching is switched off",
-    body: "Papers come in by upload only. Go back to Upload on this page and approve the library again to move on to screening.",
+    title: "Go back to Upload",
+    body: "This review stopped at a step Literate no longer has. Go back to Upload on this page and approve the library again to move on to screening.",
     tone: "problem",
   };
 }

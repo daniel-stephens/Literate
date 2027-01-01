@@ -1,0 +1,1 @@
+- **Changed:** nothing in Literate says any more that searching or the databases are switched off. The Gather page starts with Search queries (the agent drafts keywords and a Boolean query per database; the person runs them and uploads the papers found), and the project chat explains gathering that way.

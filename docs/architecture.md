@@ -1332,7 +1332,7 @@ hand and the keyboard for both views; the open form is `StudyReview`'s, and hold
 
 ### The Search queries panel (#963)
 
-`web/src/features/gather/SearchQueries.tsx`, on the Gather page between Upload and Database exports, asks
+`web/src/features/gather/SearchQueries.tsx`, first on the Gather page, above Upload and Database exports (#1046), asks
 the agent for one query per database picked (query help, #958); the person runs them. Databases, their
 syntax and their export notes come from the server's answer only. "Import results" passes the query and
 the database to the import form (`ImportExport.tsx`). It follows the running draft, whoever started it, and

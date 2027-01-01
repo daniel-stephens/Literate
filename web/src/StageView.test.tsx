@@ -298,7 +298,7 @@ describe("StageView", () => {
     }
   });
 
-  it("says Gather is upload-only when it is opened from another stage while searching is off", async () => {
+  it("says what Gather does when it is opened from another stage", async () => {
     mockApi((_method, path) => {
       if (path === "/projects/demo") return [200, status({ checkpoint: "filter", status: "not_started", search: false })];
       return [200, { slug: "demo", checkpoint: "filter" }];
@@ -306,7 +306,7 @@ describe("StageView", () => {
     const user = userEvent.setup();
     render(<StageView slug="demo" person="dana" />);
     await user.click(await screen.findByRole("button", { name: "Gather" }));
-    expect(await screen.findByText(/Papers come in by upload: the PDFs you add/)).toBeInTheDocument();
+    expect(await screen.findByText(/The agent drafts keywords and a Boolean query for each database you pick/)).toBeInTheDocument();
   });
 
   it("offers the criteria trial only while a scoping draft awaits review (H7-2b)", async () => {

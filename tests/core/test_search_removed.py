@@ -63,8 +63,8 @@ def test_approving_upload_skips_search_and_snowball(flow: ProjectFlow) -> None:
 
 
 def test_the_reason_tells_the_person_what_to_do_instead() -> None:
-    assert "taken out" in SEARCH_REMOVED and "query help" in SEARCH_REMOVED
-    assert "import its export" in SEARCH_REMOVED
+    assert "query help" in SEARCH_REMOVED and "switched off" not in SEARCH_REMOVED
+    assert "imports its export" in SEARCH_REMOVED and "gather.upload" in SEARCH_REMOVED
 
 
 def test_an_empty_library_is_refused_at_the_approval(flow: ProjectFlow) -> None:
@@ -115,7 +115,9 @@ def test_a_failed_skip_is_recorded_and_the_upload_approval_stands(
 
 @pytest.mark.parametrize("checkpoint", ["gather.search", "gather.snowball"])
 def test_search_steps_are_refused_with_the_reason(checkpoint: str) -> None:
-    with pytest.raises(TransitionError, match=f"cannot run {checkpoint}: searching the databases"):
+    with pytest.raises(
+        TransitionError, match=f"cannot run {checkpoint}: the person searches the databases"
+    ):
         require_searching(checkpoint)
 
 
