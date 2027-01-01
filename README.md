@@ -371,7 +371,10 @@ On a server that runs only on people's own models (`LITERATE_SERVER_MODELS=off`)
 only your model connections: **Add a connection…** adds one there, with your own key, and chooses it,
 and **Test connection** asks its provider for its models with that key, at no cost. The header's
 **Model connections** dialog tests each connection as soon as it is saved, and has a **Test** button
-for each. The model server must be reachable from Literate's server: `localhost` is the server itself,
+for each. In the connection form, once the provider and key are given, **Model** becomes a dropdown
+of the models that key can use, asked of the provider at no cost. For OpenAI, models that cannot
+chat are left out. Editing a saved connection lists its models at once, so changing the model is
+one pick, and **Type another model…** still takes any name. The model server must be reachable from Literate's server: `localhost` is the server itself,
 not your computer.
 
 The Gather page is the upload step: add your PDFs and approve the library (the search and
