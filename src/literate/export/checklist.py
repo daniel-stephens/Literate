@@ -275,6 +275,12 @@ def _sources(f: _Facts) -> _Filled:
         parts.append(f"Citation searching in {', '.join(lookups)} ({rounds} round(s)).")
     elif cited:
         parts.append(f"Citation searching added {cited} records (its lookups could not be read).")
+    if f.strategy.recorded:
+        names = ", ".join(
+            f"{r.database} ({r.searched_on.isoformat() if r.searched_on else 'date not recorded'})"
+            for r in f.strategy.recorded
+        )
+        parts.append(f"Databases searched on their own sites: {names}.")
     uploads = f.strategy.identification.records_from_uploads
     if uploads:
         parts.append(f"Papers uploaded by hand: {uploads}.")
@@ -290,6 +296,12 @@ def _search(f: _Facts) -> _Filled:
     ran = [s for s in searches if s.status == "ok"]
     lost = _lost(f)
     files = ["search_strategy.md", "search_strategy.csv"]
+    recorded = f.strategy.recorded
+    if recorded and not searches:  # searches the person ran and recorded (#1047)
+        text = f"The exact query of each of {len(recorded)} database searches, run on the "
+        text += "databases' own sites, with the date and the records each retrieved."
+        dated = all(r.searched_on for r in recorded)
+        return ("reported" if dated and not lost else "partly"), " ".join([text, *lost]), files
     if not ran:
         if lost:
             return "partly", " ".join(lost), files

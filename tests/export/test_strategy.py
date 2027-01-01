@@ -248,7 +248,7 @@ def test_without_any_search_it_says_so(tmp_path: Path) -> None:
     strategy = search_strategy(fresh.store)
     assert strategy.plans == () and strategy.citation_searches == ()
     md = search_strategy_md(strategy)
-    assert "No database search was run" in md and "Papers uploaded by hand: 0." in md
+    assert "No database search was recorded." in md and "Papers uploaded by hand: 0." in md
 
 
 def test_a_run_written_before_limits_were_recorded_says_so(tmp_path: Path) -> None:
@@ -419,3 +419,51 @@ def test_counts_of_one_read_in_the_singular(tmp_path: Path) -> None:
     (plan,) = search_strategy(flow.store).plans
     md = "\n".join(_plan_md(plan.model_copy(update={"seeds": 1, "missed_seeds": ()})))
     assert "Seed check: 1 known paper," in md
+
+
+def test_searches_the_person_ran_are_listed_with_the_records_they_retrieved(
+    tmp_path: Path,
+) -> None:
+    """#1047: the latest query-help plan's queries with a recorded result are in the appendix
+    and the CSV; a query not yet run is not."""
+    from datetime import date
+
+    from literate.core.queryplan import (
+        QUERY_HELP_KIND,
+        Concept,
+        PlannedQuery,
+        QueryPlan,
+        plan_to_yaml,
+    )
+    from literate.export.strategy import search_strategy_csv
+
+    fresh = ProjectFlow.create(tmp_path, "ran", "Ran", "scoping")
+    plan = QueryPlan(
+        protocol_version=1,
+        concepts=(Concept(name="sleep", terms=("sleep*",)),),
+        queries=(
+            PlannedQuery(
+                database="scopus",
+                query="TITLE-ABS-KEY(sleep*)",
+                retrieved=340,
+                searched_on=date(2027, 1, 2),
+                recorded_by="dana",
+            ),
+            PlannedQuery(database="web_of_science", query="TS=(sleep*)", retrieved=120),
+            PlannedQuery(database="openalex", query="sleep"),  # not run yet
+        ),
+    )
+    fresh.store.write_version(QUERY_HELP_KIND, plan_to_yaml(plan))
+    strategy = search_strategy(fresh.store)
+    assert [(r.database, r.retrieved) for r in strategy.recorded] == [
+        ("Scopus", 340),
+        ("Web of Science", 120),
+    ]
+    md = search_strategy_md(strategy)
+    assert "### Scopus" in md and "| Date of search | 2027-01-02 |" in md
+    assert "```\nTITLE-ABS-KEY(sleep*)\n```" in md and "| Recorded by | dana |" in md
+    assert "### Web of Science" in md and "| Date of search | not recorded |" in md
+    assert "Records retrieved in all: 460." in md
+    assert "No database search was recorded" not in md and "openalex" not in md.lower()
+    csv = search_strategy_csv(strategy)
+    assert "recorded,,,Scopus,TITLE-ABS-KEY(sleep*),2027-01-02,recorded,,340" in csv

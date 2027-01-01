@@ -478,7 +478,16 @@ export interface UploadResult {
 export interface QueryPlan {
   protocol_version: number;
   concepts: { name: string; terms: string[] }[];
-  queries: { database: string; query: string; rationale: string | null }[];
+  queries: {
+    database: string;
+    query: string;
+    rationale: string | null;
+    /** Records the database returned when the person ran the query on its site (#1047). */
+    retrieved?: number | null;
+    /** When they ran it (YYYY-MM-DD), and who recorded it (#1047). */
+    searched_on?: string | null;
+    recorded_by?: string | null;
+  }[];
   notes: string | null;
   /** What the queries leave out, as the query agent sees it (H13-1); absent in older plans. */
   perspectives?: { kind: "field" | "synonyms" | "opposing" | "other"; name: string; why: string; terms: string[] }[];
@@ -579,6 +588,8 @@ export interface PlanEdit {
   remove: { database: string; query: string }[];
   /** The whole list of concepts with their keywords, when they changed. */
   concepts?: { name: string; terms: string[] }[];
+  /** What running a query on its database's site gave (#1047); null clears a value. */
+  results?: { database: string; query: string; retrieved: number | null; searched_on: string | null }[];
 }
 
 export interface PricedModel {

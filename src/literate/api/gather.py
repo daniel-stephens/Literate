@@ -71,6 +71,17 @@ class QueryEdit(BaseModel):
     add: bool = False
 
 
+class QueryResult(BaseModel):
+    """What running a query on the database's own site gave, as the person records it (#1047):
+    the query named by its database and text, how many records it returned and when; ``null``
+    clears a value."""
+
+    database: str
+    query: str
+    retrieved: int | None = Field(default=None, ge=0)
+    searched_on: date | None = None
+
+
 class QueryRemoval(BaseModel):
     """A query of the plan to take out, named by its database and text."""
 
@@ -94,6 +105,8 @@ class PlanEdit(HumanAction):
     queries: list[QueryEdit] = Field(default_factory=list)
     remove: list[QueryRemoval] = Field(default_factory=list)
     concepts: list[ConceptEdit] | None = None
+    results: list[QueryResult] = Field(default_factory=list)
+    """Each run query's records retrieved and date (#1047); query help only."""
 
 
 class GapDecisionIn(HumanAction):

@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Annotated, Any, Literal
+from datetime import date
+from typing import Annotated, Any, Final, Literal
 
 import jsonschema
 import yaml
@@ -35,6 +36,10 @@ MAX_PERSPECTIVES = 8
 MAX_QUERIES_PER_DATABASE = 5
 """Most queries a plan holds on one database: the agent's and the person's own."""
 MAX_QUERY = 1000
+QUERY_HELP_KIND: Final = "query_help"
+"""The store's document kind of a query-help plan (#958)."""
+MAX_RETRIEVED = 100_000_000
+"""Most records a person may record for one query."""
 MAX_TEXT = 1000
 _NOT_BLANK = r"\S"
 _ERROR_CHARS = 300
@@ -105,6 +110,14 @@ class PlannedQuery(_Frozen):
     by: str | None = None
     """The person who added or last edited this query; ``None`` for one the agent drafted. A
     person's own query is kept as it is when the agent drafts the plan again (#595)."""
+    retrieved: int | None = Field(default=None, ge=0, le=MAX_RETRIEVED)
+    """How many records the database returned when the person ran the query on its site, as
+    they recorded it (#1047); ``None`` until they do. A query with a result is kept as it is
+    when the agent drafts again: it is a search that was run."""
+    searched_on: date | None = None
+    """When the person ran it, as they recorded it (#1047)."""
+    recorded_by: str | None = None
+    """Who recorded ``retrieved`` and ``searched_on`` (#1047)."""
 
     @model_validator(mode="after")
     def _known_database(self) -> PlannedQuery:
@@ -272,12 +285,14 @@ send a repeated database back for correction (query help's output rules, #960), 
 
 
 def own_queries(plan: QueryPlan) -> list[PlannedQuery]:
-    """The queries of ``plan`` a person added or edited: those with ``by``, and, in a plan stored
-    before that field (#595), those whose rationale says so."""
+    """The queries of ``plan`` a person added or edited or ran: those with ``by`` or a recorded
+    result (#1047), and, in a plan stored before ``by`` (#595), those whose rationale says so."""
     return [
         q
         for q in plan.queries
-        if q.by is not None or (q.rationale or "").startswith(("Added by ", "Edited by "))
+        if q.by is not None
+        or q.retrieved is not None
+        or (q.rationale or "").startswith(("Added by ", "Edited by "))
     ]
 
 

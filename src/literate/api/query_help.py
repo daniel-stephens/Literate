@@ -53,8 +53,8 @@ from literate.stages.query_help import (
 )
 
 NOT_RUN_HERE = (
-    "No query is run here: run each one in its database yourself, then bring the results in as "
-    "its export note says."
+    "No query is run here: run each one on its database's own site, record how many records it "
+    "returned under it, then upload the papers you found."
 )
 """Said with every plan: query help writes queries; it never checks them in a database."""
 
@@ -204,6 +204,7 @@ def save(ctx: ApiContext, slug: str, body: QueryHelpEdit) -> dict[str, Any]:
                 concepts=None
                 if body.concepts is None
                 else [(c.name, c.terms) for c in body.concepts],
+                results=[(r.database, r.query, r.retrieved, r.searched_on) for r in body.results],
             )
         except (ApprovalError, QueryPlanError) as exc:
             raise InputError(str(exc)) from exc

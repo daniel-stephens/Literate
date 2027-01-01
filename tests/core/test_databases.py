@@ -83,4 +83,4 @@ def test_the_route_bodies() -> None:
     assert edit.base_version == 2 and edit.remove == []
     view = QueryHelpView(databases=list(DATABASES.values()), plan=None, can_write=True)
     said = view.model_dump(mode="json")["not_run_here"]
-    assert said.startswith("No query is run here") and "export note" in said
+    assert said.startswith("No query is run here") and "record how many records" in said

@@ -1,7 +1,9 @@
 """The search-strategy appendix: how the papers were found, from the search log (H4-7).
 
 A scoping review reports its information sources and full search strategy (PRISMA-ScR items 7 and
-8; PRISMA-S) so a reader can repeat the search. Nothing here is typed by a person or a model:
+8; PRISMA-S) so a reader can repeat the search. Nothing here is written by a model, and only the
+searches a person ran on a database's own site carry what they typed (the records retrieved and
+the date):
 
 - each plan whose results were merged into the library (the first ``papers.merged`` of a
   ``plan_version``, as :func:`~literate.core.prisma.identification` counts them) comes from its
@@ -11,6 +13,9 @@ A scoping review reports its information sources and full search strategy (PRISM
 - each imported database export (H8-2) comes from its import run: source, platform, source type,
   query, date of search, limits, filters, file and SHA-256, and hits, as PRISMA-S items 1-3, 8, 9
   and 13 ask (Rethlefsen et al., Syst Rev 2021;10:39);
+- each search the person ran on a database's own site with a query-help query, with the records it
+  retrieved and the date, as they recorded them (#1047,
+  :func:`~literate.core.recorded.recorded_searches`);
 - the upload and deduplication counts are
   :func:`~literate.core.prisma.reported_identification`'s, so they match ``prisma.json`` in a
   review with the PRISMA 2020 flow too (H9-2).
@@ -18,7 +23,8 @@ A scoping review reports its information sources and full search strategy (PRISM
 :func:`search_strategy_md` is the appendix for the paper; :func:`search_strategy_csv` has its
 searches by row: one per database search, one per plan whose file is missing, one per
 snowball round (papers added, and why its draft or runs could not be read), one per citation source
-and direction, one per imported export, and one for uploads. Only the Markdown has the concepts,
+and direction, one per imported export, one per recorded search (``recorded``), and one for
+uploads. Only the Markdown has the concepts,
 the seed check, the results approver, the seed-paper, candidate, shown and selected counts, the
 deduplication counts and the limits of the search.
 """
@@ -29,6 +35,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import date, datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -57,6 +64,7 @@ from literate.core.queryplan import (
     plan_from_yaml,
     query_key,
 )
+from literate.core.recorded import RecordedSearch, recorded_searches
 from literate.core.snowball import SnowballError, draft_from_yaml
 from literate.core.store import CorruptProjectError, UnknownRecordError
 from literate.core.store_api import Store
@@ -87,7 +95,9 @@ STRATEGY_COLUMNS = (
 )
 """The CSV's columns. ``source`` is ``database``, ``plan`` (a plan whose file is missing),
 ``snowball`` (a round: papers added in ``records``), ``references`` or ``citations`` (citation
-searching), ``import`` (an imported database export) or ``upload``; ``version`` is the plan's or the
+searching), ``import`` (an imported database export), ``recorded`` (a query the person ran on the
+database's site, with the records retrieved they recorded, #1047; ``approved_by`` is who recorded
+it) or ``upload``; ``version`` is the plan's or the
 snowball round's. ``approved_by`` is who approved the queries on ``plan`` and ``database`` rows, who
 approved the selection on ``snowball``, ``references`` and ``citations`` rows, and who imported the
 file on ``import`` rows. The last six columns are filled on ``import`` rows only; there
@@ -222,6 +232,10 @@ class SearchStrategy(_Frozen):
     """Uploaded PDFs that became the full text of an imported record (``ingest.attached``)."""
     gaps: GapReport | None = None
     """The latest gap analysis of the library and what the person decided (H13-2)."""
+    recorded: tuple[RecordedSearch, ...] = ()
+    """Queries run on each database's own site, with the records each returned (#1047)."""
+    recorded_unreadable: str | None = None
+    """Why the latest query-help plan could not be read; ``recorded`` is then empty."""
 
 
 def _gap_report(store: Store) -> GapReport | None:
@@ -296,7 +310,14 @@ def search_strategy(store: Store) -> SearchStrategy:
         imports=_imports(store, events),
         uploads_attached=sum(1 for e in events if e.kind == INGEST_ATTACHED),
         gaps=_gap_report(store),
+        **_recorded(store),
     )
+
+
+def _recorded(store: Store) -> dict[str, Any]:
+    """The recorded searches (#1047) as :class:`SearchStrategy` fields."""
+    found, unreadable = recorded_searches(store)
+    return {"recorded": found, "recorded_unreadable": unreadable}
 
 
 def _imports(store: Store, events: list[Event]) -> tuple[ImportSearch, ...]:
@@ -524,17 +545,44 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
     out = [
         "# Search strategy",
         "",
-        "Written from the project's search log (`searches/` and `events.jsonl`); nothing in it "
-        "was typed in. Times are UTC.",
+        "Written from the project's search log (`searches/` and `events.jsonl`). The searches a "
+        "person ran on a database's own site, and the records each retrieved, are as they "
+        "recorded them; everything else was logged as it happened. Times are UTC.",
         "",
         "## Database searches",
         "",
     ]
-    if not strategy.plans:
+    if strategy.recorded:
         out += [
-            "No database search was run: no query plan's results were added to the library.",
+            "Queries the query agent drafted with the person, who ran each on the database's own "
+            "site and recorded the records it retrieved:",
             "",
         ]
+        for r in strategy.recorded:  # the query in a fence: it may span lines or hold a | (#1048)
+            out += [
+                f"### {r.database}",
+                "",
+                "| Field | Value |",
+                "|---|---|",
+                f"| Date of search | {r.searched_on or 'not recorded'} |",
+                f"| Records retrieved | {r.retrieved} |",
+                f"| Recorded by | {_cell(r.recorded_by)} |",
+                "",
+                "Query:",
+                "",
+                _fence(r.query),
+                r.query,
+                _fence(r.query),
+                "",
+            ]
+        out += [
+            f"Records retrieved in all: {sum(r.retrieved for r in strategy.recorded)}.",
+            "",
+        ]
+    if strategy.recorded_unreadable:
+        out += [f"The latest query plan could not be read: {strategy.recorded_unreadable}", ""]
+    if not strategy.plans and not strategy.recorded and not strategy.imports:
+        out += ["No database search was recorded.", ""]
     for plan in strategy.plans:
         out += _plan_md(plan)
     if strategy.imports:
@@ -886,6 +934,27 @@ def search_strategy_csv(strategy: SearchStrategy) -> str:
                 imp.file_sha256 or "",
             ]
         )
+    for ran in strategy.recorded:
+        rows.append(
+            [
+                "recorded",
+                "",
+                "",
+                ran.database,
+                ran.query,
+                ran.searched_on.isoformat() if ran.searched_on else "",
+                "recorded",
+                "",
+                str(ran.retrieved),
+                "",
+                "",
+                "",
+                ran.recorded_by or "",
+            ]
+        )
+    if strategy.recorded_unreadable:
+        reason = f"query plan could not be read ({strategy.recorded_unreadable})"
+        rows.append(["recorded", "", "", "", "", "", "not recorded", reason])
     uploads = strategy.identification.records_from_uploads
     rows.append(["upload", "", "", "", "", "", "", "", str(uploads), "", "", "", ""])
     width = len(STRATEGY_COLUMNS)
