@@ -472,3 +472,32 @@ def test_listing_models_refuses_a_blocked_address_no_key_and_says_a_refusal(
     result = client.post("connections/models", json={"kind": "openai", "api_key": KEY}).json()
     assert result["active"] is False and "refused the key" in result["reason"]
     assert result["models"] == []
+
+
+def test_a_saved_key_goes_only_to_its_own_provider(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1055 R1-6: an OpenAI connection's key is never sent to Anthropic or a typed address."""
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    made = _create(client, OPENAI)
+    for kind in ("anthropic", "openai-compatible"):
+        body = {"kind": kind, "connection_id": made["id"], "base_url": "http://localhost:11434/v1"}
+        refused = client.post("connections/models", json=body)
+        assert refused.status_code == 422 and "its own provider" in refused.json()["detail"]
+    assert seen == []
+
+
+def test_openai_chat_models_are_kept_before_the_list_is_cut(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1055 R1-5: 300 fine-tuned embeddings sort first; the chat models still come back."""
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        ids = [f"ft:text-embedding-3-small:lab:{n:03d}" for n in range(300)]
+        ids += ["gpt-4.1", "gpt-3.5-turbo-instruct"]
+        return httpx2.Response(200, json={"data": [{"id": i} for i in ids]})
+
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", httpx2.MockTransport(handle))
+    answer = client.post("connections/models", json={"kind": "openai", "api_key": KEY}).json()
+    assert answer["models"] == ["gpt-4.1"]  # instruct models cannot chat either

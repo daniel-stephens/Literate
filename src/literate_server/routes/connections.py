@@ -36,6 +36,7 @@ NEEDS_URL = "An OpenAI-compatible connection needs its server's address"
 NO_URL = "Only an OpenAI-compatible connection takes an address"
 BOTH_PRICES = "Give both prices (input and output, USD per million tokens) or neither"
 TAKEN = "You already have a connection named {name!r}"
+KIND_MISMATCH = "A saved key is sent only to its own provider: type a key for this one"
 
 _T = TypeVar("_T", bound=BaseModel)
 
@@ -192,6 +193,8 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
                 check_address(base_url)
             if key is None and body.connection_id is not None:
                 row = _mine(request, body.connection_id)
+                if row.kind != body.kind:  # a saved key goes only to its own provider (R1-6)
+                    raise HttpError(422, KIND_MISMATCH)
                 key = secret.decrypt(row.key_token, row.name) if row.key_token else None
         except (AddressError, secret.KeySecretError) as exc:
             raise HttpError(422, str(exc)) from None

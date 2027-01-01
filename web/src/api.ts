@@ -298,7 +298,6 @@ export interface ModelConnection {
   free: boolean;
 }
 
-/** What a person sends for a connection. ``api_key``: omitted keeps the saved key, "" removes it. */
 /** What the connection form sends to list models (#1054): a typed key, or a saved connection's. */
 export interface ModelListIn {
   kind: ModelConnection["kind"];
@@ -314,6 +313,7 @@ export interface ModelList {
   models: string[];
 }
 
+/** What a person sends for a connection. ``api_key``: omitted keeps the saved key, "" removes it. */
 export interface ModelConnectionIn {
   name: string;
   kind: ModelConnection["kind"];

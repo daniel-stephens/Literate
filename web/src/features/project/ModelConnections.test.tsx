@@ -26,6 +26,8 @@ const LAB: ModelConnection = {
 let checked: string[] = [];
 /** What each model-list request sent, and the provider's list (#1054). */
 let listed: Record<string, unknown>[] = [];
+/** When set, the model list waits for it before answering (a slow provider, #1055 R1-1). */
+let hold: Promise<void> | null = null;
 let catalogue: { active: boolean; reason: string | null; models: string[] } = { active: true, reason: null, models: ["gpt-4.1", "gpt-4.1-mini"] };
 let provider: LlmCheck = { runtime: "openai", active: true, reason: null, model: "gpt-4.1", model_listed: true, models: ["gpt-4.1"], base_url: null, ms: 85, tools: null };
 
@@ -45,6 +47,7 @@ function serve(start: ModelConnection[] = []) {
       if (method === "GET") return reply(200, rows);
       if (url === "/api/connections/models") {
         listed.push(body ?? {});
+        if (hold) await hold;
         return reply(200, catalogue);
       }
       if (url.endsWith("/check")) {
@@ -92,6 +95,7 @@ beforeEach(() => {
   checked = [];
   provider = CONNECTED;
   listed = [];
+  hold = null;
   catalogue = { active: true, reason: null, models: ["gpt-4.1", "gpt-4.1-mini"] };
 });
 
@@ -145,7 +149,7 @@ describe("Model connections", () => {
     expect(key).toHaveAttribute("placeholder", "Saved (key ending 2e1b): leave empty to keep it");
     // its saved key lists the models at once: the model is a pick (#1054)
     const model = await within(dialog).findByRole("combobox", { name: "Model" });
-    expect(listed).toEqual([{ kind: "openai", connection_id: 1 }]);
+    expect(listed).toEqual([{ kind: "openai", base_url: null, connection_id: 1 }]);
     await userEvent.selectOptions(model, "gpt-4.1-mini");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await within(dialog).findByText(/gpt-4.1-mini/);
@@ -315,6 +319,88 @@ describe("Model connections", () => {
       expect(await within(dialog).findByText("Could not list the models: the provider refused the key (HTTP 401)")).toBeInTheDocument();
       expect(within(dialog).getByRole("textbox", { name: "Model" })).toBeInTheDocument();
       expect(listed[0]).toMatchObject({ kind: "anthropic" });
+    });
+
+    it("keeps the Model box and what is typed in it when the list arrives late (#1055 R1-1)", async () => {
+      let release = () => {};
+      hold = new Promise<void>((done) => (release = done));
+      serve();
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add a connection" }));
+      await userEvent.type(within(dialog).getByLabelText("API key"), KEY);
+      await userEvent.tab(); // to Model; the provider is asked
+      const box = within(dialog).getByRole("textbox", { name: "Model" });
+      expect(box).toHaveFocus();
+      await userEvent.type(box, "gpt-4.1-m");
+      release();
+      expect(await within(dialog).findByRole("button", { name: "Pick from the list" })).toBeInTheDocument();
+      const still = within(dialog).getByRole("textbox", { name: "Model" });
+      expect(still).toHaveValue("gpt-4.1-m");
+      expect(still).toHaveFocus();
+      await userEvent.type(still, "ini");
+      expect(still).toHaveValue("gpt-4.1-mini");
+    });
+
+    it("moves focus to the list when it arrives while Model is empty", async () => {
+      let release = () => {};
+      hold = new Promise<void>((done) => (release = done));
+      serve();
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add a connection" }));
+      await userEvent.type(within(dialog).getByLabelText("API key"), KEY);
+      await userEvent.tab();
+      release();
+      const list = await within(dialog).findByRole("combobox", { name: "Model" });
+      await waitFor(() => expect(list).toHaveFocus());
+      await userEvent.selectOptions(list, "Type another model…");
+      await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Model" })).toHaveFocus());
+    });
+
+    it("lists a saved OpenAI-compatible connection's models at its address (#1055 R1-2)", async () => {
+      const gateway: ModelConnection = { ...LAB, id: 4, name: "Gateway", kind: "openai-compatible", base_url: "https://gw.example.org/v1", host: "gw.example.org" };
+      serve([gateway]);
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      await userEvent.click(await within(dialog).findByRole("button", { name: "Edit Gateway" }));
+      await within(dialog).findByRole("combobox", { name: "Model" });
+      expect(listed).toEqual([{ kind: "openai-compatible", base_url: "https://gw.example.org/v1", connection_id: 4 }]);
+    });
+
+    it("drops the list when the address or key changes, asks once per key, and not without an address (R1-3, R1-4)", async () => {
+      serve();
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add a connection" }));
+      await userEvent.selectOptions(within(dialog).getByLabelText("Provider"), "openai-compatible");
+      await userEvent.type(within(dialog).getByLabelText(/API key/), KEY);
+      await userEvent.tab();
+      expect(listed).toEqual([]); // no address yet: nothing to ask
+      await userEvent.type(within(dialog).getByLabelText("Server address"), "https://a.example.org/v1");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Show the models" }));
+      await within(dialog).findByRole("combobox", { name: "Model" });
+      await userEvent.type(within(dialog).getByLabelText("Server address"), "x");
+      expect(within(dialog).queryByRole("combobox", { name: "Model" })).toBeNull(); // server A's list is gone
+      await userEvent.click(within(dialog).getByLabelText(/API key/));
+      await userEvent.tab(); // a new address: asked again
+      await waitFor(() => expect(listed).toHaveLength(2));
+      await userEvent.click(within(dialog).getByLabelText(/API key/));
+      await userEvent.tab(); // the same key and address: not asked a third time
+      expect(listed).toHaveLength(2);
+    });
+
+    it("asks with no saved key once its removal is ticked (#1055 R1-7)", async () => {
+      const gateway: ModelConnection = { ...LAB, id: 5, name: "Gateway", kind: "openai-compatible", base_url: "https://gw.example.org/v1", host: "gw.example.org" };
+      serve([gateway]);
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      await userEvent.click(await within(dialog).findByRole("button", { name: "Edit Gateway" }));
+      await within(dialog).findByRole("combobox", { name: "Model" });
+      await userEvent.click(within(dialog).getByLabelText(/Remove the\s+saved key/));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Refresh the list" }));
+      await waitFor(() => expect(listed).toHaveLength(2));
+      expect(listed[1]).toMatchObject({ connection_id: null });
     });
   });
 });
