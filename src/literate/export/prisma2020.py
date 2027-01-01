@@ -190,7 +190,8 @@ def _facts(store: Store) -> _Facts:
         protocol=protocol,
         amendments=tuple(amendments(store)),
         imports=tuple(r for r in runs if r.kind == "import"),
-        recorded=recorded_searches(store)[0],
+        # a recorded search whose export was also imported is reported by the import (#1051)
+        recorded=tuple(r for r in recorded_searches(store)[0] if not r.imported),
         flow=prisma_2020(store),
         screeners=screeners,
         unsure_went_on=sum(

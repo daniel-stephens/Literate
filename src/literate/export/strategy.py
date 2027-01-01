@@ -567,6 +567,11 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
                 f"| Date of search | {r.searched_on or 'not recorded'} |",
                 f"| Records retrieved | {r.retrieved} |",
                 f"| Recorded by | {_cell(r.recorded_by)} |",
+                *(
+                    ["| Also imported | yes: its export is listed below, counted once |"]
+                    if r.imported
+                    else []
+                ),
                 "",
                 "Query:",
                 "",

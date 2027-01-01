@@ -221,6 +221,7 @@ def _search(doc: _Doc, store: Store) -> None:
         {e.data.get("paper_id") for e in store.read("events") if e.kind == "ingest.done"} - {None}
     )
     recorded, unreadable = recorded_searches(store)
+    recorded = tuple(r for r in recorded if not r.imported)  # an import line reports it (#1051)
     if not imports and not searches and not recorded:
         doc.add(
             "No database search was recorded"
@@ -229,8 +230,9 @@ def _search(doc: _Doc, store: Store) -> None:
         )
     if recorded:
         doc.add(
-            "The queries were drafted with the query agent and run by the person on each "
-            "database's own site; the person recorded the records each retrieved:"
+            "The person ran these queries on each database's own site and recorded the records "
+            "each retrieved:",
+            "",
         )
     for i, ran in enumerate(recorded, 1):
         src = f"../searches/help.v{ran.version:03d}.yaml"
