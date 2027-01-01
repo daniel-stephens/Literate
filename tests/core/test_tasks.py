@@ -12,7 +12,7 @@ NO_AGENT = {"ingest"}
 
 def test_every_agent_job_kind_has_a_task() -> None:
     for kind in job_kinds():
-        if kind in NO_AGENT:
+        if kind in NO_AGENT or kind.startswith("test."):  # the test suite's own kinds
             continue
         if kind == "checkpoint.run":
             assert all(task_of_job(kind, {"checkpoint": c}) for c in CHECKPOINTS)

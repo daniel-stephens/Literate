@@ -43,6 +43,7 @@ def test_save_writes_the_file_and_an_event(store: ProjectStore) -> None:
         "base_url": None,
         "databases": None,
         "connection": None,
+        "tasks": {},
         "budget_usd": None,
     }
 

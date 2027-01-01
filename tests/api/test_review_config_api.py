@@ -61,6 +61,7 @@ def test_get_and_put(backend: ApiBackend, client: TestClient) -> None:
         "base_url": None,
         "databases": None,
         "connection": None,
+        "tasks": {},
         "budget_usd": None,
     }
     # the web still sends databases until #978: read and ignored since #974
@@ -73,6 +74,7 @@ def test_get_and_put(backend: ApiBackend, client: TestClient) -> None:
         "base_url": None,
         "databases": None,
         "connection": None,
+        "tasks": {},
         "budget_usd": None,
     }
     assert client.get("/projects/demo/config").json() == saved.json()

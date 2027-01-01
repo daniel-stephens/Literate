@@ -324,7 +324,7 @@ def test_certainty_is_refused_under_a_plan_that_no_longer_fits(flow: ProjectFlow
     with pytest.raises(TransitionError, match=stale):
         run_job(
             CERTAINTY_RUN,
-            JobEnv(flow.store, lambda store, name, model: (tracker, runtime, model)),
+            JobEnv(flow.store, lambda store, name, model, **_: (tracker, runtime, model)),
             {"request": "", "runtime": "fake", "model": None},
         )
     assert runtime.tasks == []
