@@ -29,9 +29,11 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import date, datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from literate.core.databases import DATABASES
 from literate.core.flow import (
     PAPERS_FAILED,
     PAPERS_MERGED,
@@ -53,7 +55,9 @@ from literate.core.models import Event, SearchRun
 from literate.core.prisma import IMPORT_RUN, Identification, reported_identification
 from literate.core.queryplan import (
     PERSPECTIVE_KINDS,
+    QUERY_HELP_KIND,
     Perspective,
+    QueryPlanError,
     plan_from_yaml,
     query_key,
 )
@@ -87,7 +91,9 @@ STRATEGY_COLUMNS = (
 )
 """The CSV's columns. ``source`` is ``database``, ``plan`` (a plan whose file is missing),
 ``snowball`` (a round: papers added in ``records``), ``references`` or ``citations`` (citation
-searching), ``import`` (an imported database export) or ``upload``; ``version`` is the plan's or the
+searching), ``import`` (an imported database export), ``recorded`` (a query the person ran on the
+database's site, with the records retrieved they recorded, #1047; ``approved_by`` is who recorded
+it) or ``upload``; ``version`` is the plan's or the
 snowball round's. ``approved_by`` is who approved the queries on ``plan`` and ``database`` rows, who
 approved the selection on ``snowball``, ``references`` and ``citations`` rows, and who imported the
 file on ``import`` rows. The last six columns are filled on ``import`` rows only; there
@@ -199,6 +205,18 @@ class ImportSearch(_Frozen):
     """Why the import run could not be read; the counts then come from its merge event."""
 
 
+class RecordedSearch(_Frozen):
+    """A query the person ran on the database's own site, with what they recorded it returned
+    (#1047): from the latest query-help plan."""
+
+    database: str
+    """The database's label."""
+    query: str
+    retrieved: int
+    searched_on: date | None = None
+    recorded_by: str | None = None
+
+
 class GapReport(_Frozen):
     """The latest gap analysis as the appendix reports it."""
 
@@ -222,6 +240,10 @@ class SearchStrategy(_Frozen):
     """Uploaded PDFs that became the full text of an imported record (``ingest.attached``)."""
     gaps: GapReport | None = None
     """The latest gap analysis of the library and what the person decided (H13-2)."""
+    recorded: tuple[RecordedSearch, ...] = ()
+    """Queries run on each database's own site, with the records each returned (#1047)."""
+    recorded_unreadable: str | None = None
+    """Why the latest query-help plan could not be read; ``recorded`` is then empty."""
 
 
 def _gap_report(store: Store) -> GapReport | None:
@@ -296,7 +318,32 @@ def search_strategy(store: Store) -> SearchStrategy:
         imports=_imports(store, events),
         uploads_attached=sum(1 for e in events if e.kind == INGEST_ATTACHED),
         gaps=_gap_report(store),
+        **_recorded(store),
     )
+
+
+def _recorded(store: Store) -> dict[str, Any]:
+    """The latest query-help plan's queries with a recorded result (#1047), as
+    :class:`SearchStrategy` fields; a plan that cannot be read is said, never hidden."""
+    try:
+        latest = store.read_latest(QUERY_HELP_KIND)
+        plan = None if latest is None else plan_from_yaml(latest[1])
+    except (QueryPlanError, CorruptProjectError) as exc:
+        return {"recorded_unreadable": str(exc)[:300]}
+    if plan is None:
+        return {}
+    found = [
+        RecordedSearch(
+            database=DATABASES[q.database].label if q.database in DATABASES else q.database,
+            query=q.query,
+            retrieved=q.retrieved,
+            searched_on=q.searched_on,
+            recorded_by=q.recorded_by,
+        )
+        for q in plan.queries
+        if q.retrieved is not None
+    ]
+    return {"recorded": tuple(found)}
 
 
 def _imports(store: Store, events: list[Event]) -> tuple[ImportSearch, ...]:
@@ -530,11 +577,27 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
         "## Database searches",
         "",
     ]
-    if not strategy.plans:
+    if strategy.recorded:
         out += [
-            "No database search was run: no query plan's results were added to the library.",
+            "Queries the query agent drafted with the person, who ran each on the database's own "
+            "site and recorded the records it retrieved:",
+            "",
+            "| Database | Query | Date of search | Records retrieved | Recorded by |",
+            "|---|---|---|---|---|",
+            *(
+                f"| {_cell(r.database)} | {_code(r.query)} | "
+                f"{r.searched_on.isoformat() if r.searched_on else 'not recorded'} | "
+                f"{r.retrieved} | {_cell(r.recorded_by)} |"
+                for r in strategy.recorded
+            ),
+            "",
+            f"Records retrieved in all: {sum(r.retrieved for r in strategy.recorded)}.",
             "",
         ]
+    if strategy.recorded_unreadable:
+        out += [f"The latest query plan could not be read: {strategy.recorded_unreadable}", ""]
+    if not strategy.plans and not strategy.recorded and not strategy.imports:
+        out += ["No database search was recorded.", ""]
     for plan in strategy.plans:
         out += _plan_md(plan)
     if strategy.imports:
@@ -884,6 +947,24 @@ def search_strategy_csv(strategy: SearchStrategy) -> str:
                 imp.source_type or "",
                 imp.file or "",
                 imp.file_sha256 or "",
+            ]
+        )
+    for ran in strategy.recorded:
+        rows.append(
+            [
+                "recorded",
+                "",
+                "",
+                ran.database,
+                ran.query,
+                ran.searched_on.isoformat() if ran.searched_on else "",
+                "recorded",
+                "",
+                str(ran.retrieved),
+                "",
+                "",
+                "",
+                ran.recorded_by or "",
             ]
         )
     uploads = strategy.identification.records_from_uploads

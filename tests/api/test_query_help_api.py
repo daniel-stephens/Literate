@@ -97,6 +97,20 @@ def test_read_and_save_the_plan(
     gone = {"database": "acm", "query": "no"}
     refused = client.put(url, json={**edit, "base_version": 2, "queries": [], "remove": [gone]})
     assert refused.status_code == 422 and "no such query on acm" in refused.json()["detail"]
+    # what running the Scopus query gave, recorded by the person (#1047)
+    ran = {"database": "scopus", "query": "x", "retrieved": 340, "searched_on": "2027-01-02"}
+    recorded = client.put(url, json={"by": HUMAN, "base_version": 2, "results": [ran]})
+    assert recorded.status_code == 200, recorded.text
+    scopus = next(q for q in recorded.json()["plan"]["queries"] if q["database"] == "scopus")
+    assert (scopus["retrieved"], scopus["searched_on"], scopus["recorded_by"]) == (
+        340,
+        "2027-01-02",
+        HUMAN,
+    )
+    negative = client.put(
+        url, json={"by": HUMAN, "base_version": 3, "results": [{**ran, "retrieved": -1}]}
+    )
+    assert negative.status_code == 422
     assert client.get("/projects/qh").json()["checkpoint"] == "gather.upload"
 
 

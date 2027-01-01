@@ -534,3 +534,53 @@ describe("Search queries on the Gather page", () => {
     expect(next).toBeEnabled();
   });
 });
+
+describe("recording what each query returned (#1047)", () => {
+  const PUT = "PUT /projects/demo/query-help";
+  const ran = (retrieved: number | null, searched_on: string | null = null): QueryHelp => ({
+    ...WITH_PLAN,
+    plan: {
+      version: retrieved === null ? 1 : 2,
+      plan: {
+        ...WITH_PLAN.plan!.plan,
+        queries: [{ database: "scopus", query: QUERY, rationale: "One block.", retrieved, searched_on, recorded_by: retrieved === null ? null : "dana" }],
+      },
+    },
+  });
+
+  it("records the records a query retrieved and the date, saved at once on the latest version", async () => {
+    let reads = 0;
+    const calls = server({ [GET]: () => ({ data: (reads += 1) === 1 ? ran(null) : ran(340, "2027-01-02") }), [PUT]: () => ({ data: ran(340, "2027-01-02").plan }) });
+    show();
+    const count = await screen.findByRole("spinbutton", { name: "Records retrieved by the Scopus query" });
+    expect(screen.getByRole("button", { name: "Record" })).toBeDisabled(); // nothing typed yet
+    await userEvent.type(count, "340");
+    const date = screen.getByLabelText("Date the Scopus query was run");
+    await userEvent.clear(date);
+    await userEvent.type(date, "2027-01-02");
+    await userEvent.click(screen.getByRole("button", { name: "Record" }));
+    expect(await screen.findByText(/retrieved on 2027-01-02, recorded by dana/)).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      by: "dana",
+      base_version: 1,
+      queries: [],
+      remove: [],
+      results: [{ database: "scopus", query: QUERY, retrieved: 340, searched_on: "2027-01-02" }],
+    });
+    expect(await screen.findByText(/Records retrieved in all:/)).toHaveTextContent("Records retrieved in all: 340 from 1 database.");
+  });
+
+  it("refuses a count that is not a whole number, and past Upload only shows what was recorded", async () => {
+    server({ [GET]: () => ({ data: ran(null) }) });
+    const { unmount } = show();
+    await userEvent.type(await screen.findByRole("spinbutton", { name: "Records retrieved by the Scopus query" }), "2.5");
+    expect(screen.getByText("A whole number, 0 or more.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Record" })).toBeDisabled();
+    unmount();
+    vi.unstubAllGlobals();
+    server({ [GET]: () => ({ data: { ...ran(120, "2027-01-03"), can_write: false } }) });
+    show({ checkpoint: "filter" });
+    expect(await screen.findByText(/retrieved on 2027-01-03/)).toBeInTheDocument();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+  });
+});

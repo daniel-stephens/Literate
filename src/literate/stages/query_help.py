@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Sequence
+from datetime import date
 from typing import Any, Final
 
 import jsonschema
@@ -30,6 +31,7 @@ from literate.core.models import Event
 from literate.core.queryplan import (
     MAX_QUERY,
     QUERY_AGENT_OUTPUT_SCHEMA,
+    QUERY_HELP_KIND,
     PlannedQuery,
     QueryPlan,
     QueryPlanError,
@@ -46,7 +48,7 @@ from literate.stages.base import build_task, record_agent_run, run_agent
 from literate.tools.registry import ToolRegistry, shorten
 
 AGENT_ID = "query-agent"
-KIND: Final = "query_help"
+KIND: Final = QUERY_HELP_KIND
 """The store's document kind of a query-help plan."""
 CHECKPOINT = "gather.upload"
 """Query help is drafted and saved while the project is here, as imports are."""
@@ -377,6 +379,7 @@ def save_query_help(
     queries: Sequence[tuple[str, str, str | None, bool]] = (),
     remove: Sequence[tuple[str, str]] = (),
     concepts: Sequence[tuple[str, Sequence[str]]] | None = None,
+    results: Sequence[tuple[str, str, int | None, date | None]] = (),
 ) -> tuple[int, QueryPlan]:
     """Save a person's edits of the latest query-help plan as the next version, at once (no
     job, no LLM, nothing checked in a database).
@@ -386,6 +389,9 @@ def save_query_help(
     database's one query (added when it has none), as ``gather.search``'s plan edit reads them.
     A query a person writes is marked as theirs (``by``), so a revision keeps it. ``remove`` names
     queries to take out; ``concepts``, when given, replace the plan's. The picked databases stay.
+    ``results`` are ``(database, query, retrieved, searched_on)``: what running that query on the
+    database's own site gave, recorded by ``by`` (#1047), after the other edits; a query with a
+    result is kept when the agent drafts again.
 
     Raises:
         ApprovalError: ``by`` is not a person's id.
@@ -405,7 +411,7 @@ def save_query_help(
         raise QueryHelpConflictError(
             f"the plan was changed since v{base_version}: v{latest} is the latest; start from it"
         )
-    if not queries and not remove and concepts is None:
+    if not queries and not remove and concepts is None and not results:
         raise QueryPlanError("no queries to change")
     edited = list(plan.queries)
 
@@ -451,6 +457,20 @@ def save_query_help(
             index = position(database, was, "replace")
             if query_key(database, query) != query_key(database, was):
                 edited[index] = _persons(database, query, f"Edited by {by}.", by)
+    for database, query, retrieved, searched_on in results:
+        index = position(database, query, "record results for")
+        recorded = retrieved is not None or searched_on is not None
+        try:  # validated, so a count out of range is refused with the reason
+            edited[index] = PlannedQuery.model_validate(
+                {
+                    **edited[index].model_dump(),
+                    "retrieved": retrieved,
+                    "searched_on": searched_on,
+                    "recorded_by": by if recorded else None,
+                }
+            )
+        except ValidationError as exc:
+            raise QueryPlanError(f"{database}: {_problem(exc)}") from exc
     if not edited:
         raise QueryPlanError("a plan needs at least one query; add one before removing the last")
     update: dict[str, Any] = {"queries": edited, "by": by}
