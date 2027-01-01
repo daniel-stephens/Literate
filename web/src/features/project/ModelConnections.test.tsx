@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
 import type { LlmCheck, ModelConnection } from "../../api";
-import ModelConnectionsButton from "./ModelConnections";
+import ModelConnectionsButton, { forgetTests } from "./ModelConnections";
 import type { Session } from "../../SignIn";
 
 const KEY = "sk-own-key-not-real-7f3a9c2e1b";
@@ -97,6 +97,7 @@ beforeEach(() => {
   listed = [];
   hold = null;
   catalogue = { active: true, reason: null, models: ["gpt-4.1", "gpt-4.1-mini"] };
+  forgetTests();
 });
 
 afterEach(() => {
@@ -149,7 +150,8 @@ describe("Model connections", () => {
     expect(key).toHaveAttribute("placeholder", "Saved (key ending 2e1b): leave empty to keep it");
     // its saved key lists the models at once: the model is a pick (#1054)
     const model = await within(dialog).findByRole("combobox", { name: "Model" });
-    expect(listed).toEqual([{ kind: "openai", base_url: null, connection_id: 1 }]);
+    const asked = { kind: "openai", base_url: null, connection_id: 1 };
+    expect(listed).toEqual([asked, asked]); // the row's list (#1061), then the form's
     await userEvent.selectOptions(model, "gpt-4.1-mini");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await within(dialog).findByText(/gpt-4.1-mini/);
@@ -365,7 +367,8 @@ describe("Model connections", () => {
       const dialog = await openDialog();
       await userEvent.click(await within(dialog).findByRole("button", { name: "Edit Gateway" }));
       await within(dialog).findByRole("combobox", { name: "Model" });
-      expect(listed).toEqual([{ kind: "openai-compatible", base_url: "https://gw.example.org/v1", connection_id: 4 }]);
+      const asked = { kind: "openai-compatible", base_url: "https://gw.example.org/v1", connection_id: 4 };
+      expect(listed).toEqual([asked, asked]); // the row's list (#1061), then the form's
     });
 
     it("drops the list when the address or key changes, asks once per key, and not without an address (R1-3, R1-4)", async () => {
@@ -399,8 +402,45 @@ describe("Model connections", () => {
       await within(dialog).findByRole("combobox", { name: "Model" });
       await userEvent.click(within(dialog).getByLabelText(/Remove the\s+saved key/));
       await userEvent.click(within(dialog).getByRole("button", { name: "Refresh the list" }));
-      await waitFor(() => expect(listed).toHaveLength(2));
-      expect(listed[1]).toMatchObject({ connection_id: null });
+      await waitFor(() => expect(listed).toHaveLength(3)); // the row's, the form's, the refresh
+      expect(listed[2]).toMatchObject({ connection_id: null });
+    });
+  });
+
+  describe("the model in a connection's row (#1061)", () => {
+    it("changes the model from the row, keeping the key, and tests the new one", async () => {
+      const writes = serve([LAB]);
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      const pick = await within(dialog).findByRole("combobox", { name: "Model for Lab OpenAI" });
+      await userEvent.selectOptions(pick, "gpt-4.1-mini");
+      await waitFor(() => expect(checked).toEqual(["/api/connections/1/check"]));
+      expect(writes).toEqual([{ method: "PUT", url: "/api/connections/1", body: expect.objectContaining({ model: "gpt-4.1-mini" }) }]);
+      expect(writes[0].body).not.toHaveProperty("api_key");
+      await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Model for Lab OpenAI" })).toHaveValue("gpt-4.1-mini"));
+    });
+
+    it("shows the model as text when the provider gives no list", async () => {
+      serve([LAB]);
+      catalogue = { active: false, reason: "the provider refused the key (HTTP 401)", models: [] };
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      await waitFor(() => expect(listed).toHaveLength(1));
+      expect(within(dialog).queryByRole("combobox", { name: "Model for Lab OpenAI" })).toBeNull();
+      expect(within(dialog).getByText("gpt-4.1")).toBeInTheDocument();
+    });
+
+    it("shows a green test result and keeps it when the dialog is opened again", async () => {
+      serve([LAB]);
+      render(<ModelConnectionsButton />);
+      let dialog = await openDialog();
+      await userEvent.click(await within(dialog).findByRole("button", { name: "Test Lab OpenAI" }));
+      const badge = await within(dialog).findByText(/Connected in 85 ms/);
+      expect(badge.closest(".llm-test")).toHaveClass("on");
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      dialog = await openDialog();
+      expect(await within(dialog).findByText(/Connected in 85 ms/)).toBeInTheDocument();
     });
   });
 });

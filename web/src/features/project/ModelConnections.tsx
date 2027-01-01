@@ -59,7 +59,15 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   const [editing, setEditing] = useState<ModelConnection | "new" | null>(null);
   const [deleting, setDeleting] = useState<ModelConnection | null>(null);
   const [busy, setBusy] = useState(false);
-  const [tests, setTests] = useState<Record<number, Tested>>({}); // each connection's last test (#1043)
+  // each connection's last test (#1043), kept while the page is open so it shows again (#1061)
+  const [tests, setTestsNow] = useState<Record<number, Tested>>(() => ({ ...lastTests }));
+  const setTests = useCallback((change: (now: Record<number, Tested>) => Record<number, Tested>) => {
+    setTestsNow((now) => {
+      const next = change(now);
+      lastTests = next;
+      return next;
+    });
+  }, []);
   const tickets = useRef<Record<number, number>>({}); // only a connection's newest test is shown
 
   /** Ask the provider for its models with the connection's own key; spends no tokens. */
@@ -122,8 +130,14 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
               {list.map((c) => (
                 <li key={c.id}>
                   <div>
-                    <strong>{c.name}</strong>: {KIND_NAMES[c.kind]} at <code>{c.host}</code>, model {c.model}; {keyLabel(c)};{" "}
-                    {priceLabel(c)}
+                    <strong>{c.name}</strong>: {KIND_NAMES[c.kind]} at <code>{c.host}</code>; {keyLabel(c)}; {priceLabel(c)}
+                    <RowModel
+                      connection={c}
+                      onSaved={(stored) => {
+                        load();
+                        void test(stored.id); // the new model: is it there
+                      }}
+                    />
                     <TestResult tested={tests[c.id]} />
                   </div>
                   {deleting?.id === c.id ? (
@@ -175,6 +189,85 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
 }
 
 /** A connection's last test: under way, its answer, or why it could not be asked. */
+/** The last test of each connection while the page is open (#1061). */
+let lastTests: Record<number, Tested> = {};
+
+/** Forget the tests kept between openings of the dialog (for tests). */
+export function forgetTests() {
+  lastTests = {};
+}
+
+/** A saved connection's model as a list of the ones its key can use: choosing one saves it
+ * (#1061). Without a list (no key, or the provider would not list them) the model is text. */
+function RowModel({ connection: c, onSaved }: { connection: ModelConnection; onSaved: (stored: ModelConnection) => void }) {
+  const [models, setModels] = useState<string[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const listable = c.has_key || c.kind === "openai-compatible";
+  useEffect(() => {
+    if (!listable) return;
+    let live = true;
+    api
+      .listModels({ kind: c.kind, base_url: c.base_url, connection_id: c.id })
+      .then((answer) => {
+        if (live && answer.active && answer.models.length > 0) setModels(answer.models);
+      })
+      .catch(() => {}); // the model stays as text; Edit still takes any name
+    return () => {
+      live = false;
+    };
+  }, [listable, c.kind, c.base_url, c.id]);
+
+  async function choose(model: string) {
+    setSaving(true);
+    setError(null);
+    try {
+      const body: ModelConnectionIn = {
+        name: c.name,
+        kind: c.kind,
+        model,
+        base_url: c.base_url,
+        price_in: c.price_in,
+        price_out: c.price_out,
+      }; // no api_key: the saved key is kept
+      onSaved(await api.updateConnection(c.id, body));
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!models)
+    return (
+      <div className="row-model">
+        Model <strong>{c.model}</strong>
+      </div>
+    );
+  const options = models.includes(c.model) ? models : [c.model, ...models];
+  return (
+    <div className="row-model">
+      <label>
+        Model{" "}
+        <select aria-label={`Model for ${c.name}`} value={c.model} disabled={saving} onChange={(e) => void choose(e.target.value)}>
+          {options.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </label>
+      {saving && <span className="hint"> Saving…</span>}
+      {error && (
+        <span className="error" role="alert">
+          {" "}
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
 interface Tested {
   checking: boolean;
   check?: LlmCheck;
