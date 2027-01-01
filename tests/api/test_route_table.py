@@ -31,6 +31,7 @@ OWN = {
     ("POST", "/connections"),
     ("PUT", "/connections/{connection_id}"),
     ("DELETE", "/connections/{connection_id}"),
+    ("POST", "/connections/{connection_id}/check"),  # asks the provider for its models (#1043)
     ("GET", "/projects/{slug}/attempts"),  # attempts (H13-4a, literate_server.routes.attempts)
     ("POST", "/projects/{slug}/attempts"),
 }

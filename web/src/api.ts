@@ -1127,6 +1127,8 @@ export const api = {
   updateConnection: (id: number, body: ModelConnectionIn) =>
     call<ModelConnection>("PUT", `/connections/${id}`, body),
   deleteConnection: (id: number) => call<null>("DELETE", `/connections/${id}`),
+  /** Ask the provider for its models with the connection's own key; spends no tokens (#1043). */
+  checkConnection: (id: number) => call<LlmCheck>("POST", `/connections/${id}/check`),
   /** Send a comment from the Feedback button; the server saves it with the logged-in user. */
   sendFeedback: (feedback: FeedbackIn) => call<{ id: number }>("POST", "/feedback", feedback),
   /** ``attempt_of``: for each listed attempt, the project it came from (absent from older servers). */

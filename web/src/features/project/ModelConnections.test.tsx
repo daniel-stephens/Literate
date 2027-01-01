@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
-import type { ModelConnection } from "../../api";
+import type { LlmCheck, ModelConnection } from "../../api";
 import ModelConnectionsButton from "./ModelConnections";
 import type { Session } from "../../SignIn";
 
@@ -22,6 +22,10 @@ const LAB: ModelConnection = {
   free: false,
 };
 
+/** The connections tested (their check URLs), and what the provider answers a test (#1043). */
+let checked: string[] = [];
+let provider: LlmCheck = { runtime: "openai", active: true, reason: null, model: "gpt-4.1", model_listed: true, models: ["gpt-4.1"], base_url: null, ms: 85, tools: null };
+
 /** A server keeping a person's connections; it refuses an openai-compatible one without an
  * address, as the real one does. Returns the bodies written and the methods used. */
 function serve(start: ModelConnection[] = []) {
@@ -36,6 +40,10 @@ function serve(start: ModelConnection[] = []) {
       if (url === "/api/projects") return reply(200, { projects: [] });
       if (!url.startsWith("/api/connections")) return reply(404, { detail: "not in this test" });
       if (method === "GET") return reply(200, rows);
+      if (url.endsWith("/check")) {
+        checked.push(url);
+        return reply(200, provider);
+      }
       writes.push({ method, url, body });
       const id = Number(url.split("/").pop());
       if (method === "DELETE") {
@@ -72,6 +80,7 @@ async function openDialog() {
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
+  checked = [];
 });
 
 afterEach(() => {
@@ -194,5 +203,28 @@ describe("Model connections", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Model connections" })).toHaveFocus();
+  });
+
+  it("tests a connection as soon as it is added: saving alone is not enough (#1043)", async () => {
+    serve();
+    render(<ModelConnectionsButton />);
+    const dialog = await openDialog();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Add a connection" }));
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Lab OpenAI");
+    await userEvent.type(within(dialog).getByLabelText("Model"), "gpt-4.1");
+    await userEvent.type(within(dialog).getByLabelText("API key"), KEY);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(await within(dialog).findByText(/Connected in 85 ms: gpt-4.1 is available/)).toBeInTheDocument();
+    expect(checked).toEqual(["/api/connections/10/check"]);
+  });
+
+  it("tests a saved connection on request and says why it is not connected (#1043)", async () => {
+    serve([LAB]);
+    provider = { ...provider, active: false, reason: "the provider refused the key (HTTP 401)", model_listed: null, models: [] };
+    render(<ModelConnectionsButton />);
+    const dialog = await openDialog();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Test Lab OpenAI" }));
+    expect(await within(dialog).findByText("Not connected: the provider refused the key (HTTP 401)")).toBeInTheDocument();
+    expect(checked).toEqual(["/api/connections/1/check"]);
   });
 });

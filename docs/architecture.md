@@ -1006,7 +1006,10 @@ work on the logged-in user's own rows only (another's is 404). They parse the bo
 refusal names fields, never values; no answer, log line or activity row holds the key. An
 `openai` or `anthropic` connection needs a key (so the server's own is never used for it); a key
 without the secret is refused with 422. On update the key changes only when one is sent (`""`
-removes it).
+removes it). `POST /api/connections/{id}/check` (#1043) tests the owner's connection: its
+address is checked again, its key decrypted, and the provider asked for its model list with that
+key (as `POST /config/llm/check` does with the server's), so it spends no tokens; the answer is
+the same `LlmCheck` and never holds the key.
 
 A review's `config.yaml` names one by id (`connection`). Only an owner of the project may name a
 connection, and only one of their own (`routes.config.may_name`, 403/422); a reviewer saving the

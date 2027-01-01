@@ -1,6 +1,8 @@
 // The review's LLM connection: a status bar on the Project page (active or not, which provider and
 // model, Test and Change) and a modal to change it, with a provider dropdown, the address of a
-// local server, a model dropdown filled from what the provider lists, and Test connection.
+// local server, a model dropdown filled from what the provider lists, and Test connection. An owner
+// can add a model connection of their own right there, and test the one chosen (#1043); on a server
+// without models of its own only that part is shown.
 // LlmPill is the same status, small, for the stage header; with a model connection named it says so
 // without the connection's name, and tests nothing.
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +13,7 @@ import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "../../reviewConfig";
 import { OWN_MODEL_NEEDED, OWNER_MUST_CHOOSE, useCanAct, type Role, cannot } from "../../access";
 import { useServerModelsAnswer } from "../../data/useRunHeld";
+import { ConnectionForm } from "./ModelConnections";
 
 const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
 const NO_TOOLS =
@@ -22,22 +25,34 @@ function connectionLabel(id: number, mine: ModelConnection[]): string {
   return found ? `${found.name} (${found.model})` : `connection ${id}, an owner's`;
 }
 
-/** The caller's own model connections, for an owner (empty for anyone else, or before they load). */
-function useMyConnections(owner: boolean): { mine: ModelConnection[]; error: string | null } {
+/** The caller's own model connections, for an owner (empty for anyone else, or before they load);
+ * ``loaded`` once they have been read, and ``add`` puts one just made into the list. */
+function useMyConnections(owner: boolean): {
+  mine: ModelConnection[];
+  loaded: boolean;
+  error: string | null;
+  add: (made: ModelConnection) => void;
+} {
   const [mine, setMine] = useState<ModelConnection[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!owner) return;
     let current = true;
     api.connections().then(
-      (found) => current && setMine(Array.isArray(found) ? found : []),
+      (found) => {
+        if (!current) return;
+        setMine(Array.isArray(found) ? found : []);
+        setLoaded(true);
+      },
       (err: Error) => current && setError(err.message),
     );
     return () => {
       current = false;
     };
   }, [owner]);
-  return { mine, error };
+  const add = (made: ModelConnection) => setMine((now) => [...now.filter((c) => c.id !== made.id), made]);
+  return { mine, loaded, error, add };
 }
 
 function describe(config: ReviewConfig, server: ServerConfig | null): string {
@@ -132,7 +147,7 @@ export default function LlmConnection({ slug, person, role }: { slug: string; pe
   const { config, error: configError } = useReviewConfig(slug);
   const server = useServerConfig();
   const owner = role === "owner";
-  const { mine, error: mineError } = useMyConnections(owner);
+  const { mine, loaded, error: mineError, add } = useMyConnections(owner);
   const named = config?.connection ?? null;
   const models = useServerModelsAnswer();
   const ownOnly = models.serverModels === false; // the server runs no model of its own (#990)
@@ -194,7 +209,9 @@ export default function LlmConnection({ slug, person, role }: { slug: string; pe
           server={server}
           owner={owner}
           mine={mine}
+          loaded={loaded}
           mineError={mineError}
+          onAdded={add}
           onClose={() => setOpen(false)}
         />
       )}
@@ -209,7 +226,9 @@ function LlmModal({
   server,
   owner,
   mine,
+  loaded,
   mineError,
+  onAdded,
   onClose,
 }: {
   slug: string;
@@ -219,7 +238,11 @@ function LlmModal({
   /** Whether the caller owns the review: only an owner names or clears a connection. */
   owner: boolean;
   mine: ModelConnection[];
+  /** Whether the owner's connections have been read (an empty list then means they have none). */
+  loaded: boolean;
   mineError: string | null;
+  /** A connection just added here, for the owner's list. */
+  onAdded: (made: ModelConnection) => void;
   onClose: () => void;
 }) {
   const [connection, setConnection] = useState<number | null>(config.connection ?? null);
@@ -236,6 +259,11 @@ function LlmModal({
   const latest = useRef(0); // only the newest test's answer is shown
   const asked = useRef(""); // the model the newest test asked about
   const named = useCanAct(person);
+  // the new-connection form: until the person opens or closes it, open for an owner with none on a
+  // server that runs only on people's own models
+  const [addChoice, setAdding] = useState<boolean | null>(null);
+  const adding = addChoice ?? (owner && ownOnly && loaded && mine.length === 0 && config.connection == null);
+  const testable = connection !== null && mine.some((c) => c.id === connection); // the owner's own
 
   useEffect(() => {
     first.current?.focus();
@@ -255,6 +283,22 @@ function LlmModal({
     setCheck(null);
     setTesting(false);
     setError(null); // a failed test was of the old provider or address too
+  }
+
+  /** Test the chosen model connection with its own key (#1043). */
+  async function testConnection(id: number) {
+    const ticket = ++latest.current;
+    asked.current = "";
+    setTesting(true);
+    setError(null);
+    try {
+      const result = await api.checkConnection(id);
+      if (ticket === latest.current) setCheck(result);
+    } catch (err) {
+      if (ticket === latest.current) setError((err as Error).message);
+    } finally {
+      if (ticket === latest.current) setTesting(false);
+    }
   }
 
   /** Test ``chosen`` (default: the model field); a first local test also picks the first model. */
@@ -304,6 +348,7 @@ function LlmModal({
   }
 
   const runtimes = (server?.runtimes ?? []).filter((r) => r.name !== "fake" || config.runtime === "fake");
+  const fields = !ownOnly; // on a server without models of its own only a model connection runs (#1043)
   return (
     <Dialog title="LLM connection" ownFocus onClose={onClose}>
       <p className="hint">
@@ -315,164 +360,207 @@ function LlmModal({
           </>
         )}
       </p>
-      {owner ? (
-        <label className="field">
-          Model connection
-          <select
-            ref={first}
-            aria-label="Model connection"
-            value={connection === null ? "" : String(connection)}
-            onChange={(e) => setConnection(e.target.value === "" ? null : Number(e.target.value))}
-          >
-            <option value="">{ownOnly ? "None: the agent cannot run" : "None: the provider and model below"}</option>
-            {mine.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} · {c.model} (yours)
-              </option>
-            ))}
-            {config.connection != null && !mine.some((c) => c.id === config.connection) && (
-              <option value={config.connection}>{connectionLabel(config.connection, mine)}</option>
-            )}
-          </select>
-          <span className="hint">
-            One of your own model connections, with your key; set them up under Model connections.
-            {mineError ? ` Your connections cannot be read: ${mineError}` : ""}
-          </span>
-        </label>
-      ) : (
-        config.connection != null && (
-          <p className="notice" role="status">
-            This review runs on {connectionLabel(config.connection, mine)}. Only an owner can change or clear it.
+      {owner && adding ? (
+        <>
+          <p className="hint">
+            A connection to a model with your own key: OpenAI, Anthropic, or an OpenAI-compatible server (vLLM, Ollama
+            and the like) at an address this server can reach. Your key is kept encrypted and never shown again.
           </p>
-        )
-      )}
-      {ownOnly && connection === null && (
-        <p className="notice" role="status">
-          This server runs only on your own model. {owner ? OWN_MODEL_NEEDED : OWNER_MUST_CHOOSE}
-        </p>
-      )}
-      {connection !== null && (
-        <p className="notice" role="status">
-          Runs use the model connection {connectionLabel(connection, mine)}, not the provider and model below.
-          {owner && !ownOnly ? " Choose None above to use them." : ""}
-        </p>
-      )}
-      <label className="field">
-        Provider
-        <select
-          ref={owner ? undefined : first}
-          value={runtime}
-          disabled={fixed}
-          onChange={(e) => {
-            setRuntime(e.target.value);
-            setModel("");
-            forget();
-          }}
-        >
-          <option value="">
-            Server default{server?.default_runtime ? `: ${RUNTIME_LABEL[server.default_runtime] ?? server.default_runtime}` : ""}
-          </option>
-          {runtimes.map((r) => (
-            <option key={r.name} value={r.name}>
-              {RUNTIME_LABEL[r.name] ?? r.name}
-              {r.ready ? "" : " (not available here)"}
-            </option>
-          ))}
-        </select>
-        {info && !info.ready && <span className="hint warn-text">{info.reason}</span>}
-        {local && <span className="hint">Any server with an OpenAI-compatible API, running where Literate's server can reach it.</span>}
-      </label>
-      {local && runtime && (
-        <label className="field">
-          Server address
-          <input
-            value={baseUrl}
-            disabled={fixed}
-            placeholder={info?.base_url ?? "http://localhost:11434/v1"}
-            onChange={(e) => {
-              setBaseUrl(e.target.value);
+          <ConnectionForm
+            saved={null}
+            autoFocus
+            onDone={(made) => {
+              onAdded(made);
+              setConnection(made.id);
+              setAdding(false);
               forget();
+              void testConnection(made.id);
             }}
+            onCancel={() => setAdding(false)}
           />
-          <span className="hint">{LOCAL_EXAMPLES}</span>
-        </label>
+        </>
+      ) : (
+        <>
+          {owner ? (
+            <div className="field">
+              <label className="field">
+                Model connection
+                <select
+                  ref={first}
+                  aria-label="Model connection"
+                  value={connection === null ? "" : String(connection)}
+                  onChange={(e) => {
+                    setConnection(e.target.value === "" ? null : Number(e.target.value));
+                    forget();
+                  }}
+                >
+                  <option value="">{ownOnly ? "None: the agent cannot run" : "None: the provider and model below"}</option>
+                  {mine.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} · {c.model} (yours)
+                    </option>
+                  ))}
+                  {config.connection != null && !mine.some((c) => c.id === config.connection) && (
+                    <option value={config.connection}>{connectionLabel(config.connection, mine)}</option>
+                  )}
+                </select>
+                <span className="hint">
+                  One of your own model connections, with your key.
+                  {mineError ? ` Your connections cannot be read: ${mineError}` : ""}
+                </span>
+              </label>
+              <button type="button" className="secondary small" onClick={() => setAdding(true)}>
+                Add a connection…
+              </button>
+            </div>
+          ) : (
+            config.connection != null && (
+              <p className="notice" role="status">
+                This review runs on {connectionLabel(config.connection, mine)}. Only an owner can change or clear it.
+              </p>
+            )
+          )}
+          {ownOnly && connection === null && (
+            <p className="notice" role="status">
+              This server runs only on your own model.{" "}
+              {owner ? "Add a connection with your own key, or choose one, to run the agent." : OWNER_MUST_CHOOSE}
+            </p>
+          )}
+          {connection !== null && fields && (
+            <p className="notice" role="status">
+              Runs use the model connection {connectionLabel(connection, mine)}, not the provider and model below.
+              {owner ? " Choose None above to use them." : ""}
+            </p>
+          )}
+          {fields && (
+            <>
+              <label className="field">
+                Provider
+                <select
+                  ref={owner ? undefined : first}
+                  value={runtime}
+                  disabled={fixed}
+                  onChange={(e) => {
+                    setRuntime(e.target.value);
+                    setModel("");
+                    forget();
+                  }}
+                >
+                  <option value="">
+                    Server default{server?.default_runtime ? `: ${RUNTIME_LABEL[server.default_runtime] ?? server.default_runtime}` : ""}
+                  </option>
+                  {runtimes.map((r) => (
+                    <option key={r.name} value={r.name}>
+                      {RUNTIME_LABEL[r.name] ?? r.name}
+                      {r.ready ? "" : " (not available here)"}
+                    </option>
+                  ))}
+                </select>
+                {info && !info.ready && <span className="hint warn-text">{info.reason}</span>}
+                {local && <span className="hint">Any server with an OpenAI-compatible API, running where Literate&apos;s server can reach it.</span>}
+              </label>
+              {local && runtime && (
+                <label className="field">
+                  Server address
+                  <input
+                    value={baseUrl}
+                    disabled={fixed}
+                    placeholder={info?.base_url ?? "http://localhost:11434/v1"}
+                    onChange={(e) => {
+                      setBaseUrl(e.target.value);
+                      forget();
+                    }}
+                  />
+                  <span className="hint">{LOCAL_EXAMPLES}</span>
+                </label>
+              )}
+              <label className="field">
+                Model
+                <input
+                  aria-label="Model"
+                  list="llm-model-options"
+                  value={model}
+                  disabled={fixed}
+                  placeholder={info?.default_model ?? (local ? "Type a model name, or test to list the server's models" : "the provider's default")}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    // a suggestion picked arrives without a typing kind (or as a replacement); keystrokes
+                    // say insertText / deleteContentBackward, and are tested on leaving the field instead
+                    const kind = (e.nativeEvent as InputEvent).inputType;
+                    const picked = listed.includes(next) && (!kind || kind === "insertReplacementText");
+                    setModel(next);
+                    if (local && picked) void test(next);
+                  }}
+                  onBlur={() => {
+                    const typed = model.trim();
+                    if (local && typed && typed !== asked.current) void test(typed); // typed by hand
+                  }}
+                />
+                <datalist id="llm-model-options">
+                  {listed.map((id) => (
+                    <option key={id} value={id} />
+                  ))}
+                </datalist>
+                <span className="hint">
+                  Type any model name{listed.length > 0 ? ", or pick one of the suggestions" : ""}.
+                  {info?.default_model ? ` Empty means ${info.default_model}.` : ""}
+                </span>
+                {!local && model.trim() && (info?.models?.length ?? 0) > 0 && !isPriced(model.trim(), info?.models ?? []) && (
+                  <span className="hint warn-text">
+                    This model has no price in the cost tracker, so it is charged at the most expensive rate
+                    {server?.fallback_price ? ` ($${server.fallback_price.input_usd} in / $${server.fallback_price.output_usd} out per 1M tokens)` : ""}.
+                  </span>
+                )}
+                {local && <span className="hint">A local model costs nothing; its tokens are still counted.</span>}
+              </label>
+            </>
+          )}
+          <div className={`llm-test ${check ? stateOf(check, false).tone : ""}`} role="status">
+            {check === null ? (
+              fixed ? null : <span className="hint">Test the connection before saving.</span>
+            ) : check.active ? (
+              <span>
+                <span className="dot" aria-hidden="true" /> Connected in {check.ms} ms · {check.models.length} models listed
+                {check.model_listed === false ? ` · ${check.model} is not one of them` : ""}
+                {check.tools === false && <span className="warn-text"> · {NO_TOOLS}</span>}
+              </span>
+            ) : (
+              <span>
+                <span className="dot" aria-hidden="true" /> Not connected: {check.reason}
+              </span>
+            )}
+          </div>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          {!named && <p className="hint">{cannot("change the connection")}</p>}
+          <div className="modal-actions">
+            {(fields || testable) && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={testing || (fixed && !testable)}
+                onClick={() => void (testable && connection !== null ? testConnection(connection) : test())}
+              >
+                {testing ? "Testing…" : "Test connection"}
+              </button>
+            )}
+            <span className="spacer" />
+            <button type="button" className="secondary" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!named || saving || (!owner && connection !== null) || (connection === null && local && !!runtime && !model.trim())}
+              onClick={() => void save()}
+            >
+              Save
+            </button>
+          </div>
+        </>
       )}
-      <label className="field">
-        Model
-        <input
-          aria-label="Model"
-          list="llm-model-options"
-          value={model}
-          disabled={fixed}
-          placeholder={info?.default_model ?? (local ? "Type a model name, or test to list the server's models" : "the provider's default")}
-          onChange={(e) => {
-            const next = e.target.value;
-            // a suggestion picked arrives without a typing kind (or as a replacement); keystrokes
-            // say insertText / deleteContentBackward, and are tested on leaving the field instead
-            const kind = (e.nativeEvent as InputEvent).inputType;
-            const picked = listed.includes(next) && (!kind || kind === "insertReplacementText");
-            setModel(next);
-            if (local && picked) void test(next);
-          }}
-          onBlur={() => {
-            const typed = model.trim();
-            if (local && typed && typed !== asked.current) void test(typed); // typed by hand
-          }}
-        />
-        <datalist id="llm-model-options">
-          {listed.map((id) => (
-            <option key={id} value={id} />
-          ))}
-        </datalist>
-        <span className="hint">
-          Type any model name{listed.length > 0 ? ", or pick one of the suggestions" : ""}.
-          {info?.default_model ? ` Empty means ${info.default_model}.` : ""}
-        </span>
-        {!local && model.trim() && (info?.models?.length ?? 0) > 0 && !isPriced(model.trim(), info?.models ?? []) && (
-          <span className="hint warn-text">
-            This model has no price in the cost tracker, so it is charged at the most expensive rate
-            {server?.fallback_price ? ` ($${server.fallback_price.input_usd} in / $${server.fallback_price.output_usd} out per 1M tokens)` : ""}.
-          </span>
-        )}
-        {local && <span className="hint">A local model costs nothing; its tokens are still counted.</span>}
-      </label>
-      <div className={`llm-test ${check ? stateOf(check, false).tone : ""}`} role="status">
-        {check === null ? (
-          ownOnly ? null : <span className="hint">Test the connection before saving.</span>
-        ) : check.active ? (
-          <span>
-            <span className="dot" aria-hidden="true" /> Connected in {check.ms} ms · {check.models.length} models listed
-            {check.model_listed === false ? ` · ${check.model} is not one of them` : ""}
-            {check.tools === false && <span className="warn-text"> · {NO_TOOLS}</span>}
-          </span>
-        ) : (
-          <span>
-            <span className="dot" aria-hidden="true" /> Not connected: {check.reason}
-          </span>
-        )}
-      </div>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {!named && <p className="hint">{cannot("change the connection")}</p>}
-      <div className="modal-actions">
-        <button type="button" className="secondary" disabled={testing || fixed} onClick={() => void test()}>
-          {testing ? "Testing…" : "Test connection"}
-        </button>
-        <span className="spacer" />
-        <button type="button" className="secondary" onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={!named || saving || (!owner && connection !== null) || (connection === null && local && !!runtime && !model.trim())}
-          onClick={() => void save()}
-        >
-          Save
-        </button>
-      </div>
     </Dialog>
   );
 }

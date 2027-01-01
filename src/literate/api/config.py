@@ -240,6 +240,33 @@ def check_llm(
     return _llm_result(name, bool(info["ready"]), info["reason"], model or info["default_model"])
 
 
+def check_with_key(
+    kind: str,
+    model: str,
+    base_url: str | None,
+    key: str | None,
+    transport: httpx2.BaseTransport | None = None,
+) -> dict[str, Any]:
+    """Whether a person's own model connection answers with its own key (#1043).
+
+    Like :func:`check_llm`, it asks the provider for its model list (which costs nothing) and
+    never uses a key of the server's: ``kind`` is ``openai``, ``anthropic`` or
+    ``openai-compatible`` (at ``base_url``, the caller having checked the address). The answer never
+    holds the key.
+    """
+    if kind == "anthropic":
+        headers = {"x-api-key": key or "", "anthropic-version": "2023-06-01"}
+        return _list_models("anthropic", ANTHROPIC_MODELS_URL, headers, model, transport, None)
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    if kind == "openai":
+        return _list_models("openai", f"{OPENAI_BASE_URL}/models", headers, model, transport, None)
+    url = (base_url or "").rstrip("/")
+    result = _list_models("local", f"{url}/models", headers, model, transport, url)
+    if result["active"]:
+        result["tools"] = _ollama_tools(url, model, transport)
+    return result
+
+
 def _ollama_tools(url: str, model: str, transport: httpx2.BaseTransport | None) -> bool | None:
     """Whether an Ollama model can call tools, which every Literate agent needs.
 
