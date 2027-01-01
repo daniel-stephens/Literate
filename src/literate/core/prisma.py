@@ -55,6 +55,19 @@ class DatabaseCount(BaseModel):
     reason: str | None = None
 
 
+class SourceCount(BaseModel):
+    """One source's records as identified, before duplicates were removed."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source: str
+    source_type: str
+    """``database``, ``register``, ``website`` or ``other`` (contract C8); ``database`` for a
+    connector search."""
+    run_id: str
+    records: int
+
+
 class Identification(BaseModel):
     """The identification box of a PRISMA flow diagram."""
 
@@ -71,6 +84,12 @@ class Identification(BaseModel):
     missing_plans: tuple[int, ...] = ()
     """Merged plans whose file is gone: their records come from the merge event, with no
     per-database breakdown (a project restored from a partial copy)."""
+    recorded: tuple[SourceCount, ...] = ()
+    """Searches the person ran on the databases' own sites and recorded, not also imported (#1047,
+    #1056): the records each retrieved. The papers found are uploaded."""
+    excluded_before_upload: int = 0
+    """Records the recorded searches retrieved that were not uploaded: screened on the database
+    site (the owner's rule of 2027-01-01). Recorded total less uploads, never below 0."""
 
 
 def identification(store: Store) -> Identification:
@@ -155,7 +174,10 @@ def identification(store: Store) -> Identification:
             )
         )
     from_databases = sum(d.records for d in databases) + from_missing_plans
+    recorded = recorded_sources(store)
     return Identification(
+        recorded=recorded,
+        excluded_before_upload=max(0, sum(r.records for r in recorded) - len(uploads)),
         databases=tuple(databases),
         records_from_databases=from_databases,
         records_from_uploads=len(uploads),
@@ -285,6 +307,7 @@ def render_prisma(counts: Prisma | Prisma2020) -> str:
         "flowchart TD",
         f'    db["Records from databases (n = {ident.records_from_databases})"]',
         f'    up["Records uploaded (n = {ident.records_from_uploads})"]',
+        *_recorded_nodes(ident),
         f'    cs["Records from citation searching (n = {ident.records_from_citation_searching})"]',
         f'    dup["Duplicates removed (n = {ident.duplicates_removed})"]',
         f'    scr["Records screened (n = {screen.screened})"]',
@@ -347,19 +370,6 @@ OTHER_SOURCE_TYPES = ("website", "other")
 """Import source types PRISMA 2020 puts in the other-methods column (websites, organisations)."""
 
 
-class SourceCount(BaseModel):
-    """One source's records as identified, before duplicates were removed."""
-
-    model_config = ConfigDict(frozen=True)
-
-    source: str
-    source_type: str
-    """``database``, ``register``, ``website`` or ``other`` (contract C8); ``database`` for a
-    connector search."""
-    run_id: str
-    records: int
-
-
 class FlowColumn(BaseModel):
     """One column of the PRISMA 2020 flow, from records screened to reports included.
 
@@ -408,6 +418,16 @@ class Prisma2020(BaseModel):
     """Uploads that matched no imported record (other methods); an upload an import's record
     matched later counts in that import's column (:func:`imports_matching_uploads`)."""
     records_from_citation_searching: int = 0
+    records_from_recorded_searches: int = 0
+    """Records the searches run on the databases' own sites retrieved, as the person recorded them
+    (#1047, #1056); not in ``records_from_databases``, which counts records Literate holds. The
+    diagram's Databases line shows both."""
+    uploads_from_recorded_searches: bool = False
+    """With recorded searches, uploads are the papers they found: the databases column, not
+    other methods (#1056)."""
+    excluded_before_upload: int = 0
+    """Recorded records not uploaded, screened on the database site (#1056): recorded total less
+    the uploads, never below 0."""
     duplicates_removed: int = 0
     """Duplicate records removed before screening: :func:`identification`'s count, which reads
     the merge events of searches and imports, less the import records that matched an earlier
@@ -490,6 +510,8 @@ def prisma_2020(store: Store) -> Prisma2020:
         )
         for r in imports
     ]
+    recorded = ident.recorded
+    sources += list(recorded)
     imported = {r.run_id: r.source_type or "database" for r in imports}
     # connector searches: identification() less any import it lists, plus missing plan files
     listed = sum(d.records for d in ident.databases)
@@ -510,7 +532,9 @@ def prisma_2020(store: Store) -> Prisma2020:
             via = f"import:{matched[paper_id]}"  # found by that search too: its column, not upload
         head, _, run = via.partition(":")
         uploaded += via == "upload"
-        elsewhere = head in OTHER_METHOD_VIA or imported.get(run) in OTHER_SOURCE_TYPES
+        # with recorded searches, an upload is a paper they found: the databases column (#1056)
+        other_via = ("snowball",) if recorded else OTHER_METHOD_VIA
+        elsewhere = head in other_via or imported.get(run) in OTHER_SOURCE_TYPES
         columns[OTHER_METHODS if elsewhere else DATABASES_AND_REGISTERS].append(paper_id)
 
     order = [c.id for c in _protocol(store).exclusion] if store.meta.protocol_version else []
@@ -560,6 +584,9 @@ def prisma_2020(store: Store) -> Prisma2020:
         records_from_other_sources=sum(by_type.get(t, 0) for t in OTHER_SOURCE_TYPES),
         records_uploaded=uploaded,
         records_from_citation_searching=ident.records_from_citation_searching,
+        records_from_recorded_searches=sum(r.records for r in recorded),
+        uploads_from_recorded_searches=bool(recorded),
+        excluded_before_upload=max(0, sum(r.records for r in recorded) - uploaded),
         # an import's record that matched an earlier upload is that paper, now in the import's
         # column: it identified the paper, so it is not a duplicate removed (#430)
         duplicates_removed=ident.duplicates_removed - len(matched),
@@ -650,6 +677,8 @@ def render_prisma_2020(counts: Prisma2020) -> str:
     abstract, so that column also shows records screened and excluded, and its arithmetic holds.
     """
     main, other = counts.databases_and_registers, counts.other_methods
+    # uploads are the recorded searches' papers, in the databases column (#1056)
+    other_uploads = 0 if counts.uploads_from_recorded_searches else counts.records_uploaded
     sources = "".join(
         f"<br/>{_label(s.source)}: {s.records}"
         for s in counts.sources
@@ -668,17 +697,28 @@ def render_prisma_2020(counts: Prisma2020) -> str:
         "```mermaid",
         "flowchart TD",
         "    subgraph dr [Identification of studies via databases and registers]",
-        f'    id_db["Records identified from:<br/>{_n("Databases", counts.records_from_databases)}'
+        f'    id_db["Records identified from:<br/>'
+        f"{_n('Databases', counts.records_from_databases + counts.records_from_recorded_searches)}"
         f'<br/>{_n("Registers", counts.records_from_registers)}{sources}"]',
         f'    dup["Records removed before screening:<br/>'
-        f'{_n("Duplicate records removed", counts.duplicates_removed)}"]',
+        f"{_n('Duplicate records removed', counts.duplicates_removed)}"
+        + (
+            "<br/>"
+            + _n(
+                "Excluded before upload (screened on the database site)",
+                counts.excluded_before_upload,
+            )
+            if counts.uploads_from_recorded_searches
+            else ""
+        )
+        + '"]',
         "    id_db --> dup",
         "    dup --> dr_scr",
         *_column_nodes(main, "dr", screen=True),
         *(["    dup --> dr_ws"] if main.awaiting_screening else []),
         "    end",
         "    subgraph om [Identification of studies via other methods]",
-        f'    id_om["Records identified from:<br/>{_n("Uploads", counts.records_uploaded)}'
+        f'    id_om["Records identified from:<br/>{_n("Uploads", other_uploads)}'
         f"<br/>{_n('Citation searching', counts.records_from_citation_searching)}"
         f'<br/>{_n("Websites and other sources", counts.records_from_other_sources)}{elsewhere}"]',
         "    id_om --> om_scr",
@@ -689,6 +729,16 @@ def render_prisma_2020(counts: Prisma2020) -> str:
         f'{_n("Reports of included studies", counts.reports_of_included_studies)}"]',
         "```",
         "",
+        *(
+            [
+                "The databases were searched on their own sites; the person recorded the records "
+                "each search retrieved and uploaded the papers found. Records not uploaded were "
+                "screened on the database site: they are the records excluded before upload.",
+                "",
+            ]
+            if counts.uploads_from_recorded_searches
+            else []
+        ),
         "Records identified by other methods (uploads that matched no imported record, and "
         "citation searching) were screened on title and abstract like the others, so that column "
         "also shows records screened and excluded. Records with a final *unsure* at title and "
@@ -696,3 +746,37 @@ def render_prisma_2020(counts: Prisma2020) -> str:
         "exclusion criterion that applies, in protocol order, or *other*.",
     ]
     return "\n".join(lines) + "\n"
+
+
+def recorded_sources(store: Store) -> tuple[SourceCount, ...]:
+    """The searches the person ran on the databases' own sites and recorded (#1047), as sources
+    of the flow diagram (#1056). A search whose export was also imported is left out: the import
+    counts it. An unreadable plan gives none (the checklists say why)."""
+    from literate.core.recorded import recorded_searches  # it reads IMPORT_RUN from here
+
+    found, _ = recorded_searches(store)
+    return tuple(
+        SourceCount(
+            source=r.database,
+            source_type="database",
+            run_id=f"recorded:v{r.version}:{i}",
+            records=r.retrieved,
+        )
+        for i, r in enumerate(found, 1)
+        if not r.imported
+    )
+
+
+def _recorded_nodes(ident: Identification) -> list[str]:
+    """The one-phase flow's nodes for recorded searches: their records, those not uploaded."""
+    if not ident.recorded:
+        return []
+    each = "".join(f"<br/>{_label(r.source)}: {r.records}" for r in ident.recorded)
+    total = sum(r.records for r in ident.recorded)
+    return [
+        f'    rec["Records identified on the databases\' own sites (n = {total}){each}"]',
+        '    ebu["Excluded before upload, screened on the database site '
+        f'(n = {ident.excluded_before_upload})"]',
+        "    rec --> ebu",
+        "    rec --> up",
+    ]
