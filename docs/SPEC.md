@@ -191,12 +191,17 @@ A plan is a `QueryPlan` (each query's `check` null) with `databases` (the picks)
 `POST /projects/{slug}/query-help/run` (202, a job: `{databases, request}`, drafting, or revising from
 the saved plan's keywords and keeping the person's own queries as in #595); `PUT
 /projects/{slug}/query-help` (the plan edit body, `PlanEdit`, plus `base_version`, saved as the next
-version at once; 409 when a newer version exists). Drafting and saving are taken at `gather.upload`
+version at once; 409 when a newer version exists). The edit may carry `results`: for a query, named
+by database and text, the records it retrieved and the date the person ran it on the database's own
+site (#1047), stored on the query as `retrieved`, `searched_on` and `recorded_by`; a date needs a
+count and may not be in the future, `null` clears a result, and changing a query's text clears it. Drafting and saving are taken at `gather.upload`
 only, and refused while a job of the project runs. A draft or revision never moves the stage
 machine, also when it fails, so it cannot hold up approving the library. A revision with fewer picks
-drops the agent's queries on the unpicked databases and keeps every query a person wrote; a save may
-add a query on any listed database without changing the picks. Some databases have no export of a
-result list; each one's export note says how to bring its papers in instead.
+drops the agent's queries on the unpicked databases and keeps every query a person wrote or ran (one
+with a recorded result); a save may add a query on any listed database without changing the picks.
+The person runs each query on the database's own site, records the records it retrieved under it,
+and uploads the papers they found; the search-strategy appendix, the methods section and both PRISMA
+checklists report the recorded searches (#1047).
 
 **Quote check:** normalise whitespace, hyphenation and ligatures, then exact match on the cited page, then
 fuzzy match (ratio ≥ 0.9) on the cited page ±1. Result: `exact`, `fuzzy`, `wrong_page`, `not_found`.

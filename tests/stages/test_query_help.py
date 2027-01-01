@@ -12,7 +12,13 @@ import pytest
 from literate.core.flow import ProjectFlow
 from literate.core.machine import TransitionError
 from literate.core.protocol import Criterion, Protocol, Question, protocol_to_yaml
-from literate.core.queryplan import Concept, PlannedQuery, plan_from_yaml, plan_to_yaml
+from literate.core.queryplan import (
+    Concept,
+    PlannedQuery,
+    QueryPlanError,
+    plan_from_yaml,
+    plan_to_yaml,
+)
 from literate.runtime.cost import CostTracker
 from literate.runtime.fake import FakeRuntime, FakeTurn
 from literate.stages.query_help import (
@@ -418,3 +424,77 @@ def test_an_add_then_an_unmarked_query_reads_the_saved_plan(flow: ProjectFlow) -
         "ABS(sleep)",
         "TITLE(sleep)",
     ]
+
+
+def test_a_person_records_what_each_query_returned_and_a_redraft_keeps_it(
+    flow: ProjectFlow,
+) -> None:
+    """#1047: the person runs the agent's Google Scholar query on its site and records 340
+    records on 2027-01-02. The result is saved as the next version with who recorded it, and the
+    agent's next draft keeps that query as it is: it is a search that was run."""
+    from datetime import date
+
+    from literate.stages.query_help import EDITED, save_query_help
+
+    _saved(flow)
+    scholar = '"sleep loss" memory'
+    version, plan = save_query_help(
+        flow, 1, HUMAN, results=[("google_scholar", scholar, 340, date(2027, 1, 2))]
+    )
+    assert version == 2
+    ran = next(q for q in plan.queries if q.database == "google_scholar")
+    assert (ran.retrieved, ran.searched_on, ran.recorded_by, ran.by) == (
+        340,
+        date(2027, 1, 2),
+        HUMAN,
+        None,  # still the agent's query: only its result is the person's
+    )
+    assert _events(flow, EDITED)[-1].data == {"version": 2, "from": 1}
+    assert latest_help(flow.store)[1] == plan  # type: ignore[index]
+
+    tracker = CostTracker(flow.store, budget_usd=5)
+    wos_only = _output(queries=[_output()["queries"][0]])
+    runtime = FakeRuntime([FakeTurn.final(wos_only)], tracker)
+    assert run_query_help(flow, runtime, tracker, ["web_of_science"]).ok
+    redrafted = latest_help(flow.store)[1]  # type: ignore[index]
+    kept = [q for q in redrafted.queries if q.database == "google_scholar"]
+    assert [(q.query, q.retrieved) for q in kept] == [(scholar, 340)]
+
+
+def test_a_result_is_cleared_and_a_bad_one_is_refused(flow: ProjectFlow) -> None:
+    from literate.stages.query_help import save_query_help
+
+    _saved(flow)
+    scholar = '"sleep loss" memory'
+    save_query_help(flow, 1, HUMAN, results=[("google_scholar", scholar, 12, None)])
+    _, cleared = save_query_help(flow, 2, HUMAN, results=[("google_scholar", scholar, None, None)])
+    ran = next(q for q in cleared.queries if q.database == "google_scholar")
+    assert (ran.retrieved, ran.recorded_by) == (None, None)
+    with pytest.raises(QueryPlanError, match="no such query on scopus"):
+        save_query_help(flow, 3, HUMAN, results=[("scopus", "not in the plan", 5, None)])
+    with pytest.raises(QueryPlanError, match="google_scholar"):
+        save_query_help(flow, 3, HUMAN, results=[("google_scholar", scholar, -1, None)])
+    assert latest_help(flow.store)[0] == 3  # type: ignore[index]  # nothing written
+
+
+def test_a_date_needs_a_count_may_not_be_in_the_future_and_a_changed_query_drops_its_result(
+    flow: ProjectFlow,
+) -> None:
+    """#1048 R1-4, R1-5, R1-8."""
+    from datetime import date, timedelta
+
+    from literate.stages.query_help import save_query_help
+
+    _saved(flow)
+    scholar = '"sleep loss" memory'
+    with pytest.raises(QueryPlanError, match="records retrieved with the date"):
+        save_query_help(flow, 1, HUMAN, results=[("google_scholar", scholar, None, date.today())])
+    later = date.today() + timedelta(days=5)
+    with pytest.raises(QueryPlanError, match="in the future"):
+        save_query_help(flow, 1, HUMAN, results=[("google_scholar", scholar, 9, later)])
+    save_query_help(flow, 1, HUMAN, results=[("google_scholar", scholar, 9, date.today())])
+    _, changed = save_query_help(
+        flow, 2, HUMAN, queries=[("google_scholar", '"sleep loss" recall', scholar, False)]
+    )
+    now = next(q for q in changed.queries if q.database == "google_scholar")
+    assert (now.query, now.retrieved, now.searched_on) == ('"sleep loss" recall', None, None)

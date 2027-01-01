@@ -15,6 +15,7 @@ const MAX_REQUEST = 4000; // api/query_help.py DraftQueries.request
 const PAST_UPLOAD = "The review has moved on from Upload, so the queries can only be read. Go back to Upload to save your changes, or cancel them.";
 
 type Saved = NonNullable<QueryHelp["plan"]>;
+type PlannedQuery = QueryPlan["queries"][number];
 /** The person's open edits, and the version of the plan they were made on. */
 interface Edits {
   base: Saved;
@@ -135,6 +136,39 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
     }
   }
 
+  /** Record what running ``query`` on its database's site gave (#1047), saved at once. */
+  async function record(query: PlannedQuery, retrieved: number | null, searchedOn: string | null): Promise<boolean> {
+    if (saved === null) return false;
+    setFailed(null);
+    setSaving(true);
+    try {
+      const result = { database: query.database, query: query.query, retrieved, searched_on: searchedOn };
+      setMine(await api.saveQueries(slug, person.trim(), saved.version, { queries: [], remove: [], results: [result] }));
+      return true;
+    } catch (err) {
+      setFailed((err as Error).message);
+      refused(err);
+      return false;
+    } finally {
+      setSaving(false);
+      help.reload();
+    }
+  }
+  // why a result cannot be recorded now: nothing while it can
+  const recordWait = !view?.can_write
+    ? null
+    : !named
+      ? READ_ONLY
+      : saving
+        ? "Saving…"
+        : held !== null
+          ? `${held} You can record results once it has finished.`
+          : edits !== null
+            ? "Save or cancel your changes to the queries first."
+            : null;
+  const retrievedInAll = (saved?.plan.queries ?? []).reduce((sum, q) => sum + (q.retrieved ?? 0), 0);
+  const recordedOn = new Set((saved?.plan.queries ?? []).filter((q) => q.retrieved != null).map((q) => q.database)).size;
+
   const move = (to: Saved) => {
     if (edits === null) return;
     const { draft, kept: stillThere } = movedEdits(edits.draft, edits.base.plan, to.plan);
@@ -245,6 +279,12 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
       {view && saved && shown && (
         <>
           <p className="quiet">{view.not_run_here}</p>
+          {recordedOn > 0 && (
+            <p className="hint" role="status">
+              Records retrieved in all: <strong>{retrievedInAll.toLocaleString()}</strong> from {recordedOn}{" "}
+              {recordedOn === 1 ? "database" : "databases"}.
+            </p>
+          )}
           <PlanView
             plan={shown.plan}
             edit={
@@ -267,7 +307,15 @@ export default function SearchQueries({ slug, person, checkpoint, drafting = nul
             }
             label={label}
             about={(query, name) => (
-              <AboutQuery key={query.query} query={query} name={name} database={databases.find((d) => d.id === query.database)} onImport={onImport} />
+              <AboutQuery
+                key={query.query}
+                query={query}
+                name={name}
+                database={databases.find((d) => d.id === query.database)}
+                onImport={onImport}
+                record={view.can_write ? (retrieved, on) => record(query, retrieved, on) : undefined}
+                recordWait={recordWait}
+              />
             )}
           />
           {job === null && form && (
@@ -288,11 +336,17 @@ function AboutQuery({
   name,
   database,
   onImport,
+  record,
+  recordWait = null,
 }: {
-  query: QueryPlan["queries"][number];
+  query: PlannedQuery;
   name: string;
   database: HelpDatabase | undefined;
   onImport?: (search: SearchToImport) => void;
+  /** Save what running the query gave; absent where results cannot be recorded (past Upload). */
+  record?: (retrieved: number | null, searchedOn: string | null) => Promise<boolean>;
+  /** Why recording is not possible now, or null. */
+  recordWait?: string | null;
 }) {
   const [copied, setCopied] = useState<string | null>(null);
 
@@ -325,6 +379,8 @@ function AboutQuery({
           {copied}
         </span>
       </div>
+      {/* keyed on what is saved: a result someone else recorded resets the fields (#1048 R1-6) */}
+      <QueryResult key={`${query.retrieved ?? ""}:${query.searched_on ?? ""}`} query={query} name={name} record={record} wait={recordWait} />
       {database && (
         <>
           <p className="hint">
@@ -342,5 +398,72 @@ function AboutQuery({
         </>
       )}
     </>
+  );
+}
+
+/** Today as YYYY-MM-DD in the person's own time zone. */
+function today(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+/** What running the query on its database's site gave (#1047): the records it returned and when,
+ * as the person records them; shown to everyone, recorded at Upload. */
+function QueryResult({
+  query,
+  name,
+  record,
+  wait,
+}: {
+  query: PlannedQuery;
+  name: string;
+  record?: (retrieved: number | null, searchedOn: string | null) => Promise<boolean>;
+  wait: string | null;
+}) {
+  const saved = query.retrieved ?? null;
+  const [count, setCount] = useState(saved === null ? "" : String(saved));
+  const [on, setOn] = useState(query.searched_on ?? today());
+  const number = count.trim() === "" ? null : Number(count);
+  const valid = number === null || (Number.isInteger(number) && number >= 0);
+  const changed = number !== saved || (number !== null && on !== (query.searched_on ?? null));
+  const recorded =
+    saved !== null ? (
+      <p className="hint">
+        <strong>{saved.toLocaleString()}</strong> {saved === 1 ? "record" : "records"} retrieved
+        {query.searched_on ? ` on ${query.searched_on}` : ""}
+        {query.recorded_by ? `, recorded by ${query.recorded_by}` : ""}.
+      </p>
+    ) : null;
+  if (!record) return recorded;
+  return (
+    <div className="query-result">
+      <label>
+        <span>Records retrieved</span>
+        <input
+          type="number"
+          min={0}
+          step={1}
+          inputMode="numeric"
+          aria-label={`Records retrieved by the ${name}`}
+          value={count}
+          onChange={(e) => setCount(e.target.value)}
+        />
+      </label>
+      <label>
+        <span>Searched on</span>
+        <input type="date" aria-label={`Date the ${name} was run`} value={on} max={today()} onChange={(e) => setOn(e.target.value)} />
+      </label>
+      <button
+        type="button"
+        className="secondary small"
+        disabled={wait !== null || !valid || !changed}
+        onClick={() => void record(number, number === null ? null : on || null)}
+      >
+        {saved === null ? "Record" : number === null ? "Clear" : "Update"}
+      </button>
+      {!valid && <span className="hint warn-text">A whole number, 0 or more.</span>}
+      {wait && changed && <span className="hint">{wait}</span>}
+      {recorded}
+    </div>
   );
 }

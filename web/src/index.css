@@ -1567,3 +1567,25 @@ button.metadata-value:hover .metadata-bar, button.metadata-value[aria-expanded="
 .grid-tools { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
 .grid-card.full { position: fixed; inset: 0; z-index: 40; border: 0; border-radius: 0; padding: 1rem 1.25rem; overflow: hidden; }
 .grid-card.full .grid-scroll { flex: 1; min-height: 0; max-height: none; }
+
+/* What running a query gave (#1047): records retrieved and the date, on one line where it fits */
+.query-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
+.query-result label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.9em;
+}
+.query-result input[type="number"] {
+  width: 9rem;
+}
+.query-result > .hint {
+  flex-basis: 100%;
+  margin: 0;
+}
