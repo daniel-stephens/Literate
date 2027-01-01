@@ -963,6 +963,52 @@ describe("Appraisal page", () => {
       return { calls, reload };
     }
 
+    describe("a run the person watches (#1029)", () => {
+      type Judged = (typeof VIEW)["studies"];
+      const [done, two, long] = VIEW.studies;
+      /** The page during a run that has judged ``partly``; ``turn`` draws it with another status and answer. */
+      async function watching(partly: Judged) {
+        localStorage.setItem("literate.appraisal.layout", "studies");
+        server("drafting", {}, { ...VIEW, studies: partly });
+        const show = (state: ProjectStatus["status"], revision: number) => (
+          <AppraisalPage slug="demo" person="dana" status={status(state)} revision={revision} onChanged={() => {}} />
+        );
+        const { rerender } = render(show("drafting", 0));
+        await screen.findByRole("region", { name: "Judgements of Second study" });
+        let revision = 0;
+        return async (state: ProjectStatus["status"], studies: Judged) => {
+          vi.unstubAllGlobals();
+          const calls = server(state, {}, { ...VIEW, studies });
+          revision += 1;
+          rerender(show(state, revision));
+          await waitFor(() => expect(within(list()).getAllByRole("button")).toHaveLength(studies.length));
+          return calls;
+        };
+      }
+
+      it("starts on the first study of the list when the run ends, and stays there from then on", async () => {
+        const turn = await watching([done, two]);
+        // nothing can be recorded while the judgement in hand may still change
+        expect(screen.queryByRole("button", { name: /^Confirm/ })).toBeNull();
+        await turn("awaiting_review", VIEW.studies); // the long study has a quote that was not found
+        expect(await screen.findByRole("region", { name: "Judgements of Long study" })).toBeInTheDocument();
+        expect(await screen.findByRole("button", { name: "Confirm all for this study" })).toBeEnabled();
+        // the run is over: a study that is more urgent now changes nothing in hand
+        const calmer = { ...long, judgements: (long.judgements as ReturnType<typeof judgement>[]).map((j) => ({ ...j, by: "lee", confirms: "x" })) } as Judged[number];
+        await turn("awaiting_review", [done, two, calmer]);
+        await waitFor(() => expect(within(list()).getByRole("button", { name: /^Long study/ })).toHaveTextContent("confirmed by lee"));
+        expect(judgements("Long study")).toBeInTheDocument();
+      });
+
+      it("keeps the judgement the person chose during the run", async () => {
+        const turn = await watching([done, two]);
+        await userEvent.click(within(list()).getByRole("button", { name: /^Done study/ }));
+        await turn("awaiting_review", VIEW.studies);
+        expect(judgements("Done study")).toBeInTheDocument();
+        expect(screen.queryByRole("region", { name: "Judgements of Long study" })).toBeNull();
+      });
+    });
+
     it("saves a person's judgement to the item its form was opened on, also after a reload that confirmed it", async () => {
       const { reload } = await reloadable({ "POST /projects/demo/appraisal/override": { recorded: {} } });
       // nothing was chosen: the first judgement that needs the person is in hand
