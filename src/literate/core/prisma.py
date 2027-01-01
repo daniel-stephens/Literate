@@ -759,8 +759,8 @@ def render_prisma_2020(counts: Prisma2020) -> str:
             if counts.uploads_from_recorded_searches
             else "Records identified by other methods (uploads that matched no imported record, "
             "and citation searching) were screened"
-        ),
-        "on title and abstract like the others, so that column also shows records screened and "
+        )
+        + " on title and abstract like the others, so that column also shows records screened and "
         "excluded. Records with a final *unsure* at title and "
         "abstract went on to full text. Each full-text exclusion has one reason: the first "
         "exclusion criterion that applies, in protocol order, or *other*.",
