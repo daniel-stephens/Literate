@@ -177,7 +177,9 @@ def draft_screening_guide(ctx: ApiContext, slug: str, body: RunAgent) -> dict[st
         if body.max_papers is not None:
             raise InputError("max_papers is for filter and review only")
         check_draft(project)
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        ctx.runtime_for(
+            project.store, body.runtime, body.model, task="screening"
+        )  # 422 before the job
         args = jobs.choice(body.runtime, body.model, request=body.request)
         name = "draft the screening guide"
         return start_job(ctx, project.store, name, jobs.GUIDE_DRAFT, args, stage="filter")
@@ -252,7 +254,7 @@ def rescreen_job(ctx: ApiContext, slug: str, body: HumanAction) -> dict[str, Any
             check_rescreen(project, body.by)
         except DecisionError as exc:
             raise InputError(str(exc)) from exc
-        ctx.runtime_for(project.store, None, None)  # 422 before the job
+        ctx.runtime_for(project.store, None, None, task="screening")  # 422 before the job
         args = jobs.choice(None, None, by=body.by)
         name = "re-screen with the guide"
         return start_job(ctx, project.store, name, jobs.RESCREEN, args, stage="filter")
@@ -274,7 +276,9 @@ def start_screening_round(ctx: ApiContext, slug: str, body: RunAgent) -> dict[st
         if body.max_papers is not None or body.request:
             raise InputError("a learning round takes only runtime and model")
         check_round(project)
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        ctx.runtime_for(
+            project.store, body.runtime, body.model, task="screening"
+        )  # 422 before the job
         args = jobs.choice(body.runtime, body.model)
         name = "start a learning round"
         return start_job(ctx, project.store, name, jobs.LEARNING_ROUND, args, stage="filter")

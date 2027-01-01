@@ -33,7 +33,8 @@ def may_name(request: HttpRequest, ctx: ApiContext, slug: str, connection: int |
     if connection is None:
         return
     try:
-        if load_config(ctx.store(slug)).connection == connection:
+        config = load_config(ctx.store(slug))
+        if connection == config.connection or connection in config.tasks.values():
             return
     except ReviewConfigError:
         pass  # an unreadable config.yaml is being replaced: check the connection as new
@@ -105,5 +106,7 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         """Replace the review's runtime, model, model connection and budget; recorded
         as an event. Only an owner may name a connection, and only their own."""
         may_name(request, ctx, slug, body.connection)
+        for connection in (body.tasks or {}).values():  # each task's own (#1057), as the review's
+            may_name(request, ctx, slug, connection)
         may_call(_new_base_url(ctx, slug, body.base_url))
         return routes.set_review_config(ctx, slug, body)

@@ -10,7 +10,7 @@ connection on the server (H13-6a), which the config names by id.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import yaml
@@ -20,6 +20,7 @@ from literate.core.machine import require_human
 from literate.core.models import Event
 from literate.core.store import CONFIG_FILE
 from literate.core.store_api import Store
+from literate.core.tasks import Task
 from literate.runtime.cost import BUDGET_ENV, budget_from_env
 from literate.runtime.select import RUNTIME_NAMES
 
@@ -48,6 +49,9 @@ class ReviewConfig(BaseModel):
     connection: int | None = Field(default=None, ge=1)
     """The id of the owner's model connection on the server (H13-6a); when set, a run that names
     no runtime or model runs on it, and ``runtime``, ``model`` and ``base_url`` are not used."""
+    tasks: dict[Task, Annotated[int, Field(ge=1)]] = {}
+    """A task's own model connection (#1057): the id of one of the owner's connections, used for
+    that task's runs instead of ``connection``. A task not listed uses ``connection``."""
     budget_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     """The review's spending cap in USD; ``None`` is ``$LITERATE_BUDGET_USD``, which is also the
     most any review may have (:func:`review_budget`)."""

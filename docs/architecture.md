@@ -997,6 +997,15 @@ for the server's own runtimes).
 
 ### A person's own model connections (`literate_server.connections`, H13-6a)
 
+**Per-task connections (#1057).** `ReviewConfig.tasks` maps a task to one of the owner's
+connections. The seven tasks (`literate.core.tasks.TASKS`) are scoping with search queries,
+screening, full-text screening, extraction, appraisal, synthesis and report, and chat. A run with
+no runtime or model of its own uses its task's connection, else the review's
+(`runtime_for(..., task=)`). A job's task comes from its kind (`JobEnv.kind`, set by `run_job`),
+and the cost estimate's from its run. `PUT /projects/{slug}/config` keeps the stored tasks when
+`tasks` is left out, and checks each newly named one as it checks `connection`. An attempt drops
+the ones its maker does not own. `GET /config` lists the tasks and their labels.
+
 A `ModelConnection` row belongs to one user: a name (unique per user), a kind (`openai`,
 `openai-compatible`, `anthropic`), a base URL (`openai-compatible` only), a model, the API key as a
 Fernet token (`key_token`, encrypted with `LITERATE_KEY_SECRET`, `connections.secret`; a

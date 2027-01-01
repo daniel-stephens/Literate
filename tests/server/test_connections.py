@@ -13,6 +13,8 @@ from cryptography.fernet import Fernet
 from django.db import connection
 
 from literate.api.context import InputError
+from literate.core.jobs import JobEnv
+from literate.core.review_config import load_config
 from literate_server.activity.models import Activity
 from literate_server.connections import address, secret
 from literate_server.connections.models import ModelConnection
@@ -406,3 +408,99 @@ def test_a_key_that_cannot_be_sent_is_said_not_a_server_error(
     answer = client.post(f"connections/{made['id']}/check")
     assert answer.status_code == 200
     assert "cannot be sent" in answer.json()["reason"] and not answer.json()["active"]
+
+
+# ---- each task on its own connection, else the review's (#1057) ----
+
+
+def _two(client: ApiClient) -> tuple[int, int]:
+    """The review's connection (gpt-4.1 at $7/$21) and a cheap one for screening ($1/$2)."""
+    review = _create(client, {**OPENAI, "price_in": 7.0, "price_out": 21.0})
+    cheap = {**OPENAI, "name": "Cheap", "model": "gpt-4.1-mini", "price_in": 1.0, "price_out": 2.0}
+    screening = _create(client, cheap)
+    body = {"by": TEST_USER, "connection": review["id"], "tasks": {"screening": screening["id"]}}
+    saved = client.put("projects/demo/config", json=body)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tasks"] == {"screening": screening["id"]}
+    return review["id"], screening["id"]
+
+
+def test_a_task_runs_on_its_own_connection_and_the_rest_on_the_reviews(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    _two(client)
+    store = backend.open("demo")
+    runtime_for = client.context.runtime_for
+    assert runtime_for(store, None, None, task="screening")[2] == "gpt-4.1-mini"
+    assert runtime_for(store, None, None, task="synthesis")[2] == "gpt-4.1"
+    assert runtime_for(store, None, None)[2] == "gpt-4.1"
+    tracker = runtime_for(store, None, None, task="screening")[0]
+    assert tracker.price_of("gpt-4.1-mini") == (1.0, 2.0)
+    # a job's kind (and a checkpoint run's checkpoint) names its task
+    env = JobEnv(store=store, runtime_for=runtime_for)
+    screening = JobEnv(store=store, runtime_for=runtime_for, kind="checkpoint.run")
+    assert screening.runtime({"checkpoint": "filter"})[2] == "gpt-4.1-mini"
+    assert screening.runtime({"checkpoint": "review"})[2] == "gpt-4.1"
+    assert JobEnv(store=store, runtime_for=runtime_for, kind="screening.round").runtime({})[2] == (
+        "gpt-4.1-mini"
+    )
+    assert env.runtime({})[2] == "gpt-4.1"  # no kind: the review's
+
+
+def test_a_runs_estimate_prices_its_tasks_connection(client: ApiClient) -> None:
+    _two(client)
+
+    def first(run: str) -> dict[str, object]:
+        answer = client.get("projects/demo/cost-estimate", params={"run": run}).json()
+        return dict(answer["estimates"][0])
+
+    assert first("filter")["model"] == "gpt-4.1-mini"
+    assert first("scoping")["model"] == "gpt-4.1"
+
+
+def test_a_config_saved_without_tasks_keeps_them_and_an_empty_map_clears_them(
+    client: ApiClient,
+) -> None:
+    review, screening = _two(client)
+    kept = client.put("projects/demo/config", json={"by": TEST_USER, "connection": review})
+    assert kept.json()["tasks"] == {"screening": screening}
+    cleared = client.put(
+        "projects/demo/config", json={"by": TEST_USER, "connection": review, "tasks": {}}
+    )
+    assert cleared.json()["tasks"] == {}
+    unknown = client.put(
+        "projects/demo/config", json={"by": TEST_USER, "tasks": {"writing": screening}}
+    )
+    assert unknown.status_code == 422
+
+
+def test_only_an_owner_names_a_tasks_connection_and_only_their_own(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    mine = _create(client, OPENAI)
+    ben = client.as_user("ben", "demo")
+    bens = _create(ben, {**OPENAI, "name": "Ben's"})
+    body = {"by": "ben", "tasks": {"chat": bens["id"]}}
+    assert ben.put("projects/demo/config", json=body).status_code == 403
+    taken = client.put(
+        "projects/demo/config", json={"by": TEST_USER, "tasks": {"chat": bens["id"]}}
+    )
+    assert taken.status_code == 422 and taken.json()["detail"] == NOT_YOURS.format(id=bens["id"])
+    named = client.put(
+        "projects/demo/config", json={"by": TEST_USER, "tasks": {"chat": mine["id"]}}
+    )
+    assert named.status_code == 200
+    # keeping the one already named is open to anyone who may change the config
+    kept = ben.put("projects/demo/config", json={"by": "ben", "tasks": {"chat": mine["id"]}})
+    assert kept.status_code == 200, kept.text
+    assert load_config(backend.open("demo")).tasks == {"chat": mine["id"]}
+
+
+def test_a_deleted_tasks_connection_refuses_that_tasks_runs(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    _, screening = _two(client)
+    client.delete(f"connections/{screening}")
+    with pytest.raises(InputError, match="no longer exists"):
+        client.context.runtime_for(backend.open("demo"), None, None, task="screening")
+    client.context.runtime_for(backend.open("demo"), None, None, task="synthesis")  # still runs

@@ -148,7 +148,9 @@ def start_run(ctx: ApiContext, slug: str, body: RunFulltext) -> dict[str, Any]:
                 f"cannot run {FULLTEXT}: the project is at {machine.current_checkpoint} "
                 f"({machine.status})"
             )
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        ctx.runtime_for(
+            project.store, body.runtime, body.model, task="fulltext"
+        )  # 422 before the job
         args = jobs.choice(
             body.runtime, body.model, request=body.request, max_papers=body.max_papers
         )

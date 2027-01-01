@@ -28,13 +28,14 @@ import queue
 import re
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from literate.core.models import Event
 from literate.core.store_api import Store
+from literate.core.tasks import task_of_job
 
 JOB_QUEUED = "job.queued"
 JOB_STARTED = "job.started"
@@ -60,6 +61,9 @@ class JobEnv:
     runtime_for: RuntimeChooser | None = None
     """Builds the runtime an agent job runs on from the person's choice (``None`` for a server
     that starts no agent jobs)."""
+    kind: str | None = None
+    """The job kind being run (set by :func:`run_job`): its task picks the model connection
+    (#1057)."""
     shared: Any = None
     """Something the jobs of one batch share in this process (the uploads' index of the library,
     #397); ``None`` when the job stands alone."""
@@ -73,7 +77,10 @@ class JobEnv:
             return self.runtime_for(
                 self.store, args.get("runtime"), args.get("model"), args["connection"]
             )
-        return self.runtime_for(self.store, args.get("runtime"), args.get("model"))
+        task = task_of_job(self.kind, args) if self.kind else None
+        if task is None:
+            return self.runtime_for(self.store, args.get("runtime"), args.get("model"))
+        return self.runtime_for(self.store, args.get("runtime"), args.get("model"), task=task)
 
 
 JobFunction = Callable[[JobEnv, dict[str, Any]], Any]
@@ -124,7 +131,7 @@ def run_job(kind: str, env: JobEnv, args: dict[str, Any]) -> Any:
         fn = _KINDS[kind]
     except KeyError:
         raise KeyError(f"no job kind {kind!r}") from None
-    return fn(env, args)
+    return fn(replace(env, kind=kind), args)
 
 
 def submit_lock(store: Store) -> threading.Lock:
