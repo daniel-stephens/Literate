@@ -11,15 +11,14 @@ import { runningNote } from "./runningJob";
 import { useJob } from "./useJob";
 import { useProjectBursts } from "./events";
 import { useLoadOrder } from "./data/useLoadOrder";
-import DatabaseConnection from "./features/project/DatabaseConnection";
 import Tabs, { panelId, TabPanel, tabId } from "./components/Tabs";
 import CriteriaTrial from "./features/scoping/CriteriaTrial";
 import DirectionCards from "./features/scoping/DirectionCards";
+import ProgressStrip from "./features/flow/ProgressStrip";
 import StageProgress from "./StageProgress";
 import { DecisionSlot } from "./Workbench";
 import { linkProps } from "./routes";
 import Understanding from "./features/scoping/Understanding";
-import type { QueryEdits } from "./features/gather/GatherPage";
 import { onDemand } from "./components/onDemand";
 import type { PaperOnScreen } from "./reviewView";
 import GoBack from "./GoBack";
@@ -36,7 +35,6 @@ import {
   aboutStage,
   nextStep,
   positionIn,
-  searchOn,
   stageIndex,
   stagesFor,
   stepLabel,
@@ -124,7 +122,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const errorThrough = useRef(0); // the last load that leaves an action's refusal on screen (#953)
   const counts = useRef({ seq: 0 });
   // Where the notice's action took the review ("checkpoint status"): given by the action's own
-  // answer where it has one (approve, send back, approve the queries), else read from the first
+  // answer where it has one (approve, send back), else read from the first
   // load of the status that started after the notice was said (#793, #887).
   const [arrived, setArrived] = useState<{ seq: number; place: string } | null>(null);
   const setNotice = useCallback((text: string | null, to?: { checkpoint: string; status: string }) => {
@@ -133,8 +131,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
     setSaid({ text, seq: counts.current.seq, from: statusLoads.started() });
     setArrived(to ? { seq: counts.current.seq, place: `${to.checkpoint} ${to.status}` } : null);
   }, [statusLoads]);
-  // edits of the query plan are open on the Gather page and not saved (#243)
-  const [unsavedQueries, setUnsavedQueries] = useState<QueryEdits>(false);
   const [reviewUnsaved, setReviewUnsaved] = useState(false); // unsaved work on the Review page (#316)
   const [note, setNote] = useState("");
   const [decisionSlot, setDecisionSlot] = useState<HTMLElement | null>(null); // where a page says what is left
@@ -363,9 +359,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
   const step = nextStep(status);
   // a drafted protocol waiting for the person's check: the state the Ink mock-up was signed off in
   const checking = tabbed && showingCurrent && awaiting && checkpoint === "scoping";
-  // gather.search is reviewed twice: first its queries (approve-queries), then their results
-  const queriesPending =
-    checkpoint === "gather.search" && awaiting && draft?.checkpoint === checkpoint && !draft.queries_approved_by;
 
   // the stages where the work comes first (#964): the title and the progress are one line, and the
   // decision bar says what is left
@@ -387,9 +380,13 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
         ) : (
           <span>protocol v{status.protocol_version}</span>
         )}
-        <span>
-          {status.papers} {status.papers === 1 ? "paper" : "papers"}
-        </span>
+        <ProgressStrip
+          slug={slug}
+          papers={status.papers}
+          checkpoint={checkpoint}
+          checkpoints={status.checkpoints ?? []}
+          revision={revision}
+        />
         <span title="Spent on agent calls so far">{spentLabel(status.spent_usd)}</span>
         <LlmPill slug={slug} onOpen={() => setView("project")} />
         <button
@@ -459,7 +456,6 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
           {viewing === "project" && (
             <div className="connections">
               <LlmConnection slug={slug} person={person} role={status.role} />
-              {searchOn(status) && <DatabaseConnection slug={slug} person={person} />}
             </div>
           )}
 
@@ -469,7 +465,7 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
             // with something to check, the work itself and the decision bar say what to do
             !(workFirst && awaiting) && <NextStepNote step={step} />
           ) : (
-            <AboutNote {...aboutStage(viewing, checkpoint, searchOn(status))} />
+            <AboutNote {...aboutStage(viewing, checkpoint)} />
           )}
 
           {!showingCurrent && viewing !== "gather" && stageIndex(viewing) < stageIndex(checkpoint) && (
@@ -519,11 +515,8 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               slug={slug}
               person={person}
               status={status}
-              draft={showingCurrent ? draft : null}
               onChanged={() => setRevision((n) => n + 1)}
-              onConfigure={() => setView("project")}
               onOpenStage={setView}
-              onUnsavedQueries={setUnsavedQueries}
               onWentBack={(message) => {
                 setNotice(message);
                 setRevision((n) => n + 1);
@@ -787,20 +780,14 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
 
           {/* the dock stays a direct child of .stage-scroll: index.css drops the bottom padding with
               `.stage-scroll:has(> .dock)`, or the sticky footer would cover the last card */}
-          {/* the library's own Next approves it (and starts the searches where they are on); no
+          {/* the library's own Next approves it; no
               agent writes it, so there is nothing to send back: no second bar */}
-          {showingCurrent && awaiting && checkpoint !== "gather.upload" && (
+          {/* an old review left at a search step goes back to Upload on the Gather page (#1009) */}
+          {showingCurrent && awaiting && currentStage !== "gather" && (
             <div className={checking ? "dock slim" : workFirst ? "dock work" : "dock"} role="group" aria-label="Your decision">
               {working && (
                 <p className="hint dock-wide" role="status">
                   {working} You can decide once it has finished.
-                </p>
-              )}
-              {queriesPending && unsavedQueries && (
-                <p className="hint dock-wide" role="status">
-                  {unsavedQueries === "checking"
-                    ? "Your changes to the queries are being checked. Approve them once that is done."
-                    : "Save or cancel your changes to the queries before approving them."}
                 </p>
               )}
               {reviewHeld && (
@@ -811,50 +798,32 @@ export default function StageView({ slug, person, view: shownView, onView, onStr
               )}
               <div className="decide-col">
                 <div className="decide">
-                  {queriesPending ? (
-                    <button
-                      type="button"
-                      className="approve"
-                      // approving now would run the saved queries, not the ones being typed (#243)
-                      disabled={!canDecide || unsavedQueries !== false}
-                      title={unsavedQueries ? "Save or cancel your changes to the queries first." : undefined}
-                      onClick={() =>
-                        void act(
-                          () => api.approveQueries(slug, person.trim()),
-                          (done) => setNotice(`Queries of plan v${done.approved_plan} approved. Run them on the Gather page.`, done),
-                        )
-                      }
-                    >
-                      Approve queries
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="approve"
-                      disabled={!canDecide || reviewHeld}
-                      onClick={() =>
-                        void act(
-                          () => api.approve(slug, checkpoint, person.trim()),
-                          (done) => {
-                            setView(stageOf(done.checkpoint));
-                            setNotice(
-                              done.done || done.checkpoint === "done"
-                                ? "Approved. The review is complete."
-                                : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
-                              done,
-                            );
-                          },
-                          (message) => setRefusal({ checkpoint, message }),
-                        )
-                      }
-                    >
-                      {checkpoint === "project" ? "Start scoping" : approveLabel(checkpoint)}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="approve"
+                    disabled={!canDecide || reviewHeld}
+                    onClick={() =>
+                      void act(
+                        () => api.approve(slug, checkpoint, person.trim()),
+                        (done) => {
+                          setView(stageOf(done.checkpoint));
+                          setNotice(
+                            done.done || done.checkpoint === "done"
+                              ? "Approved. The review is complete."
+                              : `Approved. ${stageLabel(stageOf(done.checkpoint))} is next.`,
+                            done,
+                          );
+                        },
+                        (message) => setRefusal({ checkpoint, message }),
+                      )
+                    }
+                  >
+                    {checkpoint === "project" ? "Start scoping" : approveLabel(checkpoint)}
+                  </button>
                 </div>
                 <p className="hint dock-note">
                   {checkpoint === "project"
-                    ? "Uses the LLM, databases and budget above; you can change them later. Recorded with your name."
+                    ? "Uses the LLM and budget above; you can change them later. Recorded with your name."
                     : checkpoint === "synthesis"
                       ? "Signs off the report and writes the exports below. Recorded with your name."
                       : "Your approval is recorded with your name."}

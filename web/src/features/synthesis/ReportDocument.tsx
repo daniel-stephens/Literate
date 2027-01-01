@@ -2,12 +2,14 @@
 // citation a short author-year link. A citation opens a panel beside the text with that paper's
 // answers, each with its quote, page and quote check, so a claim can be checked against its
 // evidence without leaving the report; Open the paper shows the paper itself. The summary, Methods
-// and Overview stay open; each other section and the References fold (H5-16).
+// and Overview stay open; each other section and the References fold (H5-16). Where there is room a
+// contents list stands at its left (#1032).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type Citation, type Paper } from "../../api";
 import { METHODS_HEADING, OVERVIEW_HEADING, REFERENCES_HEADING } from "./reportHeadings";
 import PaperViewer from "../../PaperViewer";
+import "./ReportDocument.css";
 import { readReport, type Block, type EvidenceLine, type Inline } from "./reportView";
 import { REPORT_CHECK_WORDS } from "../../reviewView";
 
@@ -38,24 +40,55 @@ export default function ReportDocument({ slug, version, text, citations }: Props
     if (openKey !== null) from.current?.scrollIntoView?.({ block: "nearest" });
   }, [openKey]);
   const close = useCallback(() => setOpen(null), []); // stable, so the panel's key listener stays put
+  const parts = useMemo(() => sections([...report.body, ...referencesOf(report.appendix)]), [report]);
+  const doc = useRef<HTMLElement>(null);
+  /** Opens the section `i`, brings it to the top and moves the focus to it. */
+  function goTo(i: number) {
+    const head = doc.current?.querySelector<HTMLElement>(`[data-section="${i}"]`);
+    if (!head) return;
+    const fold = head.closest("details");
+    if (fold) fold.open = true;
+    head.focus({ preventScroll: true });
+    head.scrollIntoView?.({ block: "start" });
+  }
   const linking = { byKey, onCite: cite, open: open?.key ?? null };
   return (
     // .report-area is the container the layout measures (index.css): the work area, not the window
     <div className="report-area">
       <div className={`report-layout${open ? " with-panel" : ""}`}>
-        <article className="report-doc" aria-label={`Report v${version}`}>
+        {parts.filter((part) => part.head !== null).length > 1 && (
+          <nav className="report-contents" aria-label="In this report">
+            <ol>
+              {parts.map((part, i) => part.head && (
+                <li key={i}>
+                  <button type="button" onClick={() => goTo(i)}>
+                    {plain(part.head.inlines) + countOf(part)}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        )}
+        <article ref={doc} className="report-doc" aria-label={`Report v${version}`}>
           <p className="eyebrow">Report v{version}</p>
           {/* the summary reads at a glance; each question and the references open on a click */}
-          {sections([...report.body, ...referencesOf(report.appendix)]).map((section, i) =>
+          {parts.map((section, i) =>
             section.head === null || ALWAYS_OPEN.has(plain(section.head.inlines)) ? (
-              <Blocks key={i} blocks={section.head ? [section.head, ...section.blocks] : section.blocks} {...linking} />
+              <Fragment key={i}>
+                {section.head && (
+                  <h3 className="report-h2" data-section={i} tabIndex={-1}>
+                    <Inlines pieces={section.head.inlines} {...linking} />
+                  </h3>
+                )}
+                <Blocks blocks={section.blocks} {...linking} />
+              </Fragment>
             ) : (
               <details key={i} className="report-section">
-                <summary>
+                <summary data-section={i}>
                   {/* still a heading, so the questions stay in the page's outline */}
                   <h2 className="report-section-title">
                     <Inlines pieces={section.head.inlines} {...linking} />
-                    {plain(section.head.inlines) === REFERENCES_HEADING && ` (${countItems(section.blocks)})`}
+                    {countOf(section)}
                   </h2>
                 </summary>
                 <Blocks blocks={section.blocks} {...linking} />
@@ -113,6 +146,34 @@ function Blocks({ blocks, ...linking }: { blocks: Block[] } & Linking) {
                 </li>
               ))}
             </ul>
+          );
+        }
+        if (block.kind === "table") {
+          return (
+            <div key={i} className="wide-table report-table">
+              <table className="data">
+                <thead>
+                  <tr>
+                    {block.head.map((cell, j) => (
+                      <th key={j} scope="col">
+                        <Inlines pieces={cell} {...linking} />
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, j) => (
+                    <tr key={j}>
+                      {row.map((cell, k) => (
+                        <td key={k}>
+                          <Inlines pieces={cell} {...linking} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           );
         }
         return (
@@ -294,6 +355,11 @@ const ALWAYS_OPEN = new Set([METHODS_HEADING, OVERVIEW_HEADING]);
 interface Section {
   head: Extract<Block, { kind: "heading" }> | null;
   blocks: Block[];
+}
+
+/** How many references there are, after that section's title; nothing for the others. */
+function countOf({ head, blocks }: Section): string {
+  return head !== null && plain(head.inlines) === REFERENCES_HEADING ? ` (${countItems(blocks)})` : "";
 }
 
 /** The blocks split at each level-2 heading; what comes before the first has no head. */

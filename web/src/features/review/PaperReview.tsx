@@ -1,12 +1,15 @@
 // The Review workspace (H5-10): one paper at a time, its own text on the left and the agent's
-// suggested answers on the right, each accepted, edited or marked not reported where it stands.
+// suggested answers on the right, and the list of papers beside them where there is room (#1013;
+// index.css shows the list or the drop-down, by the page's width). Each answer is accepted, edited or marked not reported where it stands.
 // Choosing an answer finds its quote in the paper; text selected there can become a person's quote.
 // An agent answer on a calibration paper stays hidden until the person answers or asks to see it
 // (SPEC §2 rule 5).
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSteadyOrder } from "../../components/steadyOrder";
+import WorkList, { WorkPicker, type WorkItem } from "../../components/WorkList";
 import { Correction, Note, type AnswerInput } from "./EvidencePanel";
 import PaperSource from "../../PaperSource";
-import { CHECK_HELP, CHECK_WORDS, FAILED, type AnswerFact, type Cell, type CellRef, type PaperOnScreen, type ReviewRow } from "../../reviewView";
+import { CHECK_HELP, CHECK_WORDS, FAILED, needsFirst, nextCell, paperState, type AnswerFact, type Cell, type CellRef, type PaperOnScreen, type ReviewRow } from "../../reviewView";
 
 interface Actions {
   slug: string;
@@ -19,18 +22,25 @@ interface Actions {
   onSave: (cell: CellRef, input: AnswerInput) => Promise<string | null>;
 }
 
-/** The workspace over ``rows``, in the order given; the first paper that needs the person opens first. */
+const paperId = (r: ReviewRow) => r.paper.id;
+const needsPerson = (r: ReviewRow) => r.needsYou;
+
+/** The workspace over ``rows``; the first paper that needs the person opens first. */
 export default function PaperReview({
-  rows,
+  rows: given,
+  asked = 0,
   onEditing,
   onPaper,
   ...actions
 }: {
   rows: ReviewRow[];
+  /** Counts the person's clicks on "Go to the next": each opens the next answer that needs them. */
+  asked?: number;
   onEditing?: (open: boolean) => void;
   /** Told the paper on show, and null when none is any more. */
   onPaper?: (paper: PaperOnScreen | null) => void;
 } & Actions) {
+  const rows = useSteadyOrder(given, paperId, needsPerson, needsFirst);
   // pinned once: a save must not move the person to whichever paper needs them next
   const [chosen, setChosen] = useState(() => (rows.find((r) => r.needsYou) ?? rows[0])?.paper.id ?? null);
   const [locked, setLocked] = useState(false); // an open edit holds the paper in place
@@ -39,6 +49,25 @@ export default function PaperReview({
     onEditing?.(locked || noteHeld);
   }, [locked, noteHeld, onEditing]);
   const row = rows.find((r) => r.paper.id === chosen) ?? rows[0]; // a paper no longer included
+  const held = locked || noteHeld || actions.busy; // a refused save must find its answer still on screen
+  const [focus, setFocus] = useState<CellRef | null>(null); // the question in hand, the first when not chosen
+  const question = row && focus?.paper === row.paper.id ? focus.question : (row?.cells[0]?.question.id ?? "");
+  const [seen, setSeen] = useState(asked);
+  if (asked !== seen) {
+    setSeen(asked);
+    const next = row && !held ? nextCell(rows, { paper: row.paper.id, question }, null) : null;
+    if (next) {
+      setChosen(next.paper);
+      setFocus(next);
+    }
+  }
+  const workspace = useRef<HTMLDivElement>(null);
+  const wasAsked = useRef(asked);
+  useEffect(() => {
+    if (asked === wasAsked.current) return;
+    wasAsked.current = asked;
+    workspace.current?.querySelector<HTMLElement>('.paper-question[aria-pressed="true"]')?.focus(); // scrolls to it too
+  }, [asked]);
   const id = row?.paper.id;
   const title = row?.paper.title;
   const withheld = row?.chatWithheld ?? false;
@@ -47,40 +76,35 @@ export default function PaperReview({
     onPaper?.({ id, title, withheld });
     return () => onPaper?.(null);
   }, [id, title, withheld, onPaper]);
+  const items = useMemo<WorkItem[]>(() => rows.map((r) => ({
+    id: r.paper.id,
+    title: r.paper.title,
+    note: r.paper.year ? `${r.paper.year}` : null,
+    needs: r.needsYou,
+    flags: `${r.needsYou ? "● " : ""}${r.cells.some((c) => c.failed && !c.blind) ? "⚠ " : ""}`,
+    ...paperState(r),
+  })), [rows]);
   if (!row) return null;
-  const index = rows.indexOf(row);
-  const held = locked || noteHeld || actions.busy; // a refused save must find its answer still on screen
-  const go = (next: number) => setChosen(rows[next].paper.id);
   return (
-    <div className="paper-workspace">
-      <nav className="workspace-nav" aria-label="Papers">
-        <button type="button" className="secondary small" disabled={held || index === 0} onClick={() => go(index - 1)}>
-          ← Previous
-        </button>
-        <label>
-          <span className="hint">
-            Paper {index + 1} of {rows.length}
-          </span>
-          <select aria-label="Paper" value={row.paper.id} disabled={held} onChange={(e) => setChosen(e.target.value)}>
-            {rows.map((r) => (
-              <option key={r.paper.id} value={r.paper.id}>
-                {r.needsYou ? "● " : ""}
-                {r.cells.some((c) => c.failed && !c.blind) ? "⚠ " : ""}
-                {r.paper.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" className="secondary small" disabled={held || index === rows.length - 1} onClick={() => go(index + 1)}>
-          Next →
-        </button>
-        {locked ? (
-          <span className="hint">Save or cancel your edit to change paper.</span>
-        ) : (
-          noteHeld && <span className="hint">Save your note, or undo your changes to it, to change paper.</span>
-        )}
-      </nav>
-      <PaperPanes key={row.paper.id} row={row} onEditing={setLocked} onNote={setNoteHeld} {...actions} />
+    <div className="paper-workspace" ref={workspace}>
+      <WorkPicker one="paper" items={items} chosen={row.paper.id} held={held} onChoose={setChosen} />
+      {locked ? (
+        <p className="hint">Save or cancel your edit to change paper.</p>
+      ) : (
+        noteHeld && <p className="hint">Save your note, or undo your changes to it, to change paper.</p>
+      )}
+      <div className="workspace-columns">
+        <WorkList label="Paper list" one="paper" items={items} chosen={row.paper.id} held={held} onChoose={setChosen} />
+        <PaperPanes
+          key={row.paper.id}
+          row={row}
+          focus={question}
+          onFocus={(q) => setFocus({ paper: row.paper.id, question: q })}
+          onEditing={setLocked}
+          onNote={setNoteHeld}
+          {...actions}
+        />
+      </div>
     </div>
   );
 }
@@ -92,13 +116,14 @@ interface Editing {
 
 function PaperPanes({
   row,
+  focus,
+  onFocus: setFocus,
   onEditing,
   onNote,
   ...actions
-}: { row: ReviewRow; onEditing: (open: boolean) => void; onNote: (unsaved: boolean) => void } & Actions) {
+}: { row: ReviewRow; focus: string; onFocus: (question: string) => void; onEditing: (open: boolean) => void; onNote: (unsaved: boolean) => void } & Actions) {
   const { slug, person, editable, named } = actions;
   const { paper, cells } = row;
-  const [focus, setFocus] = useState<string>(cells[0]?.question.id ?? "");
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<Editing | null>(null);
   // an edit closed by approval elsewhere is dropped, so a stage reopened in place starts clean

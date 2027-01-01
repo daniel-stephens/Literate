@@ -35,6 +35,37 @@ describe("blocks", () => {
   });
 });
 
+describe("tables (#1034)", () => {
+  const TABLE = [
+    "*Ratings from certainty v1.*",
+    "",
+    "| Outcome | Finding | Certainty (adapted) |",
+    "|---|---|---|",
+    "| O1. Accuracy | Falls with length \\| depth [k1]; &lt;b&gt;x&lt;/b&gt; | Low (set by dana: one study) |",
+    "| O2. Cost, in `tokens | Grows` | Very low |",
+    "",
+    "After.",
+  ].join("\n");
+
+  it("reads the summary of findings: its header, its rows, a | kept in its cell and a citation", () => {
+    const out = blocks(TABLE);
+    expect(out.map((b) => b.kind)).toEqual(["para", "table", "para"]);
+    const table = out[1];
+    if (table.kind !== "table") throw new Error("not a table");
+    expect(table.head.map(plainText)).toEqual(["Outcome", "Finding", "Certainty (adapted)"]);
+    expect(table.rows.map((row) => row.map(plainText))).toEqual([
+      ["O1. Accuracy", "Falls with length | depth [k1]; <b>x</b>", "Low (set by dana: one study)"],
+      ["O2. Cost, in `tokens", "Grows`", "Very low"],
+    ]);
+    expect(table.rows[0][1]).toContainEqual({ kind: "cite", keys: ["k1"] });
+  });
+
+  it("leaves a line with a | and no header line under it as text, and reads none in plain mode", () => {
+    expect(blocks("| not a table |\nnext").map((b) => b.kind)).toEqual(["para"]);
+    expect(blocks(TABLE, true).map((b) => b.kind)).toEqual(["para", "para", "para"]);
+  });
+});
+
 describe("evidenceLine", () => {
   it("reads a found answer with its quote", () => {
     expect(evidenceLine('Q1: LongBench (p. 3: "We introduce LongBench"; quote check: exact; agent)')).toEqual({

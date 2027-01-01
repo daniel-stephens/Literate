@@ -138,3 +138,54 @@ def test_both_writes_are_refused_while_a_job_runs(
     assert again.status_code == 409 and "in progress" in again.json()["detail"]
     assert save.status_code == 409 and "in progress" in save.json()["detail"]
     _wait(client, "qh", job_id)
+
+
+def test_the_view_says_why_the_latest_draft_failed_until_a_new_one_starts(
+    client: TestClient,  # noqa: F811
+    runtimes: Runtimes,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """#1003: a draft that failed while the page was closed still says why when it is opened."""
+    from literate.core.protocol import protocol_to_yaml
+
+    flow = ProjectFlow.create(tmp_path, "qh", "Query help", "scoping")
+    flow.approve("project", by=HUMAN)
+    flow.start_drafting("scoping", by="scoping-agent")
+    flow.store.write_version("protocol", protocol_to_yaml(_protocol()))
+    flow.submit("scoping", by="scoping-agent")
+    flow.approve("scoping", by=HUMAN)
+    view = "/projects/qh/query-help"
+    assert client.get(view).json()["last_failure"] is None  # no draft ran
+    runtimes.script = _always(FakeTurn.failure("the model is down"))
+    _wait(client, "qh", client.post(URL, json={"databases": ["scopus"]}).json()["job_id"])
+    # read afresh, as a page opened after the job ended does
+    assert "the model is down" in client.get(view).json()["last_failure"]
+    runtimes.script = _always(FakeTurn.final(_output()))
+    _wait(client, "qh", client.post(URL, json={"databases": PICKS}).json()["job_id"])
+    after = client.get(view).json()
+    assert after["last_failure"] is None and after["plan"]["version"] == 1
+
+
+def test_last_failure_reads_the_event_log() -> None:
+    """A draft job failing outright counts; a new draft starting clears it; other jobs and a
+    person's saved edits do not change it (#1003)."""
+    from literate.api.query_help import DRAFT_JOB, last_failure
+    from literate.core.jobs import JOB_FAILED, JOB_STARTED, job_event
+    from literate.core.models import Event
+    from literate.stages.query_help import DRAFTED, EDITED, FAILED
+
+    def ev(kind: str, **data: object) -> Event:
+        return Event(kind=kind, stage="gather.upload", by="x", data=dict(data))
+
+    started = job_event(JOB_STARTED, "job-1", DRAFT_JOB, "gather.upload")
+    cut_off = job_event(JOB_FAILED, "job-1", DRAFT_JOB, "gather.upload", error="the worker stopped")
+    other = job_event(JOB_FAILED, "job-2", "draft the plan", "synthesis", error="other")
+    failed = ev(FAILED, reason="max_turns: no answer")
+    assert last_failure([]) is None
+    assert last_failure([started, cut_off]) == "the worker stopped"
+    assert last_failure([started, failed, other, ev(EDITED, version=2)]) == "max_turns: no answer"
+    assert last_failure([started, failed, started]) is None  # a new draft is under way
+    assert last_failure([failed, ev(DRAFTED, version=3)]) is None
+    # the worker stopped after the run had ended: the run's own result stands (#1012 R1-2)
+    assert last_failure([started, ev(DRAFTED, version=3), cut_off]) is None
+    assert last_failure([started, failed, cut_off]) == "max_turns: no answer"

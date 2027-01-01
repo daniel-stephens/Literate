@@ -47,7 +47,8 @@ def encrypt(key: str) -> str:
 
 
 def decrypt(token: str, name: str) -> str:
-    """The key in ``token``; only a run building its runtime calls this.
+    """The key in ``token``; only a run building its runtime and the owner's connection check call
+    this.
 
     Raises:
         KeySecretError: no secret, or it cannot decrypt ``token`` (connection ``name``).

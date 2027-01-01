@@ -149,8 +149,6 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
   gap: 1.25rem;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap; /* a narrow window: the account group goes under the name, and its buttons wrap */
-  row-gap: 0.4rem;
   width: 100%;
   padding: 0.6rem 1.25rem;
   background: var(--frame);
@@ -170,12 +168,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 }
 .app > header > .account button:hover:not(:disabled), .crumbs .attempts-button.secondary:hover:not(:disabled) { background: var(--frame-pill); border-color: var(--frame-soft); }
 
-/* logins (H12-1): who is logged in, and the log-in page shown without a session */
-.account { flex: 0 1 auto; min-width: 0; margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.4rem 0.6rem; color: var(--frame-soft); font-size: 0.875rem; white-space: nowrap; }
-.account strong { color: var(--frame-text); }
-/* phone.css puts these behind the Menu button in a narrow window */
-.account-items { display: contents; }
-.account > .menu-button { display: none; }
+/* logins (H12-1): the log-in page shown without a session; who is logged in is AccountMenu.css */
 /* the app inside the session wrapper keeps the full height (hidden under the form while logged out) */
 /* #root is a column: a banner above the app (a log-out that failed) takes its own height and the
    app the rest, so the app's bottom is never pushed out of the window (#537) */
@@ -193,8 +186,7 @@ input::placeholder, textarea::placeholder { color: var(--ink-faint); }
 .sign-in-form label { display: grid; gap: 0.3rem; font-weight: 600; }
 .sign-in-form .error, .sign-in-form .hint { margin: 0; }
 
-/* the basis covers the logo, the name's least width and Attempts, so the header wraps before they collide */
-.crumbs { flex: 1 1 24rem; display: flex; align-items: center; gap: 1.25rem; min-width: 0; }
+.crumbs { flex: 1 1 0; display: flex; align-items: center; gap: 1.25rem; min-width: 0; }
 .app > header .brand { display: flex; align-items: center; gap: 0.5rem; font-size: 1.05rem; font-weight: 700; color: var(--frame-text); text-decoration: none; }
 .logo {
   width: 1.6rem;
@@ -652,14 +644,7 @@ dd { margin: 0; }
 .config-group .actions { margin-top: 0.75rem; }
 
 /* gather */
-.gather { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
-.gather > li { display: flex; gap: 0.9rem; padding: 1rem 1.15rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
-.gather > li > div { min-width: 0; flex: 1; }
-.gather > li.current { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .gather-n { flex: none; width: 1.75rem; height: 1.75rem; display: grid; place-items: center; border-radius: 50%; background: var(--paper); font-weight: 700; font-size: 0.875rem; }
-.gather > li.current .gather-n { background: var(--accent); color: white; }
-.gather > li h2 { margin: 0.1rem 0 0.15rem; }
-.gather > li > div > p { margin: 0; color: var(--ink-soft); }
 .connectors { list-style: none; margin: 0.7rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .connectors li { display: block; padding: 0.15rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; background: var(--sheet); font-size: 0.875rem; box-shadow: none; }
 
@@ -836,17 +821,10 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
   .criteria { grid-template-columns: 1fr; }
   .home { padding: 1rem; }
 }
-.raw-draft { white-space: pre-wrap; background: var(--paper); padding: 0.75rem; border-radius: var(--radius); font-size: 0.85rem; overflow-x: auto; }
 
-/* gather step contents */
-.databases-line { margin: 0 0 0.75rem; color: var(--ink-soft); }
-.step-body { display: flex; flex-direction: column; gap: 0.65rem; margin-top: 0.4rem; }
-.step-body > p { margin: 0; color: var(--ink-soft); }
-.step-body h3 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); margin: 0.6rem 0 0.35rem; }
+/* Gather: the query plan */
 .working { display: flex; align-items: center; gap: 0.5rem; margin: 0.4rem 0 0; color: var(--ink-soft); }
-.run-row { display: flex; gap: 0.5rem; }
-.run-row input { flex: 1; min-width: 0; }
-.concepts, .queries, .candidates, .problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.concepts, .queries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .concepts li { color: var(--ink); }
 .concept-edit li { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: flex-start; }
 .concept-edit textarea { flex: 1 1 16rem; }
@@ -854,11 +832,9 @@ button.icon:hover:not(:disabled) { background: var(--paper); color: var(--ink); 
 .perspectives { margin-top: 1rem; }
 .perspectives li p { margin: 0.15rem 0 0; }
 .perspective-kind { color: var(--ink-soft); font-size: 0.85em; border: 1px solid var(--line, currentColor); border-radius: 3px; padding: 0 0.3rem; }
-.queries > li, .candidates > li { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.65rem 0.85rem; background: var(--sheet); border: 1px solid var(--line); border-radius: 0.6rem; }
+.queries > li { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.65rem 0.85rem; background: var(--sheet); border: 1px solid var(--line); border-radius: 0.6rem; }
 .query-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 0.75rem; }
 code.query { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.45rem 0.6rem; background: var(--paper); border-radius: 0.4rem; font-size: 0.85rem; }
-.candidates .reason { margin: 0.2rem 0 0; color: var(--ink); }
-.problems li { color: var(--bad); font-size: 0.875rem; }
 
 table.data { width: 100%; border-collapse: collapse; font-size: 0.9rem; background: var(--white); border: 1px solid var(--line); border-radius: 0.6rem; overflow: hidden; }
 table.data caption { caption-side: top; text-align: left; font-weight: 600; padding: 0 0 0.4rem; }
@@ -867,7 +843,6 @@ table.data th { background: var(--sheet); font-size: 0.8rem; text-transform: upp
 table.data tr:last-child td { border-bottom: none; }
 /* paper viewer */
 .paper-link { text-align: left; font-weight: 600; color: var(--ink); }
-.run-records { margin-top: 0.6rem; }
 .viewer-backdrop { position: fixed; inset: 0; z-index: 50; background: rgb(20 16 12 / 0.35); display: flex; justify-content: flex-end; }
 .viewer { width: min(56rem, 100%); height: 100%; background: var(--sheet); box-shadow: -8px 0 32px rgb(0 0 0 / 0.18); display: flex; flex-direction: column; }
 .viewer-head { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; padding: 1.1rem 1.4rem 0.6rem; border-bottom: 1px solid var(--line); }
@@ -954,14 +929,8 @@ table.data tr:last-child td { border-bottom: none; }
 .understanding h2 { font-size: 1.25rem; margin: 0; }
 .understanding-next { margin: 0.6rem 0 0; color: var(--ink-soft); font-size: 0.9375rem; }
 .understanding-next.ready { color: var(--ok); font-weight: 600; }
-/* Gather: the steps, and the library beside them; one column when the page is narrow */
+/* Gather */
 .gather-page { container-type: inline-size; }
-.gather-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: 1rem; align-items: start; }
-.gather-layout > .library-panel { position: sticky; top: 0; max-height: calc(100vh - 12rem); }
-@container (max-width: 44rem) {
-  .gather-layout { grid-template-columns: minmax(0, 1fr); }
-  .gather-layout > .library-panel { position: static; max-height: none; }
-}
 .library-panel { display: flex; flex-direction: column; gap: 0.75rem; min-height: 0; padding: 1rem 1.15rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
 .library-panel h2 { font-size: 1.125rem; margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
 .library-panel h2 .count { color: var(--ink-soft); font-size: 0.875rem; font-weight: 600; }
@@ -986,13 +955,12 @@ table.data tr:last-child td { border-bottom: none; }
 .paper-meta .pdf, .paper-meta .new { padding: 0 0.3rem; border-radius: 4px; font-size: 0.625rem; font-weight: 700; line-height: 1.5; }
 .paper-meta .pdf { border: 1px solid var(--line); }
 .paper-meta .new { background: var(--accent-soft); color: var(--accent); }
-.gather-main { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .gather-next { display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }
 .gather-next .quiet { max-width: 26rem; font-size: 0.8125rem; text-align: right; }
 .gather-next button { flex: none; padding-inline: 1.25rem; }
 @container (max-width: 44rem) { .gather-next { flex-direction: column; align-items: stretch; } .gather-next .quiet { text-align: left; max-width: none; } }
 
-/* Gather while searching is switched off: the decision bar, then the library as the whole page. */
+/* Gather (upload only, #1005): the decision bar, then the library as the whole page. */
 .upload-only { display: flex; flex-direction: column; gap: 1rem; }
 .upload-bar { display: flex; align-items: center; gap: 1.25rem; padding: 1rem 1.25rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
 .upload-bar.current { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -1291,6 +1259,8 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 /* Synthesis page (H5-13): the run, then the report the dock signs off */
 .synthesis-page { display: flex; flex-direction: column; gap: 0.9rem; }
 .synthesis-page[hidden] { display: none; }
+.synthesis-page > .tabs { margin: 0; }
+.synthesis-page > [role="tabpanel"]:not([hidden]) { display: flex; flex-direction: column; gap: 0.9rem; }
 .synthesis-page .earlier { padding: 0.6rem 0.9rem; border-left: 3px solid var(--line); background: var(--paper); border-radius: 0 0.4rem 0.4rem 0; }
 
 /* The report as a document (H5-14): text column, evidence panel beside it */
@@ -1396,6 +1366,23 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 .workspace-nav .hint { flex: none; margin: 0; }
 .workspace-nav select { flex: 1; min-width: 0; }
 .workspace-panes { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+/* the list of papers, where the page has room for three columns; else the drop-down */
+.paper-list { display: none; }
+.paper-list .hint { margin: 0; padding: 0 0.25rem; }
+.paper-state .queue-title { position: relative; padding-left: 1.1rem; }
+.paper-state .queue-meta { padding-left: 1.1rem; }
+/* drawn, not written: a character here would be read out before the title; the words say it too */
+.paper-state .queue-title::before { content: ""; position: absolute; left: 0; top: 0.35rem; width: 0.5rem; height: 0.5rem; border-radius: 50%; }
+.paper-state.needs .queue-title::before { background: var(--warn); }
+.paper-state.problem .queue-title::before { background: var(--bad); }
+.paper-state.done .queue-title::before { top: 0.2rem; left: 0.1rem; width: 0.3rem; height: 0.6rem; border-radius: 0; border: solid var(--ok); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.paper-question { scroll-margin: 4rem 0 8rem; }
+@container (min-width: 62rem) {
+  .workspace-nav { display: none; }
+  .workspace-columns { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .paper-list { position: sticky; top: 0; height: calc(100vh - 23rem); min-height: 20rem; display: flex; flex-direction: column; gap: 0.4rem; }
+  .paper-list .queue-list { flex: 1; min-height: 0; }
+}
 .workspace-paper { position: sticky; top: 0; height: calc(100vh - 23rem); min-height: 20rem; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 0.7rem; background: var(--sheet); overflow: hidden; }
 .workspace-paper .evidence-source { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .workspace-paper .page-text { flex: 1; min-height: 0; overflow: auto; }
@@ -1419,10 +1406,6 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
   .workspace-paper { position: static; height: 55vh; }
 }
 
-/* Appraisal (H8-5b): the study's design and its reason under the study's title in the grid */
-.appraisal-page .answer-grid tbody th.paper-col { display: table-cell; }
-.appraisal-page .design-reason { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0.25rem 0 0.4rem; font-size: 0.75rem; }
-.appraisal-page .cell-empty { display: block; padding: 0.5rem 0.6rem; }
 /* Import a database export on the Gather page (H8-2) */
 .import-export { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem 1.15rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
 .import-export h2 { font-size: 1.125rem; margin: 0; }
@@ -1501,7 +1484,8 @@ button.cell:hover:not(:disabled) { background: var(--paper); }
 .query-help-form .field, .query-help-form textarea { width: 100%; }
 .query-help .queries .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .query-help h3, .query-help h4 { margin: 1rem 0 0.4rem; }
-.query-help-form textarea { min-height: 4.5rem; }
+.query-help textarea { min-height: 4.5rem; }
+.query-help .query-head .link + .link { margin-left: 0; }
 .gaps { list-style: none; margin: 0.5rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.9rem; }
 .gaps li { border-top: 1px solid var(--line); padding-top: 0.7rem; }
 .gaps li p { margin: 0.15rem 0; }

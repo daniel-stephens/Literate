@@ -1,6 +1,6 @@
 // The synthesis plan of a systematic review (H8-6b, SWiM): the agent drafts it, a person edits it
 // as a new version and approves one version by name. Synthesis is refused until a version is
-// approved, so this panel comes first on the Synthesis page.
+// approved: the Synthesis page opens on this tab while there is no report and the plan holds it back.
 import { useState } from "react";
 import { api, type Outcome, type PlanGroup, type SynthesisMethod, type SynthesisPlan, type SynthesisPlanView } from "../../api";
 import { useJob } from "../../useJob";
@@ -26,6 +26,12 @@ interface Props {
 /** The outcomes a plan's groups refer to: the protocol's, else the plan's own proposal. */
 export function outcomesOf(view: SynthesisPlanView, plan: SynthesisPlan | undefined): Outcome[] {
   return view.outcomes.length > 0 ? view.outcomes : (plan?.outcomes ?? []);
+}
+
+/** The approved plan no longer fits the protocol (an amendment changed its outcomes): a new one is
+ * needed, and ``blocked`` says why. */
+export function outdated(view: SynthesisPlanView): boolean {
+  return view.approved !== null && view.blocked !== null;
 }
 
 export default function SynthesisPlanPanel({ slug, person, view, closed, onChanged }: Props) {
@@ -95,6 +101,8 @@ export default function SynthesisPlanPanel({ slug, person, view, closed, onChang
               : `Plan v${latest.version}, not approved yet.`}
         </p>
       )}
+
+      {!closed && outdated(view) && <p className="hint warn">{view.blocked}.</p>}
 
       {latest !== null && edit === null && (
         <div className="plan-body">

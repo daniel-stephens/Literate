@@ -191,9 +191,8 @@ docker compose -f compose.dev.yaml exec web python -m literate_server adduser da
 else asks at the terminal; it never prints it. Passwords need 12 characters or more and may not be
 common or all digits. (`make server` and the commands above need `DATABASE_URL`: `make server` sets
 it; otherwise `export DATABASE_URL=$(scripts/dev-db.sh)` first.) The web UI shows a log-in page
-until someone logs in (or after the session ends), and a Log out button in its header. A logged-in
-person changes their own password with **Change password** in the header (in the Menu on a narrow
-window); their other sessions are then logged out. Sessions last two weeks; the
+until someone logs in (or after the session ends), and **Log out** in the header's Menu. A logged-in
+person changes their own password with **Change password**, in the same Menu; their other sessions are then logged out. Sessions last two weeks; the
 session cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` outside `dev`. Writes need the CSRF
 token: `GET /api/auth/me` sets the `csrftoken` cookie and a write sends it back as `X-CSRFToken`. Behind a proxy the browser's origin
 must match the `Host` the server sees (Caddy passes it through); otherwise list the site in
@@ -368,13 +367,20 @@ Ollama the test says so. Server defaults: `LITERATE_LOCAL_BASE_URL`, `LITERATE_L
 `LITERATE_LOCAL_API_KEY` if the server wants one (sent only to the default address, never to
 an address typed in on the page).
 
+On a server that runs only on people's own models (`LITERATE_SERVER_MODELS=off`), **Change…** shows
+only your model connections: **Add a connection…** adds one there, with your own key, and chooses it,
+and **Test connection** asks its provider for its models with that key, at no cost. The header's
+**Model connections** dialog tests each connection as soon as it is saved, and has a **Test** button
+for each. The model server must be reachable from Literate's server: `localhost` is the server itself,
+not your computer.
+
 The Gather page is the upload step: add your PDFs and approve the library (the search and
 citation-searching steps were taken out, #973, and the database connectors with them, #974).
 At Upload, **Import a database export** takes the export of a search you ran yourself (RIS, PubMed
 `.nbib`, BibTeX or CSV) with the source, the query exactly as run and the date of the search, and
 optionally the platform, limits, filters and type of source. Duplicates are merged and counted, and
 the imported searches are listed with their counts on the same page.
-Click any paper title (in the library, a search run's papers or the snowball candidates) to open
+Click any paper title in the library to open
 it: uploaded PDFs show in the page with their extracted text, and papers from a database show their
 abstract and links to the source, the DOI and any open-access copy.
 

@@ -5,7 +5,7 @@
 // appraisal, the synthesis plan and certainty, then the downloads.
 // The script rules it plays are told apart from the scoping journey's by its review question.
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
-import { draftJobEnded, expectFitsPhone, expectPlace, FIXTURES, logIn, PHONE, stage, startReview } from "./steps";
+import { draftJobEnded, expectFitsPhone, expectNoSideways, expectPlace, FIXTURES, logIn, PHONE, stage, startReview } from "./steps";
 
 const SECOND = process.env.LITERATE_E2E_SECOND_USER ?? "lee";
 
@@ -27,6 +27,12 @@ async function searchQueries(page: Page, form: Locator): Promise<void> {
   await help.getByRole("textbox", { name: "What should change (optional)" }).fill("Add foundation models.");
   await help.getByRole("button", { name: "Revise the queries" }).click();
   await expect(help.getByText('"language model*" OR "foundation model*"', { exact: false })).toBeVisible();
+  // the person's own words, saved without running anything
+  await help.getByRole("button", { name: "Edit the PubMed query" }).click();
+  await help.getByRole("textbox", { name: "PubMed query" }).fill('"foundation model*"[ti]');
+  await help.getByRole("button", { name: "Save the changes" }).click();
+  await expect(help.getByText('"foundation model*"[ti]', { exact: true })).toBeVisible();
+  await expect(help.getByText("Edited by dana.")).toBeVisible();
   await help.getByRole("button", { name: /^Import results of the .*Scopus/ }).click();
   await expect(form.getByRole("textbox", { name: "Source" })).toHaveValue("Scopus");
   await expect(form.getByRole("textbox", { name: "Query, exactly as run" })).toHaveValue(/foundation model/);
@@ -100,6 +106,7 @@ async function settle(second: Page, paper: RegExp, reason: string, other = false
 }
 
 test("a systematic review, from a new project to the PRISMA 2020 downloads", async ({ page, browser }) => {
+  test.setTimeout(180_000); // the longest journey: 1.3 to 1.7 minutes on a busy laptop, and once past the usual 2
   const title = await startReview(page, "Systematic");
   const slug = decodeURIComponent(new URL(page.url()).pathname.split("/")[2]); // /reviews/<slug>/…
   await addSecondPerson(page);
@@ -237,6 +244,25 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await page.getByRole("button", { name: "Run the review agent" }).click();
   await expectPlace(page, "Review papers", "review · awaiting review", "protocol v1", "6 papers");
   await expect(progress).toContainText("1 of 1 included paper answered");
+  // the paper flow (#1021): the strip in the band opens the panel, a count opens its papers, and on
+  // a phone the panel fills the screen
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const flowStrip = page.getByRole("group", { name: "Papers at each step" });
+  await expect(flowStrip).toContainText("1 included");
+  await flowStrip.getByRole("button", { name: "Paper flow" }).click();
+  const flowPanel = page.getByRole("dialog", { name: "Paper flow" });
+  await flowPanel.getByRole("button", { name: "See the 1 paper: included: the final set" }).click();
+  await expect(flowPanel.getByRole("region", { name: "The paper: included: the final set" })).toContainText("Alpha: detective stories");
+  await page.setViewportSize(PHONE);
+  expect((await flowPanel.boundingBox())!.width).toBe(PHONE.width);
+  expect((await flowPanel.boundingBox())!.height).toBe(PHONE.height);
+  // scrolled down to the chosen list, Close is still in reach (#1028 R1-4)
+  await flowPanel.getByRole("region", { name: "The paper: included: the final set" }).scrollIntoViewIfNeeded();
+  await expect(flowPanel.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+  await expectFitsPhone(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.keyboard.press("Escape");
+  await expect(flowPanel).toHaveCount(0);
   // the work is on the first screen (#964): the paper, its first answer and what is left, unscrolled
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByText("Alpha evaluates GPT-4 on long detective stories.")).toBeInViewport({ ratio: 1 });
@@ -276,6 +302,34 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(appraisal).toContainText("1 of 1 included study appraised");
   await expect(appraisal).toContainText("0 of 11 judgements confirmed or overridden");
   await expect(appraisal).toContainText(/0 failed quote checks\s*0 the agent could not judge\s*9 not reported\s*0 confirmed/);
+  // the eleven criteria fit beside the judgement in hand, once the chat is out of the way (#1019)
+  const inHand = page.getByRole("region", { name: "The judgement in hand" });
+  await page.getByRole("button", { name: "Hide chat" }).click();
+  await expect(inHand).toBeVisible();
+  const grid = page.locator(".grid-scroll");
+  expect(await grid.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole("button", { name: /^11 for / }).click();
+  await expect(inHand).toContainText("Is the study of value for research or practice?");
+  await inHand.getByRole("button", { name: "Show it in the paper" }).click();
+  await page.getByRole("dialog", { name: /^11 for / }).getByRole("button", { name: "Close" }).click();
+  // study by study (#1026): the study, its paper and its judgements in three columns
+  await page.getByRole("button", { name: "Study by study" }).click();
+  const mine = page.getByRole("region", { name: /^Judgements of / });
+  const [studies, paper, beside] = await Promise.all(
+    [page.getByRole("region", { name: "Study list" }), page.locator(".workspace-paper"), mine].map(async (column) => (await column.boundingBox())!),
+  );
+  expect(paper.x).toBeGreaterThanOrEqual(studies.x + studies.width);
+  expect(beside.x).toBeGreaterThanOrEqual(paper.x + paper.width);
+  await expect(mine.getByRole("listitem")).toHaveCount(11);
+  await mine.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(appraisal).toContainText("1 of 11 judgements confirmed or overridden");
+  await expect(mine.locator('.paper-question[aria-pressed="true"]')).toBeFocused();
+  // the whole judgement is on screen: Confirm is not under the decision bar
+  await page.getByRole("button", { name: "Go to the next" }).click();
+  const confirm = (await mine.getByRole("button", { name: "Confirm", exact: true }).boundingBox())!;
+  expect(confirm.y + confirm.height).toBeLessThan((await page.getByRole("group", { name: "Your decision" }).boundingBox())!.y);
+  await expectFitsPhone(page);
+  await page.getByRole("button", { name: "Table", exact: true }).click();
   await page.getByRole("button", { name: "Confirm all for this study" }).click();
   await expect(appraisal).toContainText("11 of 11 judgements confirmed or overridden");
   await expect(page.getByText("Ready to approve.")).toBeVisible();
@@ -298,20 +352,65 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   // Synthesis: the plan, approved before certainty is rated, then the report and sign-off
   await expectPlace(page, "Synthesis", "synthesis · not started", "protocol v1", "6 papers");
   await expect(stage(page, "Appraisal")).toContainText("Done");
+  // the report comes first, but the plan holds it back: the page opens on the plan, and says so
+  const parts = page.getByRole("tablist", { name: "Synthesis" });
+  await parts.getByRole("tab", { name: "Report", exact: true }).click();
   await expect(page.getByRole("button", { name: "Write the report" })).toBeDisabled();
+  await page.getByRole("button", { name: "Go to the plan" }).click();
   const plan = page.getByRole("region", { name: "Synthesis plan" });
+  // the progress strip stays one row with a large review's counts (#1020): its next read, after the
+  // plan's job, gets three-digit counts at every step
+  const big = (n: number) => ({ count: n, ids: Array.from({ length: n }, (_, i) => `x-${i}`) });
+  await page.route("**/api/projects/*/flow", (route) =>
+    route.fulfill({
+      json: {
+        library: big(1248), duplicates_removed: 112,
+        title_abstract: { screened: big(1248), excluded: big(1061), left: big(0) },
+        full_text: { sought: big(187), not_retrieved: big(14), read: big(173), excluded: [{ reason: "E1", text: "No LLM", count: 54, ids: big(54).ids }], left: big(0) },
+        included: big(119),
+        review: { papers: 119, answered: big(119), checked: big(119), left_to_answer: big(0), left_to_check: big(0), checks: "all" },
+        appraisal: { studies: 117, judged: big(117), confirmed: big(117), left_to_confirm: big(0), not_judged: big(0) },
+        report: { version: 12, state: "awaiting_review" },
+      },
+    }),
+  );
   await plan.getByRole("button", { name: "Draft the plan with the agent" }).click();
   await expect(plan.getByText("Plan v1, not approved yet.")).toBeVisible();
+  const strip = page.getByRole("group", { name: "Papers at each step" });
+  const band = page.getByRole("group", { name: "About this review" });
+  for (const width of [1920, 1701, 1441, 1280, 1024, 700]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(strip.locator('[aria-current="step"]')).toBeVisible();
+    await expect(strip.locator('[aria-current="step"]')).toHaveText("report v12 to check");
+    // one row on a laptop: no taller than its minimum
+    if (width > 1000) expect((await band.boundingBox())!.height, `the band at ${width}px`).toBeLessThan(48);
+    // and at any width nothing runs past the band's right edge, nor the window's
+    const box = (await band.boundingBox())!;
+    const members = (await page.getByRole("button", { name: /^Members/ }).boundingBox())!;
+    expect(members.x + members.width, `Members at ${width}px`).toBeLessThanOrEqual(box.x + box.width);
+    await expectNoSideways(page);
+    // the way into the panel is never clipped away (#1021)
+    await expect(strip.getByRole("button", { name: "Paper flow" })).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize(PHONE);
+  await expect(strip.locator(".flow-short")).toHaveText("Report v12 to check");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.unroute("**/api/projects/*/flow");
   await expect(plan.getByRole("heading", { name: "G1: Accuracy" })).toBeVisible();
   await plan.getByRole("button", { name: "Approve plan v1" }).click();
   await expect(plan.getByText(/^Plan v1, approved by dana on/)).toBeVisible();
+  await parts.getByRole("tab", { name: "Certainty · to rate" }).click();
   const certainty = page.getByRole("region", { name: "Certainty (adapted from GRADE)" });
   await certainty.getByRole("button", { name: "Rate certainty with the agent" }).click();
   const o1 = certainty.getByRole("region", { name: "Certainty of Accuracy on long documents" });
   await expect(o1.getByRole("heading", { name: "O1: Accuracy on long documents Low" })).toBeVisible();
   await expect(o1.getByRole("row", { name: /^Starting level Low 1 of 1 studies are not randomized/ })).toBeVisible();
+  await expect(parts.getByRole("tab", { name: "Certainty · rated" })).toBeVisible();
+  await expectFitsPhone(page); // the four tabs, at their longest
+  await parts.getByRole("tab", { name: "Report", exact: true }).click();
   await page.getByRole("button", { name: "Write the report" }).click();
   await expectPlace(page, "Synthesis", "synthesis · awaiting review", "protocol v1", "6 papers");
+  await expect(parts.getByRole("tab", { name: "Report v1" })).toHaveAttribute("aria-selected", "true");
   const report = page.getByRole("article", { name: "Report v1" });
   await expect(report).toContainText(
     "Records identified: 3 from databases, 3 uploaded, 0 from citation searching; 0 duplicates removed, " +
@@ -320,6 +419,32 @@ test("a systematic review, from a new project to the PRISMA 2020 downloads", asy
   await expect(report).toContainText("following synthesis plan v1, approved by dana");
   await expect(report.getByRole("heading", { name: /^Summary of findings/ })).toBeVisible();
   await expect(report.getByRole("heading", { name: "References (1)" })).toBeVisible();
+  // the contents beside the report: a section opens at the top, and the list stays in view
+  const contents = page.getByRole("navigation", { name: "In this report" });
+  await page.setViewportSize({ width: 1280, height: 480 }); // short, so the section starts off screen
+  const findings = report.locator("summary").filter({ hasText: /^Summary of findings/ });
+  await expect(findings).not.toBeInViewport();
+  await contents.getByRole("button", { name: /^Summary of findings/ }).click();
+  await expect(findings).toBeInViewport({ ratio: 1 });
+  expect(await page.locator(".stage-scroll").evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+  await expect(contents).toBeInViewport();
+  const table = report.getByRole("table");
+  await expect(table.getByRole("row", { name: /^O1\. Accuracy on long documents One benchmark reports/ })).toBeVisible();
+  await expect(report).not.toContainText("|---");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expectFitsPhone(page); // the table scrolls in its own box
+  // a citation's evidence takes the list's place at this width, and stands beside both on a wider one
+  await contents.getByRole("button", { name: /^RQ1/ }).click();
+  await report.locator("details[open] button.cite").first().click();
+  const evidence = page.getByRole("complementary", { name: /^Evidence from / });
+  await expect(evidence).toBeVisible();
+  await expect(contents).toBeHidden();
+  await page.setViewportSize({ width: 1536, height: 864 });
+  await expect(contents).toBeVisible();
+  await expectNoSideways(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await evidence.getByRole("button", { name: "Close" }).click();
+  await expect(contents).toBeVisible();
   await expectFitsPhone(page);
   await page.getByRole("button", { name: "Approve the report" }).click();
 

@@ -436,15 +436,7 @@ export interface Paper {
 /** Sent on ``window`` when a paper's record changed in the viewer, so open library lists reload. */
 export const PAPER_CHANGED = "literate:paper-changed";
 
-export interface SearchRunRecords {
-  run_id: string;
-  database: string;
-  query: string;
-  status: string;
-  records: Paper[];
-}
-
-/** A paper a direction's pilot search found. */
+/** A paper on an old direction, from when directions were tried in a database (taken out in #974). No page shows it. */
 export interface PilotExample {
   id: string;
   title: string;
@@ -455,7 +447,7 @@ export interface PilotExample {
   abstract: string | null;
 }
 
-/** One direction the review could take, with its pilot search. */
+/** One direction the review could take. `pilot` is null, except on directions explored before #974; no page shows it. */
 export interface Direction {
   id: string;
   title: string;
@@ -482,27 +474,14 @@ export interface UploadResult {
   status: Status;
 }
 
-export interface PilotCheck {
-  run_id: string;
-  status: "ok" | "skipped" | "failed";
-  reason: string | null;
-  total: number | null;
-  returned: number;
-  found_seeds: string[];
-  missed_seeds: string[];
-}
-
 /** A query plan (``query_plan.vNNN.yaml``): concept blocks and one or more queries per database. */
 export interface QueryPlan {
   protocol_version: number;
   concepts: { name: string; terms: string[] }[];
-  queries: { database: string; query: string; rationale: string | null; check: PilotCheck | null }[];
+  queries: { database: string; query: string; rationale: string | null }[];
   notes: string | null;
   /** What the queries leave out, as the query agent sees it (H13-1); absent in older plans. */
   perspectives?: { kind: "field" | "synonyms" | "opposing" | "other"; name: string; why: string; terms: string[] }[];
-  seeds: string[];
-  recall: number | null;
-  missed_seeds: string[];
 }
 
 /** A database query help writes for (GET /query-help, #958); its label and notes live only there. */
@@ -517,6 +496,48 @@ export interface HelpDatabase {
   export: string;
 }
 
+/** A count and the ids it counts (papers, or studies where it says so). */
+export interface FlowIds {
+  count: number;
+  ids: string[];
+}
+
+/** The review's progress from library to report (``GET /flow``, #965, core/flowcounts.py). A null
+ * count would give away a verdict the person may not see yet (blind screening), or belongs to a
+ * step not reached: never show it as 0. */
+export interface ReviewFlow {
+  library: FlowIds;
+  duplicates_removed: number;
+  title_abstract: { screened: FlowIds; excluded: FlowIds | null; left: FlowIds };
+  full_text: {
+    sought: FlowIds;
+    not_retrieved: FlowIds;
+    read: FlowIds;
+    excluded: { reason: string; text: string; count: number; ids: string[] }[] | null;
+    left: FlowIds;
+  } | null;
+  included: FlowIds | null;
+  review: {
+    papers: number;
+    answered: FlowIds;
+    checked: FlowIds;
+    left_to_answer: FlowIds;
+    /** The approval gate's own list. */
+    left_to_check: FlowIds;
+    /** ``spot``: checked and left to check do not add up to the papers. */
+    checks: "all" | "spot";
+  } | null;
+  appraisal: {
+    studies: number;
+    judged: FlowIds;
+    confirmed: FlowIds;
+    /** The approval gate's own list. */
+    left_to_confirm: FlowIds;
+    not_judged: FlowIds;
+  } | null;
+  report: { version: number | null; state: "not_started" | "drafting" | "awaiting_review" | "failed" | "signed_off" };
+}
+
 /** Query help (``GET /query-help``, #958): queries for the person to run themselves. */
 export interface QueryHelp {
   databases: HelpDatabase[];
@@ -525,6 +546,9 @@ export interface QueryHelp {
   not_run_here: string;
   /** Whether drafting and saving are taken now. */
   can_write: boolean;
+  /** Why the latest draft failed, also one that ended with the page closed; null once a new draft
+   * starts or one went well (#1003). An older server leaves it out. */
+  last_failure?: string | null;
 }
 
 /** The latest gap analysis with the person's decision on each gap (``GET /gaps``, H13-2). */
@@ -557,47 +581,6 @@ export interface PlanEdit {
   concepts?: { name: string; terms: string[] }[];
 }
 
-export interface SearchRunRow {
-  run_id: string;
-  database: string;
-  status: string;
-  hits: number;
-  total: number | null;
-  reason: string | null;
-}
-
-export interface Identification {
-  records_from_databases: number;
-  records_from_uploads: number;
-  duplicates_removed: number;
-  records_after_duplicates_removed: number;
-  records_from_citation_searching: number;
-  /** Merged plans whose file is gone: their count comes from the merge event. */
-  missing_plans: number[];
-}
-
-export interface SnowballCandidate {
-  id: string;
-  title: string;
-  year: number | null;
-  doi: string | null;
-  venue: string | null;
-  found_by: { seed: string; direction: "references" | "citations"; database: string; run_id: string }[];
-  shown: boolean;
-  abstract: string | null;
-}
-
-/** A snowball draft (``snowball.vNNN.yaml``): the lookups, the candidates, the agent's picks. */
-export interface SnowballDraft {
-  protocol_version: number;
-  lookups: string[];
-  lookup_counts: { ok: number; failed: number; skipped: number };
-  lookup_problems: string[];
-  candidates: SnowballCandidate[];
-  selected: { id: string; reason: string }[];
-  notes: string | null;
-}
-
 export interface PricedModel {
   id: string;
   input_usd: number;
@@ -625,10 +608,6 @@ export interface ServerConfig {
   /** What a model without a price is charged (USD per 1M tokens): the most expensive tier. */
   fallback_price?: { input_usd: number; output_usd: number };
   auto_approve: boolean;
-  /** Whether searching the databases is switched on (`LITERATE_SEARCH=on`); absent from older servers. */
-  search?: boolean;
-  search_env?: string;
-  connectors: { name: string; ready: boolean; reason: string | null }[];
   problems: string[];
   /** False when the server runs no model of its own: runs use the review's model connection only
    * (`LITERATE_SERVER_MODELS=off`, #990). Absent from older servers. */
@@ -694,15 +673,6 @@ export interface LlmCheck {
   ms: number;
   /** Whether the model can call tools (Ollama says so); null when the server does not tell. */
   tools?: boolean | null;
-}
-
-/** One database's answer to a one-record live search. */
-export interface ConnectorCheck {
-  name: string;
-  status: "ok" | "failed" | "skipped";
-  reason: string | null;
-  total: number | null;
-  ms: number;
 }
 
 export interface ReportFile {
@@ -1028,8 +998,7 @@ export class ApiError extends Error {
   }
 }
 
-export const OFFLINE =
-  "Can't reach the Literate server. Start it with `make web` (or `make server`), then this page reconnects.";
+export const OFFLINE = "Can't reach the Literate server. It may be restarting: try again in a moment.";
 
 /** The logged-in account (GET /auth/me, POST /auth/login; H12-1). */
 export interface Account {
@@ -1158,6 +1127,8 @@ export const api = {
   updateConnection: (id: number, body: ModelConnectionIn) =>
     call<ModelConnection>("PUT", `/connections/${id}`, body),
   deleteConnection: (id: number) => call<null>("DELETE", `/connections/${id}`),
+  /** Ask the provider for its models with the connection's own key; spends no tokens (#1043). */
+  checkConnection: (id: number) => call<LlmCheck>("POST", `/connections/${id}/check`),
   /** Send a comment from the Feedback button; the server saves it with the logged-in user. */
   sendFeedback: (feedback: FeedbackIn) => call<{ id: number }>("POST", "/feedback", feedback),
   /** ``attempt_of``: for each listed attempt, the project it came from (absent from older servers). */
@@ -1221,12 +1192,9 @@ export const api = {
     call<ReviewConfig>("PUT", `/projects/${enc(slug)}/config`, { by, ...config }),
   checkLlm: (runtime: string | null, model: string | null, baseUrl: string | null) =>
     call<LlmCheck>("POST", "/config/llm/check", { runtime, model, base_url: baseUrl }),
-  /** Test the named databases (default: all) with a one-record live search. */
-  checkConnectors: (names?: string[]) =>
-    call<{ connectors: ConnectorCheck[] }>("POST", "/config/connectors/check", names ? { names } : {}),
   runScoping: (slug: string, request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/run`, { request }),
-  /** Run a later checkpoint's agent, or the approved queries at gather.search, as a job. */
+  /** Run a later checkpoint's agent as a job. */
   run: (slug: string, checkpoint: string, request = "") =>
     call<{ job_id: string }>(
       "POST",
@@ -1236,26 +1204,21 @@ export const api = {
   /** Return the review to an earlier checkpoint; it awaits the person's review again. */
   goBack: (slug: string, by: string, to: string, note = "") =>
     call<{ checkpoint: string; status: Status }>("POST", `/projects/${enc(slug)}/go-back`, { by, to, note }),
-  /** Save the person's changed queries: a job that checks them and writes a new plan version. */
-  editPlan: (slug: string, by: string, edit: PlanEdit) =>
-    call<{ job_id: string }>("PUT", `/projects/${enc(slug)}/checkpoints/gather.search/plan`, { by, ...edit }),
   /** The databases query help writes for and its latest plan (#958). */
   queryHelp: (slug: string) => call<QueryHelp>("GET", `/projects/${enc(slug)}/query-help`),
+  flow: (slug: string) => call<ReviewFlow>("GET", `/projects/${enc(slug)}/flow`),
   /** Draft a query per picked database as a job, or revise the saved plan. */
   draftQueries: (slug: string, databases: string[], request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/query-help/run`, { databases, request }),
+  /** Save the person's edits of version ``base`` of the plan as the next version, at once; a 409 when there is a newer one. */
+  saveQueries: (slug: string, by: string, base: number, edit: PlanEdit) =>
+    call<NonNullable<QueryHelp["plan"]>>("PUT", `/projects/${enc(slug)}/query-help`, { by, base_version: base, ...edit }),
   /** The latest gap analysis of the library, with decisions (H13-2). */
   gaps: (slug: string) => call<GapsView>("GET", `/projects/${enc(slug)}/gaps`),
   /** Run the gap agent as a job; it takes no request (it works without the person's view). */
   runGaps: (slug: string) => call<{ job_id: string }>("POST", `/projects/${enc(slug)}/gaps/run`, {}),
   decideGap: (slug: string, by: string, version: number, gap: string, decision: "accepted" | "dismissed", note: string | null) =>
     call<{ decision: string }>("POST", `/projects/${enc(slug)}/gaps/decide`, { by, version, gap, decision, note }),
-  approveQueries: (slug: string, by: string) =>
-    call<{ approved_plan: number; checkpoint: string; status: Status }>(
-      "POST",
-      `/projects/${enc(slug)}/checkpoints/gather.search/approve-queries`,
-      { by },
-    ),
   /** Upload one PDF; the server ingests it before answering. ``part`` places it in a batch (#232):
    * ``"open"`` leaves the upload step drafting (every file but the last), ``"last"`` closes the
    * batch, and the default is a file on its own. */
@@ -1361,8 +1324,6 @@ export const api = {
     }
     return response.text();
   },
-  searchRun: (slug: string, runId: string) =>
-    call<SearchRunRecords>("GET", `/projects/${enc(slug)}/searches/${enc(runId)}`),
   /** One interview turn before the draft: the reply, the summary so far and whether it can draft. With `edit`, the time of one of the person's earlier answers, `text` is
    * that answer's new wording, changed in `by`'s name; the agent replies to the change. */
   talk: (slug: string, text: string, edit?: { time: string; by: string }) =>
@@ -1400,7 +1361,7 @@ export const api = {
   /** Revise the draft awaiting review from the person's message (sent back now, redrafted as a job). */
   revise: (slug: string, by: string, text: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/revise`, { by, text }),
-  /** Propose directions with pilot searches (a job); the stage does not move. */
+  /** Propose directions (a job); the stage does not move. */
   explore: (slug: string, request: string) =>
     call<{ job_id: string }>("POST", `/projects/${enc(slug)}/checkpoints/scoping/explore`, { request }),
   directions: (slug: string) => call<Directions>("GET", `/projects/${enc(slug)}/checkpoints/scoping/directions`),

@@ -271,7 +271,8 @@ describe("StageView", () => {
     expect(screen.getByText("No. A person confirms every exclusion.")).toBeInTheDocument();
     expect(screen.getByText("A 20% spot check")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start scoping" })).toBeEnabled();
-    expect(screen.getByText(/Uses the LLM, databases and budget above/)).toBeInTheDocument();
+    expect(screen.getByText(/Uses the LLM and budget above/)).toBeInTheDocument();
+    expect(screen.queryByText(/databases/)).not.toBeInTheDocument(); // there is no databases panel (#978)
     // no agent writes the settings: nothing to send back
     expect(screen.queryByLabelText("Note for the agent")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send back" })).not.toBeInTheDocument();
@@ -279,7 +280,7 @@ describe("StageView", () => {
     expect(calls).toContainEqual(["POST", "/projects/demo/checkpoints/project/approve", { by: "dana" }]);
   });
 
-  it("shows no database panel on the Project page while searching is off (H2-16b)", async () => {
+  it("shows no database panel on the Project page, whatever an older server says about searching (#978)", async () => {
     for (const search of [true, false]) {
       mockApi((_method, path) => {
         if (path === "/projects/demo") return [200, status({ checkpoint: "project", search })];
@@ -291,8 +292,8 @@ describe("StageView", () => {
       });
       const { unmount } = render(<StageView slug="demo" person="dana" />);
       await screen.findByRole("heading", { level: 1, name: "Project settings" });
-      if (search) expect(await screen.findByRole("region", { name: "Databases" })).toBeInTheDocument();
-      else expect(screen.queryByRole("region", { name: "Databases" })).toBeNull();
+      await screen.findByRole("region", { name: "LLM connection" }); // the settings have drawn
+      expect(screen.queryByRole("region", { name: "Databases" })).toBeNull();
       unmount();
     }
   });
@@ -400,7 +401,7 @@ describe("StageView", () => {
     await userEvent.click(screen.getByRole("button", { name: "Approve scoping" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Approved. Gather is next.");
     expect(screen.getByRole("heading", { level: 1, name: "Gather papers" })).toBeInTheDocument();
-    expect(screen.getByLabelText("PDF files")).toBeEnabled(); // gather starts on this page
+    expect(await screen.findByLabelText("PDF files")).toBeEnabled(); // gather starts on this page, once its code has come
   });
 
   it("adds a suggestion to the draft awaiting review", async () => {
@@ -1099,16 +1100,16 @@ describe("StageView", () => {
     expect(await screen.findByText("no project 'demo'")).toBeInTheDocument();
   });
 
-  it("shows Gather as upload, search, and snowball without leaving the protocol", async () => {
+  it("shows Gather as Upload alone, ahead, without leaving the protocol (#1005)", async () => {
     const current = { status: status() };
     mockApi(scopingAwaitingReview(current));
     render(<StageView slug="demo" person="dana" />);
     await screen.findByText("Protocol v1");
     await userEvent.click(screen.getByRole("button", { name: "Gather" }));
     expect(screen.getByRole("heading", { name: "Upload" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Search" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Snowball" })).toBeInTheDocument();
-    expect(screen.getByText(/Your own PDFs/)).toBeInTheDocument(); // ahead: what each step does
+    expect(screen.queryByRole("heading", { name: "Search" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Snowball" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Upload opens once the protocol is approved/)).toBeInTheDocument(); // ahead
     expect(screen.queryByText("Protocol v1")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Scoping" }));
     expect(screen.getByText("Protocol v1")).toBeInTheDocument();

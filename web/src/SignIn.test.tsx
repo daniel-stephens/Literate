@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +6,7 @@ import App from "./App";
 import { api, onLoggedOut } from "./api";
 import { subscribe } from "./events";
 import { FakeEventSource } from "./setupTests";
-import SignIn from "./SignIn";
+import SignIn, { RETRY_MS } from "./SignIn";
 
 const DANA = { username: "dana", admin: false };
 
@@ -129,7 +129,7 @@ describe("SignIn", () => {
     await userEvent.type(screen.getByLabelText("Password"), "right password");
     await userEvent.click(screen.getByRole("button", { name: "Log in" }));
     expect(await screen.findByRole("button", { name: "Log out" })).toBeInTheDocument();
-    expect(screen.getByText("dana")).toBeInTheDocument();
+    expect(screen.getByText("dana", { selector: "strong" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Your name")).not.toBeInTheDocument(); // the account is the person (H12-3)
     expect(calls.find((c) => c.path === "/auth/login")?.csrf).toBe("token-1");
 
@@ -179,6 +179,93 @@ describe("SignIn", () => {
     server();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("form", { name: "Log in" })).toBeInTheDocument();
+  });
+
+  it("shows the log-in page by itself once the server answers, asking again with a growing pause (#1015)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const down = vi.fn(async () => Promise.reject(new TypeError("Failed to fetch")));
+      vi.stubGlobal("fetch", down);
+      renderApp();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Can't reach the Literate server. It may be restarting");
+      expect(screen.getByRole("alert")).not.toHaveTextContent("make");
+      expect(screen.getByText("This page also tries again by itself.")).toBeInTheDocument();
+      const asked = () => down.mock.calls.length;
+      const first = asked();
+      await vi.advanceTimersByTimeAsync(RETRY_MS[0]);
+      await waitFor(() => expect(asked()).toBe(first + 1));
+      await vi.advanceTimersByTimeAsync(RETRY_MS[1] - 100);
+      expect(asked()).toBe(first + 1); // the second pause is longer
+      server(); // the server is back
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await screen.findByRole("form", { name: "Log in" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not ask while the tab is hidden, and asks at once when it is shown (#1015)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let visibility: DocumentVisibilityState = "visible";
+    const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+    try {
+      const down = vi.fn(async () => Promise.reject(new TypeError("Failed to fetch")));
+      vi.stubGlobal("fetch", down);
+      renderApp();
+      await screen.findByRole("alert");
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      const before = down.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(RETRY_MS[RETRY_MS.length - 1] * 2);
+      expect(down.mock.calls.length).toBe(before); // hidden: nothing asked
+      server();
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(await screen.findByRole("form", { name: "Log in" })).toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks again after a proxy's 502 with no body, but not after a 500 with the server's reason (#1018 R1-1)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let proxy = true;
+      const answer = vi.fn(async () =>
+        proxy ? new Response("Bad Gateway", { status: 502 }) : new Response(JSON.stringify({ detail: "The server cannot write its files" }), { status: 500 }),
+      );
+      vi.stubGlobal("fetch", answer);
+      renderApp();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Can't reach the Literate server");
+      expect(screen.getByText("This page also tries again by itself.")).toBeInTheDocument();
+      cleanup();
+      proxy = false;
+      renderApp();
+      expect(await screen.findByRole("alert")).toHaveTextContent("The server cannot write its files");
+      expect(screen.queryByText("This page also tries again by itself.")).not.toBeInTheDocument();
+      const before = answer.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(RETRY_MS[0] * 3);
+      expect(answer.mock.calls.length).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for Try again after an error that is not about reaching the server (#1015)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const refused = vi.fn(async () => new Response(JSON.stringify({ detail: "Forbidden: bad origin" }), { status: 403 }));
+      vi.stubGlobal("fetch", refused);
+      renderApp();
+      expect(await screen.findByRole("alert")).toHaveTextContent("Forbidden: bad origin");
+      expect(screen.queryByText("This page also tries again by itself.")).not.toBeInTheDocument();
+      const before = refused.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(RETRY_MS[0] * 3);
+      expect(refused.mock.calls.length).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("announces a failed log-out and keeps the app: the person is still logged in", async () => {

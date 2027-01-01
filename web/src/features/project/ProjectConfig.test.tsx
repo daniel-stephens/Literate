@@ -2,12 +2,12 @@ import { CanWrite } from "../../access";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import DatabaseConnection from "./DatabaseConnection";
 import LlmConnection from "./LlmConnection";
 import ProjectConfig from "./ProjectConfig";
 import type { ReviewConfig, ServerConfig } from "../../api";
 
-const CONFIG: ServerConfig = {
+// no `connectors`: the server may drop them (#978); the type keeps them until Gather's search goes
+const CONFIG: Omit<ServerConfig, "connectors"> = {
   runtimes: [
     {
       name: "openai",
@@ -30,17 +30,12 @@ const CONFIG: ServerConfig = {
   budget_env: "LITERATE_BUDGET_USD",
   fallback_price: { input_usd: 20, output_usd: 120 },
   auto_approve: false,
-  connectors: [
-    { name: "arxiv", ready: true, reason: null },
-    { name: "openalex", ready: true, reason: null },
-    { name: "ieee", ready: false, reason: "IEEE_API_KEY is not set" },
-  ],
   problems: [],
 };
 
 /** A server with a review config that PUT replaces; returns the bodies sent. */
 function stub(
-  server: ServerConfig,
+  server: Omit<ServerConfig, "connectors">,
   review: ReviewConfig = { runtime: null, model: null, databases: null },
   options: { configStatus?: number; hold?: Promise<void> } = {},
 ) {
@@ -60,17 +55,6 @@ function stub(
       }
       if (url === "/api/projects/demo/config") {
         return options.configStatus ? json({ detail: "config.yaml cannot be read: bad" }, options.configStatus) : json(saved);
-      }
-      if (url === "/api/config/connectors/check") {
-        const asked = JSON.parse(String(init?.body ?? "{}")).names as string[] | undefined;
-        if (asked) return json({ connectors: [{ name: asked[0], status: "ok", reason: null, total: 7, ms: 50 }] });
-        return json({
-          connectors: [
-            { name: "arxiv", status: "ok", reason: null, total: 1655796, ms: 420 },
-            { name: "openalex", status: "failed", reason: "openalex: HTTP 503", total: null, ms: 900 },
-            { name: "ieee", status: "skipped", reason: "IEEE_API_KEY is not set", total: null, ms: 0 },
-          ],
-        });
       }
       return json({ detail: "not found" }, 404);
     }),
@@ -105,14 +89,12 @@ describe("ProjectConfig", () => {
     render(
       <>
         <LlmConnection slug="demo" person="dana" />
-        <DatabaseConnection slug="demo" person="dana" />
         <ProjectConfig slug="demo" person="dana" spent={2} />
       </>,
     );
-    // the Configuration panel and the databases bar have drawn from the server's config; the LLM
-    // bar's button is there whatever it says, so it only shows that bar is on the page
+    // the Configuration panel has drawn from the server's config; the LLM bar's button is there
+    // whatever it says, so it only shows that bar is on the page
     expect(await screen.findByText(/the server's default/)).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Manage…" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Change…" })).toBeInTheDocument();
     const asked = vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/config");
     expect(asked).toHaveLength(1);

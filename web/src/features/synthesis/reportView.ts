@@ -1,7 +1,7 @@
 // The synthesis report as data for the web app (H5-14). The report is Markdown written by
 // render_report (src/literate/core/synthesis.py), so only its subset is read: `#`–`####` headings,
-// paragraphs, `-` lists, `**bold**`, `*italic*`, `[key]` and `[k1; k2]` citations, the entities
-// `&amp;` `&lt;` `&gt;` and backslash escapes. Nothing becomes HTML: the page renders these pieces as
+// paragraphs, `-` lists, pipe tables (the summary of findings, #1034), `**bold**`, `*italic*`,
+// `[key]` and `[k1; k2]` citations, the entities `&amp;` `&lt;` `&gt;` and backslash escapes. Nothing becomes HTML: the page renders these pieces as
 // React elements, so a title with `<script>` in it stays text.
 //
 // The Evidence and References sections are read in plain mode: only entities are decoded and only
@@ -20,7 +20,8 @@ export type Inline =
 export type Block =
   | { kind: "heading"; level: number; inlines: Inline[] }
   | { kind: "para"; inlines: Inline[] }
-  | { kind: "list"; items: Inline[][] };
+  | { kind: "list"; items: Inline[][] }
+  | { kind: "table"; head: Inline[][]; rows: Inline[][][] };
 
 /** One answer of a cited paper, from the report's Evidence section. */
 export interface EvidenceLine {
@@ -102,7 +103,12 @@ export function inlines(line: string, plain = false): Inline[] {
   return out;
 }
 
-/** The blocks of a Markdown text: headings, paragraphs (one per run of lines) and lists; ``plain``
+/** The line under a table's header, and the cells of one row. The report writer escapes every `|` in
+ * a cell (`summary_of_findings`, core/certainty.py), so an unescaped one always parts two cells. */
+const SEPARATOR = /^\|(-{3,}\|)+$/;
+const cells = (line: string) => line.trim().slice(1, -1).split(/(?<!\\)\|/).map((cell) => cell.trim());
+
+/** The blocks of a Markdown text: headings, paragraphs (one per run of lines), lists and tables; ``plain``
  * reads their text with entities and citations only (see the module comment). */
 export function blocks(markdown: string, plain = false): Block[] {
   const out: Block[] = [];
@@ -114,7 +120,19 @@ export function blocks(markdown: string, plain = false): Block[] {
     para = [];
     list = null;
   };
-  for (const line of markdown.split("\n")) {
+  const lines = markdown.split("\n");
+  const row = (line: string) => cells(line).map((cell) => inlines(cell, plain));
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!plain && line.startsWith("|") && SEPARATOR.test(lines[i + 1] ?? "")) {
+      end();
+      const head = row(line);
+      const rows: Inline[][][] = [];
+      for (i += 2; lines[i]?.startsWith("|"); i += 1) rows.push(row(lines[i]));
+      i -= 1; // the loop steps past the last row
+      out.push({ kind: "table", head, rows });
+      continue;
+    }
     const heading = /^(#{1,6}) (.*)$/.exec(line);
     if (heading) {
       end();

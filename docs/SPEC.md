@@ -170,7 +170,9 @@ stage machine so old projects' events replay: approving `gather.upload` always c
 skipped (a `gather.skipped` event with the reason) and goes on to `filter`, and an empty library is
 refused at that approval. Running either step is refused with the reason (CLI and API, 409).
 An old project left awaiting review at either step can still be approved, which adds its stored
-results to the library; approving `gather.search` then closes `gather.snowball` as skipped. Every
+results to the library; approving `gather.search` then closes `gather.snowball` as skipped. Only the
+CLI and the API offer that approval: the web, which does not show those results, offers going back to
+Upload (#1008). Every
 record a project stored while searching ran (query plans, runs, results, snowball drafts) stays
 readable, with the PRISMA counts and the search strategy built from them. The status and
 `GET /config` keep a `search` key, always `false`, until the web drops it (#978); #974 took the
@@ -185,7 +187,7 @@ databases on offer, with each one's label, syntax notes, field tags and export n
 `literate.core.databases.DATABASES`, including ones with no connector (Web of Science, Google Scholar).
 A plan is a `QueryPlan` (each query's `check` null) with `databases` (the picks) and `by`, kept as
 `searches/help.vNNN.yaml`, apart from `gather.search`'s plan. Routes (`literate.api.query_help`):
-`GET /projects/{slug}/query-help` (the databases, the latest plan or null, `not_run_here` and `can_write`, at any time);
+`GET /projects/{slug}/query-help` (the databases, the latest plan or null, `not_run_here`, `can_write`, and `last_failure`: why the latest draft failed, or null once a new one starts (#1003); at any time);
 `POST /projects/{slug}/query-help/run` (202, a job: `{databases, request}`, drafting, or revising from
 the saved plan's keywords and keeping the person's own queries as in #595); `PUT
 /projects/{slug}/query-help` (the plan edit body, `PlanEdit`, plus `base_version`, saved as the next

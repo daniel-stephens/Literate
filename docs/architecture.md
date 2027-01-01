@@ -812,7 +812,9 @@ too (logged as "session or membership gone") and the browser reconnects. The dia
 
 The web UI (`web/src/SignIn.tsx`, wrapping `App` in `main.tsx`) asks `/auth/me` one request at a
 time, so two answers never race to set the CSRF cookie, and shows either the log-in form or the app
-with a Log out button. `api.ts` sends the token on every write and tells `SignIn` about any 401
+with Log out in its Menu. When that first check finds no server (no answer, or a 5xx without a body:
+`OFFLINE`), it asks again by itself after 1, 2, 4, 8, 15 and then every 30 seconds, not while the tab
+is hidden and at once when it is shown again (#1015); any other error waits for Try again. `api.ts` sends the token on every write and tells `SignIn` about any 401
 outside `/auth/`, unless the request was sent before the latest log-in or password change; when the event stream
 closes, `events.ts` makes one ordinary request so a 401 hidden by `EventSource` is told too. An
 `/auth/me` answer to a question asked before a log-in or log-out is ignored. When the session ends
@@ -1004,7 +1006,10 @@ work on the logged-in user's own rows only (another's is 404). They parse the bo
 refusal names fields, never values; no answer, log line or activity row holds the key. An
 `openai` or `anthropic` connection needs a key (so the server's own is never used for it); a key
 without the secret is refused with 422. On update the key changes only when one is sent (`""`
-removes it).
+removes it). `POST /api/connections/{id}/check` (#1043) tests the owner's connection: its
+address is checked again, its key decrypted, and the provider asked for its model list with that
+key (as `POST /config/llm/check` does with the server's), so it spends no tokens; the answer is
+the same `LlmCheck` and never holds the key.
 
 A review's `config.yaml` names one by id (`connection`). Only an owner of the project may name a
 connection, and only one of their own (`routes.config.may_name`, 403/422); a reviewer saving the
@@ -1032,7 +1037,9 @@ server's other user-supplied addresses (H13-6a2): a review's `local` `base_url` 
 The web's "Model connections" button (`web/src/features/project/ModelConnections.tsx`, H13-6c), in
 the header of every page for a logged-in person, opens a dialog over these routes: the list
 (provider, host, model, "key ending abcd" or "key saved", prices), add, edit and delete (after a
-second click). The key field is a password field, empty on edit (empty keeps the saved key; a
+second click), and Test (`POST /connections/{id}/check`), which also runs after each add or save,
+the newest answer shown (#1043). The review's LLM connection dialog reuses its `ConnectionForm` to add
+a connection where it is chosen, and tests the chosen one the same way. The key field is a password field, empty on edit (empty keeps the saved key; a
 checkbox removes the key of an OpenAI-compatible one) and cleared after each try; a refusal is shown
 in the server's words.
 
@@ -1151,8 +1158,8 @@ it `StageView` renders the line of facts (`.facts`, a group named "About this re
 status, protocol version, papers, spent, the LLM pill, Members), the stages as a list down the left
 (`.rail`) and the work area (`.stage-column`). They are grid items of `.workspace` because `.stage` is
 `display: contents`, so the state stays in `StageView`. Under 880px the stages are a row above the
-work area, and at any width the header wraps (the account group goes under the name) instead of
-running over; `web/e2e/narrow.e2e.ts` checks both in an 860px window. The accent (teal) marks
+work area. The header is one line at every width, the account's controls in its Menu (#1038);
+`web/e2e/narrow.e2e.ts` checks both. The accent (teal) marks
 highlights and "your turn"; failures, warnings in words and exclude decisions use `--bad` (red), so
 an exclude never looks like an include. The logo, "All reviews" and the review cards on the home page are links (`linkProps`), so
 a review opens in a new tab. The web UI loads no font from another host.
@@ -1227,8 +1234,7 @@ that works.
 The server's own config (`GET /api/config`) is the one thing several components on a page all
 need, so it has a shared loader: `loadServerConfig()` in `data/serverConfig.ts` gives every caller
 the same request, once per page load (#197), and forgets a request that failed so the next caller
-asks again. The LLM bar, the databases bar, the Configuration panel, the model check and the
-Gather page's databases line use it.
+asks again. The LLM bar, the Configuration panel and the model check use it.
 
 ### Shared components (`web/src/components/`, H14-2c)
 
@@ -1305,13 +1311,36 @@ as before, and `DecisionSlot` (`Workbench.tsx`) says where; without a slot it is
 on Filter. While the page loads, `LoadingWork` keeps its room; Synthesis draws the report together with the plan,
 the certainty and the reporting details above it, once each has loaded or failed to.
 
+### Review, paper by paper (#1013)
+
+`PaperReview.tsx` draws the list of papers, the paper and its answers. The list and the drop-down are both in the
+page and `index.css` shows one of them, by the page's width (`.screen-page` is the container). `paperState` in
+`reviewView.ts` says what a paper waits for; it and `needsFirst` leave out a hidden calibration answer's failed
+quote check, which would otherwise be told by a word or by the paper's place. The order is kept until a paper
+starts to need the person, so a save moves nothing.
+
+### Appraisal's table (#1019)
+
+`AppraisalPage.tsx` draws a small cell per judgement. The judgement in hand (`JudgementBeside`) is always in the page
+and `AppraisalPage.css` shows it where the page has 62rem; `hasSide()` asks whether it is on screen, and that decides
+whether a cell, `j`/`k` or "Go to the next" fills it or opens the panel beside the paper. `useSteadyOrder`
+(`components/steadyOrder.ts`, shared with Review) keeps each study's place through a save.
+
+`StudyReview.tsx` (#1026) shows the same judgements study by study, in Review's columns: `WorkList` or `WorkPicker`
+(`components/WorkList.tsx`), the paper, and the study's judgements. `AppraisalPage` keeps the order, the judgement in
+hand and the keyboard for both views; the open form is `StudyReview`'s, and holds its study in place.
+
 ### The Search queries panel (#963)
 
 `web/src/features/gather/SearchQueries.tsx`, on the Gather page between Upload and Database exports, asks
 the agent for one query per database picked (query help, #958); the person runs them. Databases, their
 syntax and their export notes come from the server's answer only. "Import results" passes the query and
-the database to the import form (`ImportExport.tsx`). It follows its own job, and the queries are read again
-when any job ends, so a run started before the page was left is shown. Past Upload a saved plan is read-only.
+the database to the import form (`ImportExport.tsx`). It follows the running draft, whoever started it, and
+is read again when any job ends or the review moves. Past Upload a saved plan is read-only.
+
+A person's edits (#1004) are held with the plan version they were made on, which stays on screen until they are
+saved, cancelled or moved onto a newer version; they outlive leaving the page, not reloading it. A save sends every
+query with `was` or `add`, and the version as `base_version`.
 
 ### Refreshes while a job runs (#986)
 
@@ -1326,9 +1355,9 @@ and 7 after.
 
 ### Small screens (#981)
 
-`web/src/phone.css`, imported last by `App.tsx`, holds the rules for a narrow window. Under 880 px the
-header is one line and the account's controls are behind a Menu button (`components/AccountMenu.tsx`:
-the same elements as in a wide window, where the button is not shown). At 640 px and under, a phone, the
+`web/src/phone.css`, imported last by `App.tsx`, holds the rules for a narrow window. The header is one
+line at every width, with the account's controls behind a Menu button (`components/AccountMenu.tsx`,
+#1038) and Feedback beside it; over 880 px the username shows too. At 640 px and under, a phone, the
 work goes from edge to edge, the stages row shows every mark with only the open stage's name, and the
 decision ends the page instead of staying over it. `web/e2e/phone.e2e.ts` walks this at 390x844.
 
@@ -2779,16 +2808,20 @@ version (`reports/certainty.vNNN.yaml`). For each outcome it records a finding, 
 every domain rated with a reason. Risk of bias cites the person-confirmed records of
 `appraisals.jsonl` (`certainty.appraisal_index`), or is `not_assessed` when there are none.
 `certainty.starting_level` (from `studies.jsonl` designs) and `certainty.default_level` compute
-the levels in code. `override_certainty` records a person's level with a reason. Each new version
+the levels in code. `override_certainty` records a person's level with a reason. Both refuse,
+writing nothing, while the approved plan no longer fits the protocol (`require_plan`, the reason
+the web shows as "to draft again"; the routes answer 409, and a job queued before the amendment
+fails with it, #1033). Each new version
 re-renders the latest report's summary-of-findings table (`synthesis_plan.refresh_report`), and
 `synthesis_plan_gate` refuses to approve `synthesis` until the report shows the latest version.
 
 On the web (H8-6b), `SynthesisPage` reads `GET …/synthesis-plan`, which also gives
 `quality_scoring`, the protocol's `outcomes` and `blocked` (why synthesis may not be drafted yet).
-When `quality_scoring` is on, `SynthesisPlanPanel` (draft, edit as a new version, approve by name)
-and `CertaintyPanel` (one row per outcome, override or clear with a reason) come before the
-report, and "Write the report" is disabled with the `blocked` reason. Otherwise the page is as it
-was.
+When `quality_scoring` is on, the page has tabs (`components/Tabs.tsx`, #1030): the report,
+`SynthesisPlanPanel` (draft, edit as a new version, approve by name), `CertaintyPanel` (one row per
+outcome, override or clear with a reason) and `ReportingDetails`. It opens on the report, or on the
+plan while there is no report and `blocked` says why; the tab it opened on stays in hand through a
+reload. "Write the report" is disabled with the `blocked` reason. Other reviews have no tabs.
 
 ## Reporting details and the server's `.env` (H8-13)
 

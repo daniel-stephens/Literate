@@ -5,7 +5,7 @@
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { api, ApiError, type ModelConnection, type ModelConnectionIn } from "../../api";
+import { api, ApiError, type LlmCheck, type ModelConnection, type ModelConnectionIn } from "../../api";
 import Dialog from "../../components/Dialog";
 import { useLoad } from "../../data/useLoad";
 
@@ -59,6 +59,22 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   const [editing, setEditing] = useState<ModelConnection | "new" | null>(null);
   const [deleting, setDeleting] = useState<ModelConnection | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tests, setTests] = useState<Record<number, Tested>>({}); // each connection's last test (#1043)
+  const tickets = useRef<Record<number, number>>({}); // only a connection's newest test is shown
+
+  /** Ask the provider for its models with the connection's own key; spends no tokens. */
+  async function test(id: number) {
+    const ticket = (tickets.current[id] ?? 0) + 1;
+    tickets.current[id] = ticket;
+    const mine = () => tickets.current[id] === ticket; // a newer test (after an edit) wins
+    setTests((now) => ({ ...now, [id]: { checking: true } }));
+    try {
+      const check = await api.checkConnection(id);
+      if (mine()) setTests((now) => ({ ...now, [id]: { checking: false, check } }));
+    } catch (err) {
+      if (mine()) setTests((now) => ({ ...now, [id]: { checking: false, error: message(err) } }));
+    }
+  }
 
   async function remove(c: ModelConnection) {
     setBusy(true);
@@ -88,9 +104,10 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
       {editing ? (
         <ConnectionForm
           saved={editing === "new" ? null : editing}
-          onDone={() => {
+          onDone={(stored) => {
             setEditing(null);
             load();
+            void test(stored.id); // saved is not enough: say whether it answers
           }}
           onCancel={() => setEditing(null)}
         />
@@ -107,6 +124,7 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
                   <div>
                     <strong>{c.name}</strong>: {KIND_NAMES[c.kind]} at <code>{c.host}</code>, model {c.model}; {keyLabel(c)};{" "}
                     {priceLabel(c)}
+                    <TestResult tested={tests[c.id]} />
                   </div>
                   {deleting?.id === c.id ? (
                     <div className="connection-actions" role="group" aria-label={`Delete ${c.name}?`}>
@@ -120,6 +138,15 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
                     </div>
                   ) : (
                     <div className="connection-actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        aria-label={`Test ${c.name}`}
+                        disabled={tests[c.id]?.checking === true}
+                        onClick={() => void test(c.id)}
+                      >
+                        {tests[c.id]?.checking ? "Testing…" : "Test"}
+                      </button>
                       <button type="button" className="secondary" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
                         Edit
                       </button>
@@ -147,19 +174,52 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** A connection's last test: under way, its answer, or why it could not be asked. */
+interface Tested {
+  checking: boolean;
+  check?: LlmCheck;
+  error?: string;
+}
+
+/** A connection's last test in words (#1043): connected and whether the model is listed, or why not. */
+export function TestResult({ tested }: { tested: Tested | undefined }) {
+  if (!tested) return null;
+  const { checking, check, error } = tested;
+  let text: string;
+  let tone: string;
+  if (checking) [text, tone] = ["Testing the connection…", "checking"];
+  else if (error) [text, tone] = [`The test could not run: ${error}`, "off"];
+  else if (!check) return null;
+  else if (!check.active) [text, tone] = [`Not connected: ${check.reason ?? "no answer"}`, "off"];
+  else if (check.model_listed === false) [text, tone] = [`Connected, but the provider does not list ${check.model}`, "warn"];
+  else if (check.tools === false)
+    [text, tone] = [`Connected, but ${check.model} cannot call tools, which every Literate agent needs`, "warn"];
+  else [text, tone] = [`Connected in ${check.ms} ms${check.model ? `: ${check.model} is available` : ""}`, "on"];
+  return (
+    <div className={`llm-test ${tone}`} role="status">
+      <span className="dot" aria-hidden="true" /> {text}
+    </div>
+  );
+}
+
 /** A price field's number, or null when it is empty. */
 function price(text: string): number | null {
   return text.trim() === "" ? null : Number(text);
 }
 
-function ConnectionForm({
+/** The form that adds or edits a connection; ``onDone`` gets the connection as saved. Also used in
+ * the review's LLM connection dialog, to add one where it is chosen (#1043). */
+export function ConnectionForm({
   saved,
   onDone,
   onCancel,
+  autoFocus = false,
 }: {
   saved: ModelConnection | null;
-  onDone: () => void;
+  onDone: (stored: ModelConnection) => void;
   onCancel: () => void;
+  /** Focus the name field when the form appears. */
+  autoFocus?: boolean;
 }) {
   const [name, setName] = useState(saved?.name ?? "");
   const [kind, setKind] = useState<ModelConnection["kind"]>(saved?.kind ?? "openai");
@@ -188,9 +248,9 @@ function ConnectionForm({
     setSaving(true);
     setError(null);
     try {
-      await (saved ? api.updateConnection(saved.id, body) : api.addConnection(body));
+      const stored = await (saved ? api.updateConnection(saved.id, body) : api.addConnection(body));
       setKey("");
-      onDone();
+      onDone(stored);
     } catch (err) {
       setKey(""); // never kept in the page longer than one try
       setError(message(err));
@@ -203,7 +263,7 @@ function ConnectionForm({
     <form className="connection-form" onSubmit={(event) => void submit(event)} aria-label={saved ? `Edit ${saved.name}` : "A new connection"}>
       <label>
         <span>Name</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required autoFocus={autoFocus} />
       </label>
       <label>
         <span>Provider</span>

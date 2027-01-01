@@ -80,6 +80,25 @@ def test_run_edit_and_approve_a_plan_then_synthesise(client: TestClient) -> None
     assert client.post("/projects/sys/checkpoints/synthesis/approve", json={"by": HUMAN}).is_success
 
 
+def test_certainty_under_a_plan_that_no_longer_fits_is_refused(
+    backend: ApiBackend, client: TestClient
+) -> None:
+    """``POST /certainty/run`` and ``/certainty/override`` answer 409 with the reason the web
+    shows as "to draft again", once an amendment leaves the approved plan behind (#1033)."""
+    assert _job(client, "/projects/sys/synthesis-plan/run")["result"]["version"] == 1
+    client.post("/projects/sys/synthesis-plan/approve", json={"by": HUMAN, "version": 1})
+    assert _job(client, "/projects/sys/certainty/run")["result"]["version"] == 1
+    stage._amend_away_o2(backend.open("sys"))
+    blocked = client.get("/projects/sys/synthesis-plan").json()["blocked"]
+    assert blocked.startswith("synthesis plan v1 no longer fits protocol v2")
+    run = client.post("/projects/sys/certainty/run", json={})
+    assert run.status_code == 409 and blocked in run.text
+    body = {"by": HUMAN, "outcome": "O1", "level": "low", "reason": "small samples"}
+    override = client.post("/projects/sys/certainty/override", json=body)
+    assert override.status_code == 409 and blocked in override.text
+    assert client.get("/projects/sys/synthesis-plan").json()["certainty"]["version"] == 1
+
+
 def test_a_scoping_project_has_no_plan(backend: ApiBackend, tmp_path: Path) -> None:
     client = backend.client(raise_server_exceptions=False)
     client.post("/projects", json={"slug": "demo", "name": "Demo", "review_type": "scoping"})

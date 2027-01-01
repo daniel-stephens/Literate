@@ -7,7 +7,7 @@ import AccountMenu from "./AccountMenu";
 import Dialog from "./Dialog";
 
 // jsdom loads no styles: the items are always "visible" here, so the tests read aria-expanded.
-// What is shown when is e2e/phone.e2e.ts.
+// What is shown when is e2e/phone.e2e.ts and e2e/narrow.e2e.ts.
 
 function WithDialog() {
   const [open, setOpen] = useState(false);
@@ -35,6 +35,19 @@ function page() {
 }
 
 describe("AccountMenu", () => {
+  it("keeps the control given beside the button out of the menu, and closes the menu on its press", async () => {
+    render(
+      <AccountMenu username="dana" beside={<button type="button">Feedback</button>}>
+        <button type="button">Log out</button>
+      </AccountMenu>,
+    );
+    const menu = screen.getByRole("button", { name: "Menu" });
+    await userEvent.click(menu);
+    expect(document.getElementById("account-items")).not.toContainElement(screen.getByRole("button", { name: "Feedback" }));
+    await userEvent.click(screen.getByRole("button", { name: "Feedback" }));
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("opens and closes on its button, on a press outside and on Escape, which gives focus back", async () => {
     const menu = page();
     expect(menu).toHaveAttribute("aria-expanded", "false");

@@ -1,6 +1,6 @@
 // Journey 1 (H9-3): a scoping review from a new project to its downloads, as a person does it.
 import { expect, test } from "@playwright/test";
-import { approveProtocol, expectChatBeside, expectPlace, FIXTURES, stage, startReview } from "./steps";
+import { expectNoSideways, approveProtocol, expectChatBeside, expectPlace, FIXTURES, stage, startReview } from "./steps";
 
 test("a scoping review, from a new project to the downloads", async ({ page }) => {
   const title = await startReview(page, "Scoping");
@@ -129,7 +129,8 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   // beside the agent panel the paper and its answers stack: neither pane is squeezed into a sliver
   const panes = page.locator(".workspace-panes > *");
   await expect(panes).toHaveCount(2);
-  const [paper, answers] = [(await panes.nth(0).boundingBox())!, (await panes.nth(1).boundingBox())!];
+  // measured in one go: the page may still settle, and two readings could straddle a move
+  const [paper, answers] = await panes.evaluateAll((both) => both.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
   expect(answers.y).toBeGreaterThanOrEqual(paper.y + paper.height);
   expect(paper.width).toBeGreaterThan(400);
   // both papers are calibration papers nobody has answered: the chat does not discuss them (H5-12b)
@@ -139,6 +140,24 @@ test("a scoping review, from a new project to the downloads", async ({ page }) =
   await expect(progress).toContainText(/2 exact\s*0 close match\s*0 wrong page\s*0 not found\s*2 not reported\s*0 checked/);
   await expect(page.getByText("2 calibration papers not answered by the agent or not checked by you")).toBeVisible();
   await expect(progress).toContainText("2 calibration papers need your check"); // the step says so too (#940)
+  // with the chat away there is room for the list of papers beside the paper and its answers (#1013)
+  const list = page.getByRole("region", { name: "Paper list" });
+  await expect(list).toBeHidden();
+  await chat.getByRole("button", { name: "Hide chat" }).click();
+  await expect(list.getByRole("button")).toHaveText([/^Alpha.*Calibration · answer first$/, /^Beta.*Calibration · answer first$/]);
+  await expect(page.getByRole("combobox", { name: "Paper" })).toBeHidden();
+  const columns = [(await list.boundingBox())!, (await panes.nth(0).boundingBox())!, (await panes.nth(1).boundingBox())!];
+  expect(columns[1].x).toBeGreaterThanOrEqual(columns[0].x + columns[0].width);
+  expect(columns[2].x).toBeGreaterThanOrEqual(columns[1].x + columns[1].width);
+  await expectNoSideways(page);
+  for (const paper of [/^Alpha/, /^Beta/, /^Alpha/]) {
+    await list.getByRole("button", { name: paper }).click();
+    await expect(page.getByRole("heading", { name: paper, level: 3 })).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Go to the next" }).click();
+  await expect(page.getByRole("button", { name: /^Q2 / })).toBeFocused();
+  await expect(page.getByRole("button", { name: /^Q2 / })).toBeInViewport();
+  await page.getByRole("button", { name: /^Open chat/ }).click();
   // the summary table over the whole window (H9-1c): it really fills it, and Esc leaves it
   await page.getByRole("button", { name: "Summary table" }).click();
   await page.getByRole("button", { name: "Full screen" }).click();

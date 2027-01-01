@@ -14,15 +14,6 @@ describe("api", () => {
     expect(bodies).toEqual([{ request: "books" }, { text: "hi" }]);
   });
 
-  it("names the databases to test only when asked for some", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ connectors: [] }), { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-    await api.checkConnectors();
-    await api.checkConnectors(["arxiv"]);
-    const bodies = fetchMock.mock.calls.map((call) => JSON.parse(String(((call as unknown[])[1] as RequestInit).body)));
-    expect(bodies).toEqual([{}, { names: ["arxiv"] }]);
-  });
-
   it("asks once for a review's status wanted twice in the same step, and again after it (#986)", async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ slug: "demo" }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);

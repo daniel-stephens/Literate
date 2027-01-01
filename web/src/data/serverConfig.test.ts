@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetServerConfig, loadServerConfig } from "./serverConfig";
 
-const CONFIG = { runtimes: [], connectors: [], budget_usd: 25 };
+const CONFIG = { runtimes: [], budget_usd: 25 }; // no `connectors`: the server may drop them (#978)
 
 afterEach(() => vi.unstubAllGlobals());
 

@@ -1,4 +1,4 @@
-// The server's own config (`GET /api/config`: its runtimes, connectors and budget ceiling), asked
+// The server's own config (`GET /api/config`: its runtimes and budget ceiling), asked
 // for once per page load and shared by every component that needs it (#197). It is the server's
 // environment, which does not change while a page is open.
 import { api, type ServerConfig } from "../api";
@@ -18,7 +18,7 @@ export function loadServerConfig(): Promise<ServerConfig> {
     // server), is given to whoever is waiting and then forgotten: both are put right by restarting
     // the server, and the next visit to the page should see that without a reload.
     request.then((config) => {
-      const readable = Array.isArray(config?.runtimes) && Array.isArray(config.connectors);
+      const readable = Array.isArray(config?.runtimes);
       if (!readable || (config.problems?.length ?? 0) > 0) forget();
     }, forget);
   }

@@ -3,25 +3,9 @@
 
 /* one line: the logo or the review's name, and Menu */
 @media (max-width: 880px) {
-  .app > header { position: relative; z-index: 30; flex-wrap: nowrap; gap: 0.75rem; }
-  .crumbs { flex: 1 1 0; gap: 0.75rem; }
+  .app > header { position: relative; z-index: 30; gap: 0.75rem; }
+  .crumbs { gap: 0.75rem; }
   .review-name { flex: 1; padding-left: 0.75rem; }
-  .account { flex: none; }
-  .account > .menu-button { display: block; padding: 0.4rem 0.85rem; font-size: 0.9375rem; }
-  .account-items { display: none; }
-  .account.open > .account-items {
-    position: absolute; top: calc(100% + 1px); right: 0.75rem; min-width: 15rem; max-width: calc(100vw - 1.5rem);
-    display: flex; flex-direction: column; align-items: stretch; gap: 0.15rem; padding: 0.6rem;
-    background: var(--frame-2); border: 1px solid var(--frame-edge); border-radius: 0.75rem;
-    box-shadow: 0 18px 40px -12px rgb(0 0 0 / 55%); animation: rise 160ms ease-out;
-  }
-  .account-items > .avatar { display: none; }
-  .account-items > .who-is-in { padding: 0.4rem 0.6rem 0.6rem; margin-bottom: 0.25rem; border-bottom: 1px solid var(--frame-line); white-space: normal; overflow-wrap: anywhere; }
-  .app > header > .account.open > .account-items > button, .app > header > .account.open > .account-items > a {
-    display: flex; align-items: center; min-height: 2.75rem; padding: 0.4rem 0.6rem;
-    border: 0; border-radius: 0.45rem; color: var(--frame-text); font-size: 1rem; font-weight: 600; text-align: left; text-decoration: none;
-  }
-  .app > header > .account.open > .account-items > a:hover { background: var(--frame-pill); }
 
   /* the reviews and the New review form one under the other, each as tall as what is in it: a row
      that may shrink let the form cover the end of the list */
@@ -31,6 +15,17 @@
 }
 
 @media (max-width: 640px) {
+  /* in a review the logo gives its room to the name: All reviews leads home too (#1038) */
+  .app > header .brand:has(+ .review-name) { display: none; }
+  .brand + .review-name { padding-left: 0; border-left: 0; }
+  /* Attempts goes up beside All reviews, and the name has the line under them to itself */
+  .review-name { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.1rem 0.6rem; }
+  .review-name .back { align-self: center; }
+  .review-name .name { display: contents; }
+  .review-name .name > [aria-current] { grid-area: 2 / 1 / 3 / 3; font-size: 1rem; font-weight: 700; line-height: 1.25; }
+  .review-name .attempt-of { display: none; } /* Attempts names the original; here it had no room to be read */
+  .crumbs .attempts-button.secondary { justify-self: start; min-height: 1.6rem; padding: 0.05rem 0.5rem; font-size: 0.8125rem; }
+
   /* Safari on iPhone zooms the page in on a field whose text is under 16px, and leaves it so */
   input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px !important; }
 
@@ -93,4 +88,13 @@
 /* no keyboard, no key on the buttons */
 @media (hover: none) and (pointer: coarse) {
   kbd[aria-hidden] { display: none; }
+}
+
+/* the narrowest phones: the header's buttons closer together, so Attempts keeps its place */
+@media (max-width: 359px) {
+  .app > header { padding-inline: 0.6rem; gap: 0.5rem; }
+  .account { gap: 0.3rem; }
+  .app > header > .account > button.secondary, .app > header > .account > .menu > .menu-button { padding-inline: 0.4rem; font-size: 0.8125rem; }
+  .review-name { column-gap: 0.4rem; }
+  .crumbs .attempts-button.secondary { padding-inline: 0.35rem; font-size: 0.75rem; }
 }

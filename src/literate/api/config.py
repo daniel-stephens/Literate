@@ -240,6 +240,35 @@ def check_llm(
     return _llm_result(name, bool(info["ready"]), info["reason"], model or info["default_model"])
 
 
+def check_with_key(
+    kind: str,
+    model: str,
+    base_url: str | None,
+    key: str | None,
+    transport: httpx2.BaseTransport | None = None,
+) -> dict[str, Any]:
+    """Whether a person's own model connection answers with its own key (#1043).
+
+    Like :func:`check_llm`, it asks the provider for its model list (which costs nothing) and
+    never uses a key of the server's: ``kind`` is ``openai``, ``anthropic`` or
+    ``openai-compatible`` (at ``base_url``, the caller having checked the address). The answer never
+    holds the key.
+    """
+    if kind == "anthropic":
+        headers = {"x-api-key": key or "", "anthropic-version": "2023-06-01"}
+        # the list is paged (20 a page by default): ask for the largest page (#1044 R1-1)
+        url = f"{ANTHROPIC_MODELS_URL}?limit=1000"
+        return _list_models("anthropic", url, headers, model, transport, None)
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    if kind == "openai":
+        return _list_models("openai", f"{OPENAI_BASE_URL}/models", headers, model, transport, None)
+    url = (base_url or "").rstrip("/")
+    result = _list_models("local", f"{url}/models", headers, model, transport, url)
+    if result["active"]:
+        result["tools"] = _ollama_tools(url, model, transport)
+    return result
+
+
 def _ollama_tools(url: str, model: str, transport: httpx2.BaseTransport | None) -> bool | None:
     """Whether an Ollama model can call tools, which every Literate agent needs.
 
@@ -272,6 +301,9 @@ def _list_models(
     except httpx2.HTTPError as exc:
         reason = f"cannot reach {url}: {type(exc).__name__}"
         return _llm_result(name, False, reason, model, base_url=base_url, started=started)
+    except UnicodeEncodeError:  # a key pasted with a curly quote or a dash (#1044 R1-3)
+        reason = "the key contains a character that cannot be sent: type or paste it again"
+        return _llm_result(name, False, reason, model, base_url=base_url, started=started)
     if response.status_code in (401, 403):
         reason = f"the provider refused the key (HTTP {response.status_code})"
         return _llm_result(name, False, reason, model, base_url=base_url, started=started)
@@ -283,8 +315,11 @@ def _list_models(
     except (ValueError, AttributeError, TypeError, KeyError):
         reason = f"{url} did not answer with a model list"
         return _llm_result(name, False, reason, model, base_url=base_url, started=started)
-    models = sorted(listed)[:200]
-    return _llm_result(name, True, None, model, models=models, base_url=base_url, started=started)
+    answer = _llm_result(name, True, None, model, models=listed, base_url=base_url, started=started)
+    # whether the model is listed is read from the whole list; only the list answered is cut
+    # (#1044 R1-1: a gateway such as OpenRouter lists far more than 200)
+    answer["models"] = sorted(listed)[:200]
+    return answer
 
 
 def _llm_result(
