@@ -18,7 +18,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Final
 
 import jsonschema
@@ -242,7 +242,8 @@ def request_message(
         own = own_queries(plan)
         if own:
             parts.append(
-                "The person wrote these queries themselves; they are kept as they are. Write "
+                "The person wrote or ran these queries themselves; they are kept as they are. "
+                "Write "
                 "your own one query per database beside them:\n"
                 + "\n".join(f"- {q.database}: {q.query}" for q in own)
             )
@@ -391,7 +392,8 @@ def save_query_help(
     queries to take out; ``concepts``, when given, replace the plan's. The picked databases stay.
     ``results`` are ``(database, query, retrieved, searched_on)``: what running that query on the
     database's own site gave, recorded by ``by`` (#1047), after the other edits; a query with a
-    result is kept when the agent drafts again.
+    result is kept when the agent drafts again. A date needs a count, and may not be in the
+    future. Changing a query's text makes it a new search: its recorded result is cleared.
 
     Raises:
         ApprovalError: ``by`` is not a person's id.
@@ -459,7 +461,11 @@ def save_query_help(
                 edited[index] = _persons(database, query, f"Edited by {by}.", by)
     for database, query, retrieved, searched_on in results:
         index = position(database, query, "record results for")
-        recorded = retrieved is not None or searched_on is not None
+        if retrieved is None and searched_on is not None:
+            raise QueryPlanError(f"{database}: give the records retrieved with the date")
+        if searched_on is not None and searched_on > date.today() + timedelta(days=1):
+            raise QueryPlanError(f"{database}: the search date {searched_on} is in the future")
+        recorded = retrieved is not None
         try:  # validated, so a count out of range is refused with the reason
             edited[index] = PlannedQuery.model_validate(
                 {

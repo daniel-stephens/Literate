@@ -66,6 +66,7 @@ from literate.core.model_check import MODEL_CHECK_AGENT
 from literate.core.models import CostRecord, Decision
 from literate.core.overturns import GUIDE_AGENT
 from literate.core.prisma import prisma_2020, uses_prisma_2020
+from literate.core.recorded import recorded_searches
 from literate.core.store import DocumentKind, UnknownRecordError
 from literate.core.store_api import Store
 from literate.core.studies import studies
@@ -219,8 +220,24 @@ def _search(doc: _Doc, store: Store) -> None:
     uploads = len(
         {e.data.get("paper_id") for e in store.read("events") if e.kind == "ingest.done"} - {None}
     )
-    if not imports and not searches:
-        doc.add("No database search was recorded: not run.", "")
+    recorded, unreadable = recorded_searches(store)
+    if not imports and not searches and not recorded:
+        doc.add(
+            "No database search was recorded"
+            + (f" (the latest query plan could not be read: {unreadable})." if unreadable else "."),
+            "",
+        )
+    if recorded:
+        doc.add(
+            "The queries were drafted with the query agent and run by the person on each "
+            "database's own site; the person recorded the records each retrieved:"
+        )
+    for i, ran in enumerate(recorded, 1):
+        src = f"../searches/help.v{ran.version:03d}.yaml"
+        when = "an unrecorded date" if ran.searched_on is None else ran.searched_on.isoformat()
+        hits = doc.n(ran.retrieved, src, f"recorded.{i}.records")
+        query = " ".join(ran.query.split())
+        doc.add(f"- {ran.database}, searched on {when}: {hits} records. Query: {_code(query)}.")
     for r in imports:
         src = f"../searches/{r.run_id}.json"
         when = (

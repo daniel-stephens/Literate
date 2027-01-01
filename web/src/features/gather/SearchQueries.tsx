@@ -379,7 +379,8 @@ function AboutQuery({
           {copied}
         </span>
       </div>
-      <QueryResult query={query} name={name} record={record} wait={recordWait} />
+      {/* keyed on what is saved: a result someone else recorded resets the fields (#1048 R1-6) */}
+      <QueryResult key={`${query.retrieved ?? ""}:${query.searched_on ?? ""}`} query={query} name={name} record={record} wait={recordWait} />
       {database && (
         <>
           <p className="hint">

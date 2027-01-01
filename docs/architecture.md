@@ -1585,7 +1585,11 @@ machine. `POST /projects/{slug}/query-help/run` starts it as a job (`gather.quer
 `gather.upload` only (#961). `GET /projects/{slug}/query-help` gives the databases and the latest
 plan at any time; `PUT /projects/{slug}/query-help` (`save_query_help`) saves a person's edits as
 the next version at once, each query they write marked as theirs, and answers 409 when its
-`base_version` is no longer the latest.
+`base_version` is no longer the latest. Its `results` record what running a query gave (#1047):
+`retrieved`, `searched_on` and `recorded_by` on the query, refused for a date without a count or a
+future date; a changed query text drops them. `own_queries` counts a query with a result as the
+person's, so a revision keeps it. `literate.core.recorded.recorded_searches(store)` reads them from
+the latest plan for `search_strategy`, `methods.md` and the PRISMA checklists.
 
 ## Citation export (`literate.export.citations`, H4-4 part 1)
 
@@ -2188,7 +2192,8 @@ selection and papers added. Uploads and deduplication are `identification`'s, so
 `prisma.json`. `search_strategy.md` is the appendix for the paper (queries in code fences longer
 than any backtick run in them); `search_strategy.csv` has its searches by row (one per database
 search, per plan whose file is missing, per snowball round with the papers it added
-and why its draft or runs could not be read, per citation source and direction, and one for uploads;
+and why its draft or runs could not be read, per citation source and direction, a `recorded` row per
+search the person ran on a database's own site with the records it retrieved (#1047), and one for uploads;
 concepts, the seed check, the results approver, the seed-paper, candidate, shown and selected
 counts, deduplication and the limits of the search stay in the Markdown), escaped with
 `csv_cell` through `tables.table`. Last (H4-8, `export/checklist.py`), `prisma_scr_checklist(store)` fills the 22

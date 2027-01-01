@@ -27,6 +27,7 @@ from literate.core.guide import guide_was_adopted
 from literate.core.models import Appraisal, ProjectMeta, SearchRun
 from literate.core.prisma import Prisma2020, prisma_2020
 from literate.core.protocol import Protocol, protocol_from_yaml
+from literate.core.recorded import RecordedSearch, recorded_searches
 from literate.core.reporting import REPORTING_UPDATED
 from literate.core.review_types import ReviewSettings
 from literate.core.store_api import Store
@@ -124,6 +125,8 @@ class _Facts(BaseModel):
     protocol: Protocol | None
     amendments: tuple[Amendment, ...]
     imports: tuple[SearchRun, ...]
+    recorded: tuple[RecordedSearch, ...] = ()
+    """Searches the person ran on each database's site, with the records retrieved (#1047)."""
     flow: Prisma2020
     screeners: dict[str, tuple[int, int, int, int]]
     """Per screening stage: (people's screen decisions, of them blind, adjudications, agent's)."""
@@ -187,6 +190,7 @@ def _facts(store: Store) -> _Facts:
         protocol=protocol,
         amendments=tuple(amendments(store)),
         imports=tuple(r for r in runs if r.kind == "import"),
+        recorded=recorded_searches(store)[0],
         flow=prisma_2020(store),
         screeners=screeners,
         unsure_went_on=sum(
@@ -263,6 +267,12 @@ def _sources(f: _Facts) -> _Filled:
         + ")"
         for r in f.imports
     ]
+    parts += [
+        f"{r.database} ("
+        + (f"searched {r.searched_on:%Y-%m-%d}" if r.searched_on else "date not recorded")
+        + f", {r.retrieved} records retrieved)"
+        for r in f.recorded
+    ]
     text = "Sources searched: " + "; ".join(parts) + "." if parts else ""
     flow = f.flow
     if flow.records_uploaded:
@@ -271,19 +281,28 @@ def _sources(f: _Facts) -> _Filled:
         text += f" Citation searching added {flow.records_from_citation_searching} records."
     if not text:
         return _yours("no search export has been imported and no paper was uploaded.")
-    dated = all(r.searched_on for r in f.imports)
+    dated = all(r.searched_on for r in f.imports) and all(r.searched_on for r in f.recorded)
     return ("reported" if parts and dated else "partly"), text.strip(), STRATEGY
 
 
 def _search(f: _Facts) -> _Filled:
-    if not f.imports:
-        return _yours("no search export has been imported, so no search strategy is on record.")
+    if not f.imports and not f.recorded:
+        return _yours("no search was imported or recorded, so no search strategy is on record.")
     full = [r for r in f.imports if r.query.strip() and r.searched_on]
-    text = (
-        f"The exact query, limits and filters of {len(f.imports)} imported search(es); "
-        f"{len(full)} with query and date."
-    )
-    return ("reported" if len(full) == len(f.imports) else "partly"), text, STRATEGY
+    dated = [r for r in f.recorded if r.searched_on]
+    said = []
+    if f.imports:
+        said.append(
+            f"The exact query, limits and filters of {len(f.imports)} imported search(es); "
+            f"{len(full)} with query and date."
+        )
+    if f.recorded:
+        said.append(
+            f"The exact query of {len(f.recorded)} search(es) run on the databases' own sites, "
+            f"with the records each retrieved; {len(dated)} with a date."
+        )
+    whole = len(full) == len(f.imports) and len(dated) == len(f.recorded)
+    return ("reported" if whole else "partly"), " ".join(said), STRATEGY
 
 
 def _selection(f: _Facts) -> _Filled:

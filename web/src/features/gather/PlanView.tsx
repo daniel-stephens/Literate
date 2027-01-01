@@ -226,6 +226,12 @@ export function PlanView({
               ) : (
                 <code className="query">{q.query}</code>
               )}
+              {editing && !gone && q.retrieved != null && drafts[i] !== undefined && drafts[i].trim() !== q.query.trim() && (
+                <p className="hint warn-text" role="status">
+                  This query has {q.retrieved} records retrieved recorded. A changed query is a new search: saving clears that
+                  result, and you record the new one once you have run it.
+                </p>
+              )}
               {q.rationale && <p className="hint">{q.rationale}</p>}
               {!editing && !gone && about?.(q, names[i])}
             </li>

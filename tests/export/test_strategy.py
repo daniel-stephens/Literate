@@ -460,8 +460,9 @@ def test_searches_the_person_ran_are_listed_with_the_records_they_retrieved(
         ("Web of Science", 120),
     ]
     md = search_strategy_md(strategy)
-    assert "| Scopus | `TITLE-ABS-KEY(sleep*)` | 2027-01-02 | 340 | dana |" in md
-    assert "| Web of Science | `TS=(sleep*)` | not recorded | 120 |" in md
+    assert "### Scopus" in md and "| Date of search | 2027-01-02 |" in md
+    assert "```\nTITLE-ABS-KEY(sleep*)\n```" in md and "| Recorded by | dana |" in md
+    assert "### Web of Science" in md and "| Date of search | not recorded |" in md
     assert "Records retrieved in all: 460." in md
     assert "No database search was recorded" not in md and "openalex" not in md.lower()
     csv = search_strategy_csv(strategy)

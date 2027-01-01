@@ -583,4 +583,26 @@ describe("recording what each query returned (#1047)", () => {
     expect(await screen.findByText(/retrieved on 2027-01-03/)).toBeInTheDocument();
     expect(screen.queryByRole("spinbutton")).toBeNull();
   });
+
+  it("shows a result someone else recorded instead of offering to clear it (#1048 R1-6)", async () => {
+    let reads = 0;
+    const calls = server({ [GET]: () => ({ data: (reads += 1) === 1 ? ran(null) : ran(340, "2027-01-02") }) });
+    const { rerender } = show();
+    await screen.findByRole("spinbutton", { name: "Records retrieved by the Scopus query" });
+    // the same panel reads the plan again (its revision moves), as after another person's save
+    rerender(<SearchQueries slug="demo" person="dana" checkpoint="gather.upload " onChanged={() => {}} />);
+    await waitFor(() => expect(screen.getByRole("spinbutton", { name: "Records retrieved by the Scopus query" })).toHaveValue(340));
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  it("warns that changing a query with a result clears it (#1048 R1-4)", async () => {
+    server({ [GET]: () => ({ data: ran(340, "2027-01-02") }) });
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the Scopus query" }));
+    const box = screen.getByRole("textbox", { name: "Scopus query" });
+    expect(screen.queryByText(/saving clears that/)).toBeNull(); // not changed yet
+    await userEvent.type(box, " AND rats");
+    expect(screen.getByText(/This query has 340 records retrieved recorded/)).toBeInTheDocument();
+  });
 });

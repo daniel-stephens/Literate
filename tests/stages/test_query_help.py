@@ -475,3 +475,26 @@ def test_a_result_is_cleared_and_a_bad_one_is_refused(flow: ProjectFlow) -> None
     with pytest.raises(QueryPlanError, match="google_scholar"):
         save_query_help(flow, 3, HUMAN, results=[("google_scholar", scholar, -1, None)])
     assert latest_help(flow.store)[0] == 3  # type: ignore[index]  # nothing written
+
+
+def test_a_date_needs_a_count_may_not_be_in_the_future_and_a_changed_query_drops_its_result(
+    flow: ProjectFlow,
+) -> None:
+    """#1048 R1-4, R1-5, R1-8."""
+    from datetime import date, timedelta
+
+    from literate.stages.query_help import save_query_help
+
+    _saved(flow)
+    scholar = '"sleep loss" memory'
+    with pytest.raises(QueryPlanError, match="records retrieved with the date"):
+        save_query_help(flow, 1, HUMAN, results=[("google_scholar", scholar, None, date.today())])
+    later = date.today() + timedelta(days=5)
+    with pytest.raises(QueryPlanError, match="in the future"):
+        save_query_help(flow, 1, HUMAN, results=[("google_scholar", scholar, 9, later)])
+    save_query_help(flow, 1, HUMAN, results=[("google_scholar", scholar, 9, date.today())])
+    _, changed = save_query_help(
+        flow, 2, HUMAN, queries=[("google_scholar", '"sleep loss" recall', scholar, False)]
+    )
+    now = next(q for q in changed.queries if q.database == "google_scholar")
+    assert (now.query, now.retrieved, now.searched_on) == ('"sleep loss" recall', None, None)
