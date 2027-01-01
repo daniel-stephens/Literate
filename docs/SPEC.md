@@ -182,7 +182,9 @@ connectors out, and `GET /config`'s `connectors` is an empty list until then too
 never as a checkpoint, the query agent drafts from the adopted protocol the concept blocks (keywords
 and synonyms per concept), the perspectives the queries leave out, and one query per database the
 person picks, in that database's own syntax. No database is called and no query is checked here: the
-person runs each query, exports the results and adds the file with "Import a database export". The
+person runs each query on the database's own site, records under it how many records it returned,
+imports the export where the database gives one ("Import results"; a search both recorded and
+imported is reported once) and uploads the PDFs found. The
 databases on offer, with each one's label, syntax notes, field tags and export notes, are
 `literate.core.databases.DATABASES`, including ones with no connector (Web of Science, Google Scholar).
 A plan is a `QueryPlan` (each query's `check` null) with `databases` (the picks) and `by`, kept as

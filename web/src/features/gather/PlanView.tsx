@@ -213,6 +213,12 @@ export function PlanView({
                     Removed when you save. Keep it
                   </button>
                 )}
+                {gone && q.retrieved != null && (
+                  <span className="hint warn-text" role="status">
+                    It has {q.retrieved} records retrieved recorded: removing it takes that search out of the search strategy and the
+                    methods.
+                  </span>
+                )}
               </div>
               {editing && !gone ? (
                 <textarea

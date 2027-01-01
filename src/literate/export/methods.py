@@ -221,6 +221,14 @@ def _search(doc: _Doc, store: Store) -> None:
         {e.data.get("paper_id") for e in store.read("events") if e.kind == "ingest.done"} - {None}
     )
     recorded, unreadable = recorded_searches(store)
+    # an import line reports a search that was also imported, with the recorded count when it
+    # differs from the records in the file (#1051)
+    hit_count = {
+        (r.database.strip().lower(), " ".join(r.query.split())): r.retrieved
+        for r in recorded
+        if r.imported and r.retrieved != r.import_records
+    }
+    recorded = tuple(r for r in recorded if not r.imported)
     if not imports and not searches and not recorded:
         doc.add(
             "No database search was recorded"
@@ -229,8 +237,9 @@ def _search(doc: _Doc, store: Store) -> None:
         )
     if recorded:
         doc.add(
-            "The queries were drafted with the query agent and run by the person on each "
-            "database's own site; the person recorded the records each retrieved:"
+            "The person ran these queries on each database's own site and recorded the records "
+            "each retrieved:",
+            "",
         )
     for i, ran in enumerate(recorded, 1):
         src = f"../searches/help.v{ran.version:03d}.yaml"
@@ -251,7 +260,11 @@ def _search(doc: _Doc, store: Store) -> None:
             else doc.n(r.records_in_file, src, f"search.{r.run_id}.records")
         )
         parts = [f"- {r.database}" + (f" via {r.platform}" if r.platform else "")]
-        parts.append(f", searched on {when}: {held} records. Query: {_code(r.query)}.")
+        parts.append(f", searched on {when}: {held} records")
+        reported = hit_count.get((r.database.strip().lower(), " ".join(r.query.split())))
+        if reported is not None:
+            parts.append(f" in the export; the database reported {reported} records retrieved")
+        parts.append(f". Query: {_code(r.query)}.")
         if r.limits:
             parts.append(f" Limits: {_code(r.limits)}.")
         if r.filters:

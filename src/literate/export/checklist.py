@@ -277,17 +277,20 @@ def _sources(f: _Facts) -> _Filled:
         parts.append(f"Citation searching added {cited} records (its lookups could not be read).")
     if f.strategy.recorded:
         names = ", ".join(
-            f"{r.database} ({r.searched_on.isoformat() if r.searched_on else 'date not recorded'})"
+            f"{r.database} ({r.search_date.isoformat() if r.search_date else 'date not recorded'})"
             for r in f.strategy.recorded
         )
         parts.append(f"Databases searched on their own sites: {names}.")
+    if f.strategy.recorded_unreadable:
+        parts.append(f"The latest query plan could not be read: {f.strategy.recorded_unreadable}.")
     uploads = f.strategy.identification.records_from_uploads
     if uploads:
         parts.append(f"Papers uploaded by hand: {uploads}.")
     lost = _lost(f)
     if not parts and not lost:
         return _yours("no search results have been approved and merged, and no paper was uploaded.")
-    status: Status = "partly" if lost else "reported"
+    undated = any(r.search_date is None for r in f.strategy.recorded)
+    status: Status = "partly" if lost or undated or f.strategy.recorded_unreadable else "reported"
     return status, " ".join([*parts, *lost]), ["search_strategy.md", "search_strategy.csv"]
 
 
@@ -296,20 +299,30 @@ def _search(f: _Facts) -> _Filled:
     ran = [s for s in searches if s.status == "ok"]
     lost = _lost(f)
     files = ["search_strategy.md", "search_strategy.csv"]
-    recorded = f.strategy.recorded
-    if recorded and not searches:  # searches the person ran and recorded (#1047)
-        text = f"The exact query of each of {len(recorded)} database searches, run on the "
-        text += "databases' own sites, with the date and the records each retrieved."
-        dated = all(r.searched_on for r in recorded)
-        return ("reported" if dated and not lost else "partly"), " ".join([text, *lost]), files
-    if not ran:
+    recorded = f.strategy.recorded  # searches the person ran and recorded (#1047, #1051)
+    said: list[str] = []
+    whole = not lost
+    if ran or (searches and recorded):
+        said.append(
+            f"The exact query for each of {len(searches)} planned database searches"
+            f" ({len(ran)} ran), with dates, limits and counts."
+        )
+        whole = whole and len(ran) == len(searches)
+    if recorded:
+        dated = sum(1 for r in recorded if r.search_date)  # an import's date counts (#1051)
+        said.append(
+            f"The exact query of each of {len(recorded)} database searches run on the "
+            f"databases' own sites, with the records each retrieved; {dated} with a date."
+        )
+        whole = whole and dated == len(recorded)
+    if f.strategy.recorded_unreadable:
+        said.append(f"The latest query plan could not be read: {f.strategy.recorded_unreadable}.")
+        whole = False
+    if not said:
         if lost:
             return "partly", " ".join(lost), files
         return _yours("no search results have been approved and merged yet.")
-    status: Status = "reported" if len(ran) == len(searches) and not lost else "partly"
-    text = f"The exact query for each of {len(searches)} planned database searches"
-    text += f" ({len(ran)} ran), with dates, limits and counts."
-    return status, " ".join([text, *lost]), files
+    return ("reported" if whole else "partly"), " ".join([*said, *lost]), files
 
 
 def _selection(f: _Facts) -> _Filled:
