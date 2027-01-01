@@ -246,6 +246,8 @@ def check_with_key(
     base_url: str | None,
     key: str | None,
     transport: httpx2.BaseTransport | None = None,
+    *,
+    tools: bool = True,
 ) -> dict[str, Any]:
     """Whether a person's own model connection answers with its own key (#1043).
 
@@ -264,9 +266,47 @@ def check_with_key(
         return _list_models("openai", f"{OPENAI_BASE_URL}/models", headers, model, transport, None)
     url = (base_url or "").rstrip("/")
     result = _list_models("local", f"{url}/models", headers, model, transport, url)
-    if result["active"]:
+    if result["active"] and tools:
         result["tools"] = _ollama_tools(url, model, transport)
     return result
+
+
+NOT_CHAT = (
+    "embedding",
+    "tts",
+    "whisper",
+    "dall-e",
+    "moderation",
+    "audio",
+    "realtime",
+    "transcribe",
+    "image",
+    "search",
+    "babbage",
+    "davinci",
+    "computer-use",
+    "sora",
+)
+"""Parts of an OpenAI model name that mark a model no Literate agent can chat with (#1054)."""
+
+
+def list_models_with_key(
+    kind: str,
+    base_url: str | None,
+    key: str | None,
+    transport: httpx2.BaseTransport | None = None,
+) -> dict[str, Any]:
+    """The models a person's key can use, for the connection form's dropdown (#1054).
+
+    ``{"active", "reason", "models"}``: like :func:`check_with_key`, it asks the provider for its
+    model list (no tokens are spent) and never answers the key. OpenAI's list leaves out models
+    that cannot chat (:data:`NOT_CHAT`); other providers' lists are as they come. At most 200.
+    """
+    answer = check_with_key(kind, "", base_url, key, transport, tools=False)
+    models = [str(m) for m in answer.get("models") or []]
+    if kind == "openai":
+        models = [m for m in models if not any(part in m.lower() for part in NOT_CHAT)]
+    return {"active": bool(answer["active"]), "reason": answer.get("reason"), "models": models}
 
 
 def _ollama_tools(url: str, model: str, transport: httpx2.BaseTransport | None) -> bool | None:

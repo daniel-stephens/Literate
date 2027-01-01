@@ -406,3 +406,69 @@ def test_a_key_that_cannot_be_sent_is_said_not_a_server_error(
     answer = client.post(f"connections/{made['id']}/check")
     assert answer.status_code == 200
     assert "cannot be sent" in answer.json()["reason"] and not answer.json()["active"]
+
+
+def _catalogue(seen: list[httpx2.Request], status: int = 200) -> httpx2.MockTransport:
+    """An OpenAI-like provider listing chat models and some that cannot chat."""
+    ids = ["gpt-4.1", "gpt-4.1-mini", "text-embedding-3-small", "tts-1", "whisper-1", "dall-e-3"]
+    ids += ["omni-moderation-latest", "gpt-4o-realtime-preview", "gpt-4o-transcribe"]
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(status, json={"data": [{"id": i} for i in ids]})
+
+    return httpx2.MockTransport(handle)
+
+
+def test_a_typed_key_lists_the_models_it_can_chat_with_and_is_never_answered(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1054: OpenAI's list without embeddings, speech, images or moderation; nothing saved."""
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _catalogue(seen))
+    answer = client.post("connections/models", json={"kind": "openai", "api_key": KEY})
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {"active": True, "reason": None, "models": ["gpt-4.1", "gpt-4.1-mini"]}
+    assert KEY not in answer.text
+    assert seen[0].headers["Authorization"] == f"Bearer {KEY}"
+    assert client.get("connections").json() == []  # listing saves nothing
+
+
+def test_the_saved_key_of_ones_own_connection_lists_its_models(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    claude = {"name": "Lab Claude", "kind": "anthropic", "model": "gpt-4.1", "api_key": KEY}
+    made = _create(client, claude)
+    body = {"kind": "anthropic", "connection_id": made["id"]}
+    answer = client.post("connections/models", json=body)
+    assert answer.json()["models"] == ["gpt-4.1", "llama3.1"]  # not filtered: not OpenAI
+    assert seen[0].headers["x-api-key"] == KEY and KEY not in answer.text
+    assert client.as_user("ben").post("connections/models", json=body).status_code == 404
+    assert len(seen) == 1  # another person's connection never reached the provider
+
+
+def test_listing_models_refuses_a_blocked_address_no_key_and_says_a_refusal(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    blocked = {"kind": "openai-compatible", "base_url": "https://sneaky.example.org/v1"}
+    refused = client.post("connections/models", json=blocked)
+    assert refused.status_code == 422 and "link-local" in refused.json()["detail"]
+    no_key = client.post("connections/models", json={"kind": "openai"})
+    assert no_key.status_code == 422 and "needs an API key" in no_key.json()["detail"]
+    no_url = client.post("connections/models", json={"kind": "openai-compatible"})
+    assert no_url.status_code == 422
+    assert seen == []
+    local = {"kind": "openai-compatible", "base_url": "http://localhost:11434/v1"}
+    assert client.post("connections/models", json=local).json()["models"] == [
+        "gpt-4.1",
+        "llama3.1",
+    ]
+    assert not any(r.url.path.endswith("/api/show") for r in seen)  # no tools question here
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _catalogue([], status=401))
+    result = client.post("connections/models", json={"kind": "openai", "api_key": KEY}).json()
+    assert result["active"] is False and "refused the key" in result["reason"]
+    assert result["models"] == []

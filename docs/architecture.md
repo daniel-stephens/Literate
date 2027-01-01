@@ -1009,7 +1009,12 @@ without the secret is refused with 422. On update the key changes only when one 
 removes it). `POST /api/connections/{id}/check` (#1043) tests the owner's connection: its
 address is checked again, its key decrypted, and the provider asked for its model list with that
 key (as `POST /config/llm/check` does with the server's), so it spends no tokens; the answer is
-the same `LlmCheck` and never holds the key.
+the same `LlmCheck` and never holds the key. `POST /api/connections/models` (#1054) lists the models
+for the form's dropdown. It takes `kind`, `base_url`, and a typed `api_key` or the
+`connection_id` of one of the person's own connections whose saved key is used (404 for another
+person's). The address is checked as saving checks it. `config.list_models_with_key` answers
+`{active, reason, models}`, at most 200, with OpenAI's non-chat models (`NOT_CHAT`) left out. The
+route is registered before `/connections/{connection_id}`, which would otherwise take `models` as an id.
 
 A review's `config.yaml` names one by id (`connection`). Only an owner of the project may name a
 connection, and only one of their own (`routes.config.may_name`, 403/422); a reviewer saving the

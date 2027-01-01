@@ -24,6 +24,9 @@ const LAB: ModelConnection = {
 
 /** The connections tested (their check URLs), and what the provider answers a test (#1043). */
 let checked: string[] = [];
+/** What each model-list request sent, and the provider's list (#1054). */
+let listed: Record<string, unknown>[] = [];
+let catalogue: { active: boolean; reason: string | null; models: string[] } = { active: true, reason: null, models: ["gpt-4.1", "gpt-4.1-mini"] };
 let provider: LlmCheck = { runtime: "openai", active: true, reason: null, model: "gpt-4.1", model_listed: true, models: ["gpt-4.1"], base_url: null, ms: 85, tools: null };
 
 /** A server keeping a person's connections; it refuses an openai-compatible one without an
@@ -40,6 +43,10 @@ function serve(start: ModelConnection[] = []) {
       if (url === "/api/projects") return reply(200, { projects: [] });
       if (!url.startsWith("/api/connections")) return reply(404, { detail: "not in this test" });
       if (method === "GET") return reply(200, rows);
+      if (url === "/api/connections/models") {
+        listed.push(body ?? {});
+        return reply(200, catalogue);
+      }
       if (url.endsWith("/check")) {
         checked.push(url);
         return reply(200, provider);
@@ -84,6 +91,8 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/");
   checked = [];
   provider = CONNECTED;
+  listed = [];
+  catalogue = { active: true, reason: null, models: ["gpt-4.1", "gpt-4.1-mini"] };
 });
 
 afterEach(() => {
@@ -134,9 +143,10 @@ describe("Model connections", () => {
     const key = within(dialog).getByLabelText("API key");
     expect(key).toHaveValue("");
     expect(key).toHaveAttribute("placeholder", "Saved (key ending 2e1b): leave empty to keep it");
-    const model = within(dialog).getByLabelText("Model");
-    await userEvent.clear(model);
-    await userEvent.type(model, "gpt-4.1-mini");
+    // its saved key lists the models at once: the model is a pick (#1054)
+    const model = await within(dialog).findByRole("combobox", { name: "Model" });
+    expect(listed).toEqual([{ kind: "openai", connection_id: 1 }]);
+    await userEvent.selectOptions(model, "gpt-4.1-mini");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await within(dialog).findByText(/gpt-4.1-mini/);
     expect(writes[0].method).toBe("PUT");
@@ -254,5 +264,57 @@ describe("Model connections", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(within(dialog).queryByText(/timed out/)).toBeNull();
     expect(within(dialog).getByText(/Connected in 85 ms/)).toBeInTheDocument();
+  });
+
+  describe("the models a key can use (#1054)", () => {
+    it("lists them once a key is typed, as a dropdown, and saves the pick", async () => {
+      const writes = serve();
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add a connection" }));
+      await userEvent.type(within(dialog).getByLabelText("Name"), "Lab OpenAI");
+      expect(within(dialog).getByRole("button", { name: "Show the models" })).toBeDisabled(); // no key yet
+      await userEvent.type(within(dialog).getByLabelText("API key"), KEY);
+      await userEvent.tab(); // leaving the key asks the provider
+      const model = await within(dialog).findByRole("combobox", { name: "Model" });
+      expect(listed).toEqual([{ kind: "openai", base_url: null, api_key: KEY, connection_id: null }]);
+      expect(within(model).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a model", "gpt-4.1", "gpt-4.1-mini", "Type another model…"]);
+      await userEvent.selectOptions(model, "gpt-4.1-mini");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+      await within(dialog).findByText("Lab OpenAI");
+      expect(writes[0].body).toMatchObject({ model: "gpt-4.1-mini", api_key: KEY });
+      expect(dialog.textContent).not.toContain(KEY);
+    });
+
+    it("keeps a saved model the list does not hold, and still takes a typed name", async () => {
+      const writes = serve([{ ...LAB, model: "ft:gpt-4.1:lab" }]);
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      await userEvent.click(await within(dialog).findByRole("button", { name: "Edit Lab OpenAI" }));
+      const model = await within(dialog).findByRole("combobox", { name: "Model" });
+      expect(model).toHaveValue("ft:gpt-4.1:lab");
+      expect(within(model).getByRole("option", { name: "ft:gpt-4.1:lab (not in the provider's list)" })).toBeInTheDocument();
+      await userEvent.selectOptions(model, "Type another model…");
+      const typed = within(dialog).getByRole("textbox", { name: "Model" });
+      await userEvent.clear(typed);
+      await userEvent.type(typed, "gpt-5-preview");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      await within(dialog).findByText(/gpt-5-preview/);
+      expect(writes[0].body).toMatchObject({ model: "gpt-5-preview" });
+    });
+
+    it("says why the models could not be listed and leaves the name to type", async () => {
+      catalogue = { active: false, reason: "the provider refused the key (HTTP 401)", models: [] };
+      serve();
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add a connection" }));
+      await userEvent.selectOptions(within(dialog).getByLabelText("Provider"), "anthropic");
+      await userEvent.type(within(dialog).getByLabelText("API key"), KEY);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Show the models" }));
+      expect(await within(dialog).findByText("Could not list the models: the provider refused the key (HTTP 401)")).toBeInTheDocument();
+      expect(within(dialog).getByRole("textbox", { name: "Model" })).toBeInTheDocument();
+      expect(listed[0]).toMatchObject({ kind: "anthropic" });
+    });
   });
 });
