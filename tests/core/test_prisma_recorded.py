@@ -7,8 +7,8 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from literate.core.flow import ProjectFlow
-from literate.core.models import Event, PaperRecord
+from literate.core.flow import PAPERS_MERGED, ProjectFlow
+from literate.core.models import Event, PaperRecord, SearchRun
 from literate.core.prisma import prisma, prisma_2020, render_prisma
 from literate.core.queryplan import QUERY_HELP_KIND, Concept, PlannedQuery, QueryPlan, plan_to_yaml
 from tests.core.test_prisma_2020 import PROTOCOL
@@ -20,9 +20,43 @@ PAPERS = (
 )
 
 
-def _review(tmp_path: Path, review_type: str, recorded: tuple[int, ...] = (340, 60)) -> ProjectFlow:
+def _review(
+    tmp_path: Path,
+    review_type: str,
+    recorded: tuple[int, ...] = (340, 60),
+    imported: int = 0,
+    matched_upload: bool = False,
+) -> ProjectFlow:
+    """Three uploads, one paper from citation searching, and a recorded search per number in
+    ``recorded``. ``imported`` new papers come from a PubMed export imported as well; with
+    ``matched_upload`` one more of its records matched the upload ``u-0``."""
     flow = ProjectFlow.create(tmp_path / review_type, "rec", "Recorded", review_type)
-    _to_filter(flow, PROTOCOL, start=False, papers=PAPERS)
+    papers = (
+        *PAPERS,
+        *(
+            PaperRecord(id=f"d-{n}", title=f"Imported {n}", found_via="import:imp-1")
+            for n in range(imported)
+        ),
+    )
+    _to_filter(flow, PROTOCOL, start=False, papers=papers)
+    if imported or matched_upload:
+        run = SearchRun(
+            run_id="imp-1",
+            database="PubMed",
+            query="llm",
+            kind="import",
+            source_type="database",
+            records_in_file=imported + matched_upload,
+        )
+        flow.store.write_search_run(run)
+        merged = {
+            "import_run_id": "imp-1",
+            "identified": imported + matched_upload,
+            "duplicates": int(matched_upload),
+            "added": imported,
+            "merges": [["r-u", "u-0"]] if matched_upload else [],
+        }
+        flow.store.append("events", Event(kind=PAPERS_MERGED, data=merged))
     for n in range(3):
         flow.store.append("events", Event(kind="ingest.done", data={"paper_id": f"u-{n}"}))
     databases = ("scopus", "web_of_science")
@@ -117,10 +151,31 @@ def test_more_uploads_than_recorded_is_explained_under_the_diagram(tmp_path: Pat
 
 
 def test_the_reported_identification_carries_the_prisma_2020_gap(tmp_path: Path) -> None:
-    """#1058 R1-3: the texts read the same gap as the diagram."""
+    """#1058 R1-3, R2-2: the texts read the diagram's gap, not the one-phase count's, which
+    differ once an import matched an upload."""
     from literate.core.prisma import reported_identification
 
-    store = _review(tmp_path, "systematic").store
-    assert reported_identification(store).excluded_before_upload == (
-        prisma_2020(store).excluded_before_upload
-    )
+    store = _review(tmp_path, "systematic", matched_upload=True).store
+    gap = prisma_2020(store).excluded_before_upload
+    assert (
+        gap != prisma(store).identification.excluded_before_upload
+    )  # the fixture tells them apart
+    assert reported_identification(store).excluded_before_upload == gap
+
+
+def test_an_import_of_another_database_does_not_count_as_uploads(tmp_path: Path) -> None:
+    """#1058 R2-1: three recorded, three uploaded, five from another database's export: no note;
+    two recorded: the note gives the three uploads, not the eight papers of the column."""
+    even = render_prisma(prisma_2020(_review(tmp_path, "systematic", (3,), imported=5).store))
+    assert "More papers were uploaded" not in even
+    more = prisma_2020(_review(tmp_path / "more", "systematic", (2,), imported=5).store)
+    text = render_prisma(more)
+    assert "More papers were uploaded (3) than the recorded searches retrieved (2)" in text
+
+
+def test_the_one_phase_flow_explains_more_uploads_than_recorded(tmp_path: Path) -> None:
+    """#1058 R2-3: the scoping flow says it too."""
+    text = render_prisma(prisma(_review(tmp_path, "scoping", recorded=(1, 1)).store))
+    assert "More papers were uploaded (3) than the recorded searches retrieved (2)" in text
+    plain = render_prisma(prisma(_review(tmp_path / "p", "scoping").store))
+    assert "More papers were uploaded" not in plain

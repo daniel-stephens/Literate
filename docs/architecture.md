@@ -2176,7 +2176,8 @@ and to the uploads. In PRISMA 2020 (`records_from_recorded_searches`,
 `uploads_from_recorded_searches`, `excluded_before_upload`), the Databases line includes the
 recorded records, the gap joins the records removed before screening, and uploads count in the
 databases column, not under other methods. `recorded_sentence` gives the report's Methods, the
-PRISMA-ScR item and the appendix the same counts.
+PRISMA-ScR item and `literate prisma` the same counts, and the appendix adds two rows to its
+table.
 Its checklist (`export/prisma2020.py`, H8-7b) is PRISMA 2020's 27 items and sub-items (42 rows,
 named by section and topic, not the checklist's wording), written to `prisma_2020_checklist.md`
 and `.csv` instead of the PRISMA-ScR files when the bundle's `reporting_checklist` is

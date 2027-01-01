@@ -347,6 +347,16 @@ def render_prisma(counts: Prisma | Prisma2020) -> str:
             if ident.missing_plans
             else []
         ),
+        *(
+            ["", note]
+            if ident.recorded
+            and (
+                note := _more_uploaded(
+                    sum(r.records for r in ident.recorded), ident.records_from_uploads
+                )
+            )
+            else []
+        ),
     ]
     return "\n".join(lines) + "\n"
 
@@ -741,16 +751,13 @@ def render_prisma_2020(counts: Prisma2020) -> str:
             else []
         ),
         *(
-            [
-                f"More papers were uploaded ({counts.databases_and_registers.records_identified}) "
-                f"than the recorded searches retrieved ({counts.records_from_recorded_searches}): "
-                "some were found another way, so no record is counted as excluded before upload.",
-                "",
-            ]
+            [note, ""]
             if counts.uploads_from_recorded_searches
-            and counts.excluded_before_upload == 0
-            and counts.records_from_recorded_searches
-            < counts.databases_and_registers.records_identified
+            and (
+                note := _more_uploaded(
+                    counts.records_from_recorded_searches, counts.records_uploaded
+                )
+            )
             else []
         ),
         (
@@ -814,4 +821,16 @@ def recorded_sentence(ident: Identification) -> str:
         f"Searched on the databases' own sites: {total} records retrieved ({each}), of which "
         f"{ident.excluded_before_upload} were excluded before upload (screened on the database "
         "site); the papers found were uploaded."
+    )
+
+
+def _more_uploaded(recorded: int, uploaded: int) -> str:
+    """The sentence under a diagram whose uploads outnumber the recorded searches' records
+    (#1056): ``""`` unless they do."""
+    if uploaded <= recorded:
+        return ""
+    return (
+        f"More papers were uploaded ({uploaded}) than the recorded searches retrieved "
+        f"({recorded}): some were found another way, so no record is counted as excluded before "
+        "upload."
     )
