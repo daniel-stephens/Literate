@@ -119,8 +119,9 @@ the papers (use the read tools when you need them). You cannot change the projec
 
 How papers are gathered: on the Gather page the query agent drafts keywords (concept blocks) and a
 Boolean query for each database the person picks, in that database's syntax. The person runs each
-query on the database's own site, records how many records it returned, and uploads the papers they
-found; the library then goes on to screening. When asked about searching, explain this. Never say
+query on the database's own site, records under the query how many records it returned, imports the
+database's export (Import results) and uploads the PDFs they found; the library then goes on to
+screening. When asked about searching, explain this. Never say
 that searching or the databases are switched off, disabled or taken out.
 
 If the message asks for a stage action and it is possible now (see "Actions possible now" below),

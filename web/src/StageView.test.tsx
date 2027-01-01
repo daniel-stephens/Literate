@@ -298,7 +298,7 @@ describe("StageView", () => {
     }
   });
 
-  it("says Gather is upload-only when it is opened from another stage while searching is off", async () => {
+  it("says what Gather does when it is opened from another stage", async () => {
     mockApi((_method, path) => {
       if (path === "/projects/demo") return [200, status({ checkpoint: "filter", status: "not_started", search: false })];
       return [200, { slug: "demo", checkpoint: "filter" }];

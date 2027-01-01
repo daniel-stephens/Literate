@@ -391,5 +391,5 @@ def test_the_chat_explains_gathering_as_query_help_and_never_as_search_switched_
     from literate.stages.chat import SYSTEM_PROMPT
 
     assert "Boolean query for each database" in SYSTEM_PROMPT
-    assert "records it returned" in SYSTEM_PROMPT
+    assert "records under the query" in SYSTEM_PROMPT and "(Import results)" in SYSTEM_PROMPT
     assert "Never say" in SYSTEM_PROMPT and "switched off" in SYSTEM_PROMPT

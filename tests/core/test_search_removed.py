@@ -64,7 +64,7 @@ def test_approving_upload_skips_search_and_snowball(flow: ProjectFlow) -> None:
 
 def test_the_reason_tells_the_person_what_to_do_instead() -> None:
     assert "query help" in SEARCH_REMOVED and "switched off" not in SEARCH_REMOVED
-    assert "adds the papers found at gather.upload" in SEARCH_REMOVED
+    assert "imports its export" in SEARCH_REMOVED and "gather.upload" in SEARCH_REMOVED
 
 
 def test_an_empty_library_is_refused_at_the_approval(flow: ProjectFlow) -> None:

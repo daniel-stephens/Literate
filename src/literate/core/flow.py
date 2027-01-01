@@ -88,7 +88,7 @@ SEARCH_CHECKPOINT = "gather.search"
 project stored before then may hold its query plans, runs and approved results."""
 SEARCH_REMOVED = (
     "the person searches the databases: query help drafts each database's query, the person runs "
-    "it on the database's own site and adds the papers found at gather.upload"
+    "it on the database's own site, imports its export and adds the papers found at gather.upload"
 )
 """Why ``gather.search`` and ``gather.snowball`` never run and are closed as skipped (#973, the
 owner's request of 2026-12-28)."""

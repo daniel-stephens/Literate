@@ -1,6 +1,7 @@
-// The Gather stage (SPEC §3.8): papers come in by upload only (#973, #974, #1005). Gather is the
-// Upload step: a bar with the one decision (move on to screening, or go back) above the Search
-// queries panel, whose results can be imported, and the library as a full-width table. Gather has no
+// The Gather stage (SPEC §3.8): the agent helps build the searches, the person runs them and brings
+// the papers in (#1046). First the Search queries panel, whose results can be imported; then the
+// Upload bar with the one decision (move on to screening, or go back); then the library as a
+// full-width table. Gather has no
 // decision dock: Next approves the library.
 import { Held, useCanAct } from "../../access";
 import { useContext, useState } from "react";

@@ -80,7 +80,10 @@ describe("Gather page", () => {
     await openGather();
     expect(await screen.findByRole("heading", { name: /^Upload/ })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Your library" })).toBeInTheDocument();
-    expect(await screen.findByRole("region", { name: "Search queries" })).toBeInTheDocument();
+    const queries = await screen.findByRole("region", { name: "Search queries" });
+    // the searches come first, then the upload of what they found (#1046)
+    const upload = screen.getByRole("heading", { name: /^Upload/ });
+    expect(queries.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("button", { name: /Next: screen the papers/ })).toBeInTheDocument();
     expect(document.querySelector("ol.gather")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Search" })).not.toBeInTheDocument();
@@ -395,7 +398,7 @@ describe("Gather page", () => {
   });
 });
 
-describe("Gather page with searching switched off (H2-16b)", () => {
+describe("Gather page of a review stopped at an old search step (H2-16b)", () => {
   const off = (checkpoint: string, state: ProjectStatus["status"]): ProjectStatus => ({ ...status(checkpoint, state), search: false });
 
   it("offers no Next on an empty library: with searching off there would be nothing to screen", async () => {

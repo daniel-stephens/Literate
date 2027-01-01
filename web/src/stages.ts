@@ -236,7 +236,7 @@ function synthesisStep(status: ProjectStatus): NextStep {
 const LATER: Record<string, string> = {
   project: "The review's rules: who reviews, what a person must check, and the reporting checklist.",
   scoping: "You and the agent write the protocol: the review question, the questions to answer from each paper, and what to include or exclude.",
-  gather: "The agent drafts keywords and a Boolean query for each database you pick; you run them on each database's site, note how many records each returned, and upload the papers you found.",
+  gather: "The agent drafts keywords and a Boolean query for each database you pick; you run them on each database's site, record how many records each returned, import each export and upload the papers you found.",
   filter: "Each paper is included or excluded against the criteria you approved, with the criterion and the reason. The agent is checked against your own labels first.",
   review: "Each included paper is answered question by question, with a quote and a page number that are checked against the paper.",
   appraisal: "Each included study's quality is judged criterion by criterion with a published checklist; you confirm or override every judgement.",
@@ -361,7 +361,7 @@ function gatherStep(status: ProjectStatus): NextStep {
         }
       : {
           title: "Search the databases, then add your PDFs",
-          body: "Ask the agent for keywords and a query for each database under Search queries, run them on each database's site and note how many records each returned. Then upload the papers you found below.",
+          body: "Ask the agent for keywords and a query for each database under Search queries, run them on each database's site and record under each query how many records it returned. Then import each database's export and upload the PDFs you found below.",
           tone: "you",
         };
   }
