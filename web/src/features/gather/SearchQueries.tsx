@@ -422,10 +422,11 @@ function QueryResult({
 }) {
   const saved = query.retrieved ?? null;
   const [count, setCount] = useState(saved === null ? "" : String(saved));
-  const [on, setOn] = useState(query.searched_on ?? today());
+  // today only for a new result: a result saved without a date keeps none until one is given (#1051)
+  const [on, setOn] = useState(saved === null ? today() : (query.searched_on ?? ""));
   const number = count.trim() === "" ? null : Number(count);
   const valid = number === null || (Number.isInteger(number) && number >= 0);
-  const changed = number !== saved || (number !== null && on !== (query.searched_on ?? null));
+  const changed = number !== saved || (number !== null && (on || null) !== (query.searched_on ?? null));
   const recorded =
     saved !== null ? (
       <p className="hint">

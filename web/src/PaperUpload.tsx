@@ -300,7 +300,7 @@ interface WorkspaceProps extends Omit<UploadProps, "setError"> {
 }
 
 /**
- * The library as the whole Gather page, for when papers come in by upload only (H2-16): totals, a
+ * The library as the whole Gather page, where the papers found are uploaded (H2-16, #1046): totals, a
  * find box and Add PDFs on top, PDFs dropped anywhere on it are uploaded, and one table row per paper
  * (title, year, pages, whether its text was read), each opening the viewer.
  */

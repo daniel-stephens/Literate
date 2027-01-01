@@ -349,7 +349,7 @@ function reviewStep(status: ProjectStatus): NextStep {
 function gatherStep(status: ProjectStatus): NextStep {
   const { checkpoint } = status;
   const awaiting = status.status === "awaiting_review";
-  // papers come in by upload only (#973, #974): a review left at a search or snowball step by an
+  // the search and snowball steps are gone (#973, #974): a review left at a search or snowball step by an
   // older server goes back to Upload
   if (checkpoint === "gather.upload") {
     // an empty library has no Next to press (the page shows it only with papers)

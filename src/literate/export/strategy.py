@@ -554,8 +554,8 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
     ]
     if strategy.recorded:
         out += [
-            "Queries the query agent drafted with the person, who ran each on the database's own "
-            "site and recorded the records it retrieved:",
+            "Queries the person ran on each database's own site, with the records each "
+            "retrieved as the person recorded them:",
             "",
         ]
         for r in strategy.recorded:  # the query in a fence: it may span lines or hold a | (#1048)
@@ -567,6 +567,11 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
                 f"| Date of search | {r.searched_on or 'not recorded'} |",
                 f"| Records retrieved | {r.retrieved} |",
                 f"| Recorded by | {_cell(r.recorded_by)} |",
+                *(
+                    ["| Also imported | yes: its export is listed below, counted once |"]
+                    if r.imported
+                    else []
+                ),
                 "",
                 "Query:",
                 "",
@@ -948,7 +953,7 @@ def search_strategy_csv(strategy: SearchStrategy) -> str:
                 str(ran.retrieved),
                 "",
                 "",
-                "",
+                "also imported: its import row reports it, counted once" if ran.imported else "",
                 ran.recorded_by or "",
             ]
         )

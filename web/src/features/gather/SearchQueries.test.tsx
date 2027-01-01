@@ -605,4 +605,23 @@ describe("recording what each query returned (#1047)", () => {
     await userEvent.type(box, " AND rats");
     expect(screen.getByText(/This query has 340 records retrieved recorded/)).toBeInTheDocument();
   });
+
+  it("warns that removing a query with a result takes that search out (#1051 R2-3)", async () => {
+    const two = ran(340, "2027-01-02");
+    two.plan!.plan.queries = [...two.plan!.plan.queries, { database: "scopus", query: "TITLE(other)", rationale: "Another." }];
+    server({ [GET]: () => ({ data: two }) });
+    show({ person: "remover" }); // unsaved edits are kept per person
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the Scopus query" }));
+    await userEvent.click(screen.getAllByRole("button", { name: /^Remove the / })[0]);
+    expect(screen.getByText(/It has 340 records retrieved recorded: removing it takes that search out/)).toBeInTheDocument();
+  });
+
+  it("leaves the date empty for a result saved without one, and offers no change to save (#1051 R2-4)", async () => {
+    const calls = server({ [GET]: () => ({ data: ran(340) }) });
+    show({ person: "undated" }); // unsaved edits are kept per person
+    expect(await screen.findByRole("spinbutton", { name: "Records retrieved by the Scopus query" })).toHaveValue(340);
+    expect(screen.getByLabelText("Date the Scopus query was run")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Update" })).toBeDisabled(); // nothing to save: no date is made up
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+  });
 });
