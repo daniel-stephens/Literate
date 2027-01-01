@@ -43,7 +43,7 @@ def connection_for(store: Store, connection_id: int, with_key: bool) -> ModelCon
     """The connection ``connection_id`` for a run on ``store`` (``with_key``) or its estimate.
 
     It must still belong to an owner of the project. For a run its address is checked again and
-    its key decrypted; nothing else decrypts a key.
+    its key decrypted; only this and its owner's connection check (#1043) decrypt a key.
 
     Raises:
         ValueError: it is gone, its owner no longer owns the project, its address is refused,

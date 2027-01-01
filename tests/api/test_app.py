@@ -202,6 +202,7 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/connections"),
         ("PUT", "/connections/{connection_id}"),
         ("DELETE", "/connections/{connection_id}"),
+        ("POST", "/connections/{connection_id}/check"),  # asks the provider; writes nothing
         ("PUT", "/projects/{slug}/members/{username}"),  # who is on it; no stage moves (H12-2b)
         ("DELETE", "/projects/{slug}/members/{username}"),
         ("POST", "/projects"),

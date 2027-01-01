@@ -1006,7 +1006,10 @@ work on the logged-in user's own rows only (another's is 404). They parse the bo
 refusal names fields, never values; no answer, log line or activity row holds the key. An
 `openai` or `anthropic` connection needs a key (so the server's own is never used for it); a key
 without the secret is refused with 422. On update the key changes only when one is sent (`""`
-removes it).
+removes it). `POST /api/connections/{id}/check` (#1043) tests the owner's connection: its
+address is checked again, its key decrypted, and the provider asked for its model list with that
+key (as `POST /config/llm/check` does with the server's), so it spends no tokens; the answer is
+the same `LlmCheck` and never holds the key.
 
 A review's `config.yaml` names one by id (`connection`). Only an owner of the project may name a
 connection, and only one of their own (`routes.config.may_name`, 403/422); a reviewer saving the
@@ -1034,7 +1037,9 @@ server's other user-supplied addresses (H13-6a2): a review's `local` `base_url` 
 The web's "Model connections" button (`web/src/features/project/ModelConnections.tsx`, H13-6c), in
 the header of every page for a logged-in person, opens a dialog over these routes: the list
 (provider, host, model, "key ending abcd" or "key saved", prices), add, edit and delete (after a
-second click). The key field is a password field, empty on edit (empty keeps the saved key; a
+second click), and Test (`POST /connections/{id}/check`), which also runs after each add or save,
+the newest answer shown (#1043). The review's LLM connection dialog reuses its `ConnectionForm` to add
+a connection where it is chosen, and tests the chosen one the same way. The key field is a password field, empty on edit (empty keeps the saved key; a
 checkbox removes the key of an OpenAI-compatible one) and cleared after each try; a refusal is shown
 in the server's words.
 

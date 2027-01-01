@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import httpx2
 import pytest
 from cryptography.fernet import Fernet
 from django.db import connection
@@ -15,6 +16,7 @@ from literate.api.context import InputError
 from literate_server.activity.models import Activity
 from literate_server.connections import address, secret
 from literate_server.connections.models import ModelConnection
+from literate_server.routes import connections as connection_routes
 from literate_server.routes.config import NOT_YOURS
 from tests.api.backends import TEST_USER, ApiBackend, ApiClient
 
@@ -298,3 +300,109 @@ def test_the_secret_rotates_and_a_lost_one_asks_for_the_key_again(
     monkeypatch.setenv(secret.SECRET_ENV, "not-a-fernet-key")
     with pytest.raises(secret.KeySecretError, match="not a valid Fernet key"):
         secret.encrypt(KEY)
+
+
+def _provider(seen: list[httpx2.Request], status: int = 200) -> httpx2.MockTransport:
+    """A provider that lists two models and records what it was asked."""
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        if request.url.path.endswith("/api/show"):
+            return httpx2.Response(200, json={"capabilities": ["completion", "tools"]})
+        return httpx2.Response(status, json={"data": [{"id": "gpt-4.1"}, {"id": "llama3.1"}]})
+
+    return httpx2.MockTransport(handle)
+
+
+def test_the_owner_checks_a_connection_with_its_own_key_and_never_sees_it(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    made = _create(client, OPENAI)
+    answer = client.post(f"connections/{made['id']}/check")
+    assert answer.status_code == 200, answer.text
+    result = answer.json()
+    assert result["active"] is True and result["model"] == "gpt-4.1" and result["model_listed"]
+    assert KEY not in answer.text
+    assert str(seen[0].url) == "https://api.openai.com/v1/models"
+    assert seen[0].headers["Authorization"] == f"Bearer {KEY}"  # its own key, no server key
+
+
+def test_a_connection_check_says_why_it_failed(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen, status=401))
+    made = _create(client, OPENAI)
+    result = client.post(f"connections/{made['id']}/check").json()
+    assert result["active"] is False and "refused the key" in result["reason"]
+
+
+def test_a_local_connection_check_asks_its_address_and_whether_it_calls_tools(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    made = _create(client, OLLAMA)
+    result = client.post(f"connections/{made['id']}/check").json()
+    assert result["active"] and result["model_listed"] and result["tools"] is True
+    assert str(seen[0].url) == "http://localhost:11434/v1/models"
+    assert "Authorization" not in seen[0].headers  # no key saved, none sent
+
+
+def test_only_the_owner_checks_a_connection_and_a_moved_address_is_refused(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    made = _create(client, {**OLLAMA, "base_url": "https://api.lab.example.org/v1"})
+    assert client.as_user("ben").post(f"connections/{made['id']}/check").status_code == 404
+    monkeypatch.setitem(ADDRESSES, "api.lab.example.org", ["169.254.169.254"])
+    refused = client.post(f"connections/{made['id']}/check")
+    assert refused.status_code == 422 and "link-local" in refused.json()["detail"]
+    assert seen == []  # the provider was never called
+
+
+def test_an_anthropic_connection_is_checked_with_its_own_key_in_its_header(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1044 R1-2: Anthropic takes the key as ``x-api-key`` at its own URL, a page of 1,000."""
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    claude = {"name": "Lab Claude", "kind": "anthropic", "model": "gpt-4.1", "api_key": KEY}
+    made = _create(client, claude)
+    answer = client.post(f"connections/{made['id']}/check")
+    assert answer.json()["active"] and answer.json()["model_listed"]
+    assert KEY not in answer.text
+    assert str(seen[0].url) == "https://api.anthropic.com/v1/models?limit=1000"
+    assert seen[0].headers["x-api-key"] == KEY and "Authorization" not in seen[0].headers
+
+
+def test_a_long_model_list_still_finds_the_model(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1044 R1-1: a gateway listing 500 models, the chosen one sorted last."""
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        ids = [f"vendor/model-{n:03d}" for n in range(499)] + ["zz/llama3.1"]
+        return httpx2.Response(200, json={"data": [{"id": i} for i in ids]})
+
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", httpx2.MockTransport(handle))
+    made = _create(
+        client, {**OLLAMA, "base_url": "https://api.lab.example.org/v1", "model": "zz/llama3.1"}
+    )
+    result = client.post(f"connections/{made['id']}/check").json()
+    assert result["model_listed"] is True and len(result["models"]) == 200
+
+
+def test_a_key_that_cannot_be_sent_is_said_not_a_server_error(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1044 R1-3: a key pasted with a curly quote cannot go in a header."""
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    made = _create(client, {**OPENAI, "api_key": "sk-pasted\u2019-from-a-document-1234"})
+    answer = client.post(f"connections/{made['id']}/check")
+    assert answer.status_code == 200
+    assert "cannot be sent" in answer.json()["reason"] and not answer.json()["active"]

@@ -1,5 +1,6 @@
 """A person's own model connections (H13-6a): ``GET``/``POST /connections`` and
-``PUT``/``DELETE /connections/{id}``, for the logged-in user only (another's is 404).
+``PUT``/``DELETE /connections/{id}``, and ``POST /connections/{id}/check`` (#1043), for the
+logged-in user only (another's is 404).
 
 The key is encrypted before it is written (:mod:`literate_server.connections.secret`) and never
 answered: a connection says only whether it has a key and the key's last four characters. The body
@@ -13,6 +14,7 @@ from __future__ import annotations
 import json
 from typing import Any, Literal
 
+import httpx2
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest
 from django.utils import timezone
@@ -20,6 +22,7 @@ from ninja import NinjaAPI, Status
 from ninja.errors import HttpError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from literate.api.config import check_with_key
 from literate.api.context import ApiContext
 from literate.core.nul import contains_nul
 from literate_server.connections import secret
@@ -33,6 +36,9 @@ NEEDS_URL = "An OpenAI-compatible connection needs its server's address"
 NO_URL = "Only an OpenAI-compatible connection takes an address"
 BOTH_PRICES = "Give both prices (input and output, USD per million tokens) or neither"
 TAKEN = "You already have a connection named {name!r}"
+
+CHECK_TRANSPORT: httpx2.BaseTransport | None = None
+"""The transport the connection check calls the provider with; tests set a mock one."""
 
 
 class ConnectionIn(BaseModel):
@@ -164,3 +170,17 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         """Delete a connection; a review naming it can no longer run until another is chosen."""
         _mine(request, connection_id).delete()
         return Status(204, None)
+
+    @api.post("/connections/{connection_id}/check", response={200: dict[str, Any]})
+    def check_connection(request: HttpRequest, connection_id: int) -> dict[str, Any]:
+        """Ask the provider for its models with the connection's own key: does it answer, is the
+        model there (#1043). No tokens are spent and the key is never answered. Its address is
+        checked again first, as a run's is."""
+        row = _mine(request, connection_id)
+        try:
+            if row.base_url:
+                check_address(row.base_url)
+            key = secret.decrypt(row.key_token, row.name) if row.key_token else None
+        except (AddressError, secret.KeySecretError) as exc:
+            raise HttpError(422, str(exc)) from None
+        return check_with_key(row.kind, row.model, row.base_url or None, key, CHECK_TRANSPORT)
