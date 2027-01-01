@@ -175,8 +175,13 @@ def test_refusals_write_nothing(client: TestClient, runtimes: Runtimes, tmp_path
         ("filter", {"runtime": "nope"}, 422, "unknown runtime"),
         ("filter", {"max_papers": 0}, 422, ""),
         # taken out in #973: refused with the reason, wherever the project is
-        ("gather.search", {}, 409, "cannot run gather.search: searching the databases was taken"),
-        ("gather.snowball", {}, 409, "cannot run gather.snowball: searching the databases was"),
+        ("gather.search", {}, 409, "cannot run gather.search: the person searches the databases"),
+        (
+            "gather.snowball",
+            {},
+            409,
+            "cannot run gather.snowball: the person searches the databases",
+        ),
     ]
     for checkpoint, body, status, message in cases:
         response = client.post(f"/projects/ref/checkpoints/{checkpoint}/run", json=body)

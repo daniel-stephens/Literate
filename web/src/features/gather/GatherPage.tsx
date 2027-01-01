@@ -1,6 +1,7 @@
-// The Gather stage (SPEC §3.8): papers come in by upload only (#973, #974, #1005). Gather is the
-// Upload step: a bar with the one decision (move on to screening, or go back) above the Search
-// queries panel, whose results can be imported, and the library as a full-width table. Gather has no
+// The Gather stage (SPEC §3.8): the agent helps build the searches, the person runs them and brings
+// the papers in (#1046). First the Search queries panel, whose results can be imported; then the
+// Upload bar with the one decision (move on to screening, or go back); then the library as a
+// full-width table. Gather has no
 // decision dock: Next approves the library.
 import { Held, useCanAct } from "../../access";
 import { useContext, useState } from "react";
@@ -68,8 +69,8 @@ export default function GatherPage({ slug, person, status, onChanged, onWentBack
     <div className="gather-page upload-only">
       {stranded && (
         <p className="notice" role="status">
-          Searching is switched off, so papers come in by upload only. Go back to Upload below and approve the library
-          again to move on to screening.
+          This review stopped at a step Literate no longer has. Go back to Upload below and approve the library again to
+          move on to screening.
         </p>
       )}
       {error && (
@@ -77,6 +78,7 @@ export default function GatherPage({ slug, person, status, onChanged, onWentBack
           {error}
         </p>
       )}
+      {queries /* first: the agent helps build the searches, then the papers found are uploaded */}
       <div className={`upload-bar ${state}`}>
         <div className="upload-bar-text">
           <h2>
@@ -106,7 +108,6 @@ export default function GatherPage({ slug, person, status, onChanged, onWentBack
           <NextStep slug={slug} person={person} status={status} onChanged={onChanged} setError={setError} onDone={() => onOpenStage?.("filter")} />
         )}
       </div>
-      {queries}
       <ImportExport
         search={toImport}
         slug={slug}

@@ -117,7 +117,10 @@ function Facts({ facts }: { facts: DataUse }) {
       <section aria-labelledby="data-use-search">
         <h2 id="data-use-search">Searches</h2>
         {/* searching was taken out (#973, #974): nothing goes to a database, whatever an older server says */}
-        <p>Literate searches no database: papers come in by upload, and no query or paper identifier is sent to one.</p>
+        <p>
+          The agent drafts the queries; you run them on each database&apos;s own site. Literate itself sends no query or paper
+          identifier to a database.
+        </p>
       </section>
 
       <section aria-labelledby="data-use-storage">
