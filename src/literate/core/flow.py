@@ -87,8 +87,8 @@ SEARCH_CHECKPOINT = "gather.search"
 """Searching the databases (taken out in #973): the name stays so old projects' events replay. A
 project stored before then may hold its query plans, runs and approved results."""
 SEARCH_REMOVED = (
-    "searching the databases was taken out of Literate: write each database's query with query "
-    "help, run it on the database's own site, and import its export at gather.upload"
+    "the person searches the databases: query help drafts each database's query, the person runs "
+    "it on the database's own site and adds the papers found at gather.upload"
 )
 """Why ``gather.search`` and ``gather.snowball`` never run and are closed as skipped (#973, the
 owner's request of 2026-12-28)."""

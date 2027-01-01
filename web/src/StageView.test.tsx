@@ -306,7 +306,7 @@ describe("StageView", () => {
     const user = userEvent.setup();
     render(<StageView slug="demo" person="dana" />);
     await user.click(await screen.findByRole("button", { name: "Gather" }));
-    expect(await screen.findByText(/Papers come in by upload: the PDFs you add/)).toBeInTheDocument();
+    expect(await screen.findByText(/The agent drafts keywords and a Boolean query for each database you pick/)).toBeInTheDocument();
   });
 
   it("offers the criteria trial only while a scoping draft awaits review (H7-2b)", async () => {

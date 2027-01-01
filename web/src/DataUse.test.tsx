@@ -68,7 +68,7 @@ describe("Where your papers go", () => {
     expect(screen.getByText("each paper's title and abstract, with the criteria")).toBeInTheDocument();
     const searches = screen.getByRole("region", { name: "Searches" });
     // an older server still saying searching is on: the page says what happens now (#978)
-    expect(searches).toHaveTextContent("Literate searches no database: papers come in by upload");
+    expect(searches).toHaveTextContent("The agent drafts the queries; you run them on each database's own site");
     expect(searches).not.toHaveTextContent(/OpenAlex|Semantic Scholar|openalex/);
     expect(screen.getByText("org-backups")).toBeInTheDocument();
     expect(screen.getByText("Unpublished drafts may go to OpenAI.")).toBeInTheDocument();
@@ -95,7 +95,7 @@ describe("Where your papers go", () => {
     expect(await screen.findByText(unwritten)).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("cannot be read");
     expect(screen.getByText(/No model provider is set up on this server/)).toBeInTheDocument();
-    expect(screen.getByText(/Literate searches no database/)).toBeInTheDocument();
+    expect(screen.getByText(/Literate itself sends no query or paper identifier to a database/)).toBeInTheDocument();
     expect(screen.getByText(/No S3 backup bucket/)).toBeInTheDocument();
   });
 

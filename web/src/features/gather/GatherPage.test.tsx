@@ -413,7 +413,7 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     expect(screen.queryByRole("heading", { name: "Search" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Snowball" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Searches can use/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Upload the papers for this review below\. Papers come in by upload only\./)).toBeInTheDocument();
+    expect(screen.getByText(/Ask the agent for keywords and a query for each database under Search queries/)).toBeInTheDocument();
     const library = screen.getByRole("region", { name: "Your library" });
     expect(await within(library).findByText(/Drop your PDFs here, or use Add PDFs/)).toBeInTheDocument();
   });
@@ -676,7 +676,7 @@ describe("Gather page with searching switched off (H2-16b)", () => {
     );
     await openGather();
     expect(await screen.findByText(/Go back to Upload below and approve the library\s+again/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Searching is switched off" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Go back to Upload" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Resume drafting the queries/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Go back to Upload/ }));
     const confirm = screen.getByRole("group", { name: "Go back to Upload" });

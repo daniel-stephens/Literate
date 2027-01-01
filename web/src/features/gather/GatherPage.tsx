@@ -68,8 +68,8 @@ export default function GatherPage({ slug, person, status, onChanged, onWentBack
     <div className="gather-page upload-only">
       {stranded && (
         <p className="notice" role="status">
-          Searching is switched off, so papers come in by upload only. Go back to Upload below and approve the library
-          again to move on to screening.
+          This review stopped at a step Literate no longer has. Go back to Upload below and approve the library again to
+          move on to screening.
         </p>
       )}
       {error && (
@@ -77,6 +77,7 @@ export default function GatherPage({ slug, person, status, onChanged, onWentBack
           {error}
         </p>
       )}
+      {queries /* first: the agent helps build the searches, then the papers found are uploaded */}
       <div className={`upload-bar ${state}`}>
         <div className="upload-bar-text">
           <h2>
@@ -106,7 +107,6 @@ export default function GatherPage({ slug, person, status, onChanged, onWentBack
           <NextStep slug={slug} person={person} status={status} onChanged={onChanged} setError={setError} onDone={() => onOpenStage?.("filter")} />
         )}
       </div>
-      {queries}
       <ImportExport
         search={toImport}
         slug={slug}
