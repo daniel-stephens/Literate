@@ -1,0 +1,300 @@
+"""The grounded interview's state, quote checks and updater (#1070): the offline table and rules."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from literate.stages.grounded.state import (
+    InterviewState,
+    missing_parts,
+    render_slot,
+    slot_done,
+)
+from literate.stages.grounded.updater import (
+    DatesProposal,
+    Delegation,
+    EvidenceProposal,
+    ListChange,
+    OptionChoice,
+    PastedPaper,
+    PlacesProposal,
+    Proposal,
+    Quoted,
+    Reply,
+    ResourcesProposal,
+    apply,
+)
+
+TODAY = date(2027, 1, 1)
+
+
+def q(value: object, quote: str, source: str = "user") -> Quoted:
+    return Quoted(value=value, quote=quote, source=source)  # type: ignore[arg-type]
+
+
+def later() -> InterviewState:
+    """A state past its first turn, so unprotected values confirm on a valid quote."""
+    return InterviewState(turn=1)
+
+
+def run(message: str, proposal: Proposal, state: InterviewState | None = None) -> InterviewState:
+    return apply(state or later(), proposal, message, today=TODAY).state
+
+
+# -- the offline table (issue #1070) ------------------------------------------------------------
+
+
+def test_since_2015_is_confirmed() -> None:
+    s = run(
+        "Studies since 2015 please.",
+        Proposal(date_range=DatesProposal(start_year=q(2015, "since 2015"))),
+    )
+    assert s.date_range.start_year == 2015 and s.date_range.status == "confirmed"
+    assert s.date_range.evidence == ["since 2015"] and slot_done(s, "date_range")
+
+
+def test_last_ten_years_is_computed_by_code() -> None:
+    p = Proposal(date_range=DatesProposal(start_year=q(2000, "the last 10 years")))
+    s = run("Only the last 10 years.", p)
+    assert s.date_range.start_year == 2017 and s.date_range.status == "confirmed"
+
+
+def test_recent_studies_is_not_a_year() -> None:
+    update = apply(
+        later(),
+        Proposal(date_range=DatesProposal(start_year=q(2020, "recent studies"))),
+        "I want recent studies.",
+        today=TODAY,
+    )
+    assert update.state.date_range.start_year is None
+    assert update.state.date_range.status == "empty"
+    assert update.dropped and "not in the quote" in update.dropped[0]
+
+
+def test_you_pick_is_rejected_and_delegated() -> None:
+    msg = "For years, you pick whatever makes sense."
+    p = Proposal(
+        date_range=DatesProposal(start_year=q(2015, "you pick whatever makes sense")),
+        delegated=[Delegation(slot="date_range", quote="you pick whatever makes sense")],
+    )
+    s = run(msg, p)
+    assert s.date_range.start_year is None and s.date_range.status == "empty"
+    assert s.delegated == ["date_range"]
+
+
+def test_us_studies_keeps_us_and_drops_english() -> None:
+    p = Proposal(
+        geography_language=PlacesProposal(
+            regions=ListChange(items=[q("US", "US studies")]),
+            languages=ListChange(items=[q("English", "US studies")]),
+        )
+    )
+    s = run("Mostly US studies.", p)
+    assert s.geography_language.regions == ["US"] and s.geography_language.languages == []
+    assert s.geography_language.status == "confirmed"
+    assert missing_parts(s, "geography_language") == ["languages"]
+    assert not slot_done(s, "geography_language")
+
+
+def test_just_me_two_weeks() -> None:
+    p = Proposal(
+        resources=ResourcesProposal(screeners=q(1, "just me"), deadline_weeks=q(2, "2 weeks"))
+    )
+    s = run("It's just me, 2 weeks.", p)
+    assert (s.resources.screeners, s.resources.deadline_weeks) == (1, 2.0)
+    assert slot_done(s, "resources")
+
+
+def shown_subject() -> InterviewState:
+    s = InterviewState(turn=1)
+    s.subject_context.value, s.subject_context.status = "adult nurses", "inferred_unconfirmed"
+    s.shown_for_confirmation = {"subject_context": s.subject_context.value_fields()}
+    return s
+
+
+def test_thats_not_right_confirms_nothing() -> None:
+    p = Proposal(readback_response=Reply(answer="yes", quote="that's not right"))
+    s = run("Hmm, that's not right.", p, shown_subject())
+    assert s.subject_context.status == "inferred_unconfirmed"
+
+
+def test_yes_with_nothing_shown_confirms_nothing() -> None:
+    state = shown_subject()
+    state.shown_for_confirmation = {}
+    s = run("yes", Proposal(readback_response=Reply(answer="yes", quote="yes")), state)
+    assert s.subject_context.status == "inferred_unconfirmed"
+
+
+def test_yes_confirms_what_was_shown() -> None:
+    s = run(
+        "Yes, exactly.",
+        Proposal(readback_response=Reply(answer="yes", quote="Yes")),
+        shown_subject(),
+    )
+    assert s.subject_context.status == "confirmed" and s.shown_for_confirmation == {}
+
+
+def test_yes_does_not_confirm_a_value_changed_since_it_was_shown() -> None:
+    state = shown_subject()
+    state.subject_context.value = "all nurses"
+    s = run("Yes.", Proposal(readback_response=Reply(answer="yes", quote="Yes")), state)
+    assert s.subject_context.status == "inferred_unconfirmed"
+
+
+def test_no_clears_what_was_shown_unless_corrected() -> None:
+    s = run(
+        "No, that's wrong.",
+        Proposal(readback_response=Reply(answer="no", quote="No")),
+        shown_subject(),
+    )
+    assert s.subject_context.status == "empty" and s.subject_context.value is None
+    corrected = run(
+        "No, it should be student nurses.",
+        Proposal(
+            readback_response=Reply(answer="no", quote="No"),
+            subject_context=q("student nurses", "student nurses"),
+        ),
+        shown_subject(),
+    )
+    assert corrected.subject_context.value == "student nurses"
+    assert corrected.subject_context.status == "confirmed"
+
+
+def test_abstract_years_never_become_the_date_range() -> None:
+    paper = "Abstract: we reviewed studies published 2000-2010 on staffing. Conclusion: more staff."
+    msg = f"Here is a paper I like. {paper}"
+    p = Proposal(
+        seed_papers=[
+            PastedPaper(opening="Abstract: we reviewed", closing="more staff.", year=2011)
+        ],
+        date_range=DatesProposal(
+            start_year=q(2000, "published 2000-2010"), end_year=q(2010, "published 2000-2010")
+        ),
+        focus_intervention=q("staffing", "on staffing", source="seed_paper"),
+    )
+    s = run(msg, p)
+    assert s.date_range.status == "empty" and s.date_range.start_year is None
+    assert s.seed_papers[0].year == 2011
+    assert s.focus_intervention.status == "inferred_unconfirmed"
+    assert s.focus_intervention.source == "seed_paper"
+
+
+def test_seed_paper_source_never_fills_a_protected_slot() -> None:
+    p = Proposal(date_range=DatesProposal(start_year=q(2009, "2009", source="seed_paper")))
+    assert run("My papers are from 2009.", p).date_range.status == "empty"
+
+
+def test_no_limit_on_dates_is_confirmed() -> None:
+    s = run(
+        "No limit on dates.",
+        Proposal(date_range=DatesProposal(unrestricted=q(True, "No limit on dates"))),
+    )
+    assert s.date_range.unrestricted and s.date_range.status == "confirmed"
+    assert render_slot(s, "date_range") == "Any year"
+
+
+def test_unrestricted_needs_no_limit_words() -> None:
+    p = Proposal(date_range=DatesProposal(unrestricted=q(True, "dates")))
+    assert run("Dates are fine.", p).date_range.status == "empty"
+
+
+def test_a_quote_not_in_the_message_is_rejected() -> None:
+    p = Proposal(
+        evidence_types=EvidenceProposal(include=ListChange(items=[q("RCTs", "only RCTs")]))
+    )
+    s = run("Anything about nurse staffing.", p)
+    assert s.evidence_types.include == [] and s.evidence_types.status == "empty"
+
+
+# -- further rules --------------------------------------------------------------------------------
+
+
+def test_first_turn_values_wait_for_a_read_back() -> None:
+    p = Proposal(entry_mode="clear_question", subject_context=q("adult nurses", "adult nurses"))
+    s = run("I study adult nurses in hospitals.", p, InterviewState())
+    assert s.entry_mode == "clear_question" and s.turn == 1
+    assert s.subject_context.status == "inferred_unconfirmed" and s.subject_context.source == "user"
+
+
+def test_an_inferred_value_never_overwrites_a_confirmed_one() -> None:
+    state = later()
+    state.focus_intervention.value, state.focus_intervention.status = "tele-health", "confirmed"
+    p = Proposal(focus_intervention=q("staffing", "staffing levels", source="seed_paper"))
+    s = run("Paper text: staffing levels matter.", p, state)
+    assert (
+        s.focus_intervention.value == "tele-health" and s.focus_intervention.status == "confirmed"
+    )
+
+
+def test_editing_a_confirmed_value_makes_the_gates_due() -> None:
+    state = run("Since 2015.", Proposal(date_range=DatesProposal(start_year=q(2015, "Since 2015"))))
+    assert not state.gates_due
+    s = run(
+        "Actually since 2018.",
+        Proposal(date_range=DatesProposal(start_year=q(2018, "since 2018"))),
+        state,
+    )
+    assert s.date_range.start_year == 2018 and s.gates_due
+
+
+def test_a_lettered_choice_counts_only_when_offered() -> None:
+    choice = Proposal(option_choice=OptionChoice(slot="date_range", letter="b", quote="b"))
+    assert run("b please", choice).date_range.status == "empty"
+    state = later()
+    state.options_offered = ["date_range"]
+    state.delegated = ["date_range"]
+    s = run("b please", choice, state)
+    assert s.date_range.start_year == 2017 and s.date_range.status == "confirmed"
+    assert s.delegated == []
+
+
+def test_places_any_country_and_languages() -> None:
+    p = Proposal(
+        geography_language=PlacesProposal(
+            any_region=q(True, "any country"),
+            languages=ListChange(items=[q("English", "in English")]),
+        )
+    )
+    s = run("Any country, in English.", p)
+    assert s.geography_language.any_region and slot_done(s, "geography_language")
+
+
+def test_evidence_synonyms_and_purpose_values() -> None:
+    p = Proposal(
+        evidence_types=EvidenceProposal(
+            include=ListChange(items=[q("randomized controlled trial", "RCTs")])
+        ),
+        purpose=q("effectiveness", "whether it works"),
+    )
+    s = run("I want to know whether it works, RCTs only.", p)
+    assert (
+        s.evidence_types.include == ["randomized controlled trial"]
+        and s.purpose.status == "confirmed"
+    )
+    bad = run("whether it works", Proposal(purpose=q("does it work", "whether it works")))
+    assert bad.purpose.status == "empty"
+
+
+def test_screeners_must_match_the_quote() -> None:
+    p = Proposal(resources=ResourcesProposal(screeners=q(2, "just me")))
+    assert run("just me", p).resources.screeners is None
+
+
+def test_an_end_year_must_be_in_its_quote() -> None:
+    p = Proposal(date_range=DatesProposal(end_year=q(2030, "the last 10 years")))
+    assert run("The last 10 years.", p).date_range.end_year is None
+
+
+def test_an_option_replaces_the_whole_slot() -> None:
+    state = later()
+    state.geography_language.any_region, state.geography_language.status = True, "confirmed"
+    state.options_offered = ["geography_language"]
+    choice = OptionChoice(slot="geography_language", letter="(a)", quote="a")
+    s = run("a", Proposal(option_choice=choice), state)
+    assert s.geography_language.regions == ["United States"]
+    assert not s.geography_language.any_region and slot_done(s, "geography_language")
+
+
+def test_delegation_of_an_unknown_slot_is_ignored() -> None:
+    p = Proposal(delegated=[Delegation(slot="colour", quote="you pick")])
+    assert run("Colour? you pick.", p).delegated == []

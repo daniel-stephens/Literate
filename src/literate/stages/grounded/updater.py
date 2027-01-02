@@ -1,0 +1,418 @@
+"""The only code that changes a slot's status (H15, plan §4.2).
+
+:func:`apply` takes the extractor's :class:`Proposal` and the person's message and returns the new
+state. A protected value (years, evidence types, places, languages, screeners, deadline) is kept
+only when its quote is in the person's own words and the value is in the quote; otherwise it is
+dropped, never guessed. Pasted papers are masked first, and "you pick" is never consent.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from literate.stages.grounded import grounding as g
+from literate.stages.grounded.state import (
+    LIST_SLOTS,
+    OPTIONS,
+    PURPOSES,
+    SLOTS,
+    TEXT_SLOTS,
+    EntryMode,
+    InterviewState,
+    ListSlot,
+    SeedPaper,
+    Slot,
+    TextSlot,
+)
+
+_M = ConfigDict(extra="forbid")
+
+
+class Quoted(BaseModel):
+    """A proposed value and the verbatim words behind it (``source`` says whose words)."""
+
+    model_config = _M
+    value: str | int | float | bool
+    quote: str
+    source: Literal["user", "seed_paper"] = "user"
+
+
+class ListChange(BaseModel):
+    """A change to a list: each item carries its own quote."""
+
+    model_config = _M
+    mode: Literal["replace", "add", "remove"] = "add"
+    items: list[Quoted] = Field(default_factory=list)
+
+
+class DatesProposal(BaseModel):
+    """Proposed publication years."""
+
+    model_config = _M
+    start_year: Quoted | None = None
+    end_year: Quoted | None = None
+    unrestricted: Quoted | None = None
+
+
+class EvidenceProposal(BaseModel):
+    """Proposed evidence types."""
+
+    model_config = _M
+    include: ListChange | None = None
+    exclude: ListChange | None = None
+    unrestricted: Quoted | None = None
+
+
+class PlacesProposal(BaseModel):
+    """Proposed places and languages."""
+
+    model_config = _M
+    regions: ListChange | None = None
+    languages: ListChange | None = None
+    any_region: Quoted | None = None
+    any_language: Quoted | None = None
+
+
+class ResourcesProposal(BaseModel):
+    """Proposed screeners, deadline and goal."""
+
+    model_config = _M
+    screeners: Quoted | None = None
+    deadline_weeks: Quoted | None = None
+    goal: Quoted | None = None
+
+
+class PastedPaper(SeedPaper):
+    """A paper pasted into the message, located by its verbatim opening and closing words."""
+
+    opening: str
+    closing: str
+
+
+class Reply(BaseModel):
+    """The person's answer to a read-back."""
+
+    model_config = _M
+    answer: Literal["yes", "no", "none"]
+    quote: str
+
+
+class OptionChoice(BaseModel):
+    """A lettered option the person picked."""
+
+    model_config = _M
+    slot: str
+    letter: str
+    quote: str
+
+
+class Delegation(BaseModel):
+    """A slot the person handed to the agent ("you pick")."""
+
+    model_config = _M
+    slot: str
+    quote: str
+
+
+class Proposal(BaseModel):
+    """What the extractor proposes from one message: changes only, each with the person's words."""
+
+    model_config = _M
+    entry_mode: EntryMode | None = None
+    purpose: Quoted | None = None
+    subject_context: Quoted | None = None
+    focus_intervention: Quoted | None = None
+    comparison_baseline: Quoted | None = None
+    outcomes_extraction: ListChange | None = None
+    near_misses: ListChange | None = None
+    date_range: DatesProposal | None = None
+    evidence_types: EvidenceProposal | None = None
+    geography_language: PlacesProposal | None = None
+    resources: ResourcesProposal | None = None
+    seed_papers: list[PastedPaper] = Field(default_factory=list)
+    readback_response: Reply | None = None
+    option_choice: OptionChoice | None = None
+    delegated: list[Delegation] = Field(default_factory=list)
+
+
+class Update(BaseModel):
+    """The new state and a plain note for each proposed value that was dropped."""
+
+    state: InterviewState
+    dropped: list[str] = Field(default_factory=list)
+
+
+class _Turn:
+    """One application of a proposal: the person's own words, the pasted papers and the notes."""
+
+    def __init__(self, state: InterviewState, own: str, papers: list[str], today: date) -> None:
+        self.s, self.own, self.papers, self.today = state, own, papers, today
+        self.dropped: list[str] = []
+        self.touched: set[str] = set()
+        self.quotes: list[str] = []
+        """Quotes behind the protected slot being applied."""
+
+    def said(self, q: Quoted, slot: str) -> bool:
+        """The quote is the person's own and does not hand the choice over."""
+        if q.source != "user" or not g.contains(self.own, q.quote):
+            self.dropped.append(f"{slot}: {q.value!r} is not in the person's own words")
+            return False
+        if g.delegates(self.own, q.quote):
+            self.dropped.append(f"{slot}: {q.value!r} was handed to the agent, not chosen")
+            if slot not in self.s.delegated:
+                self.s.delegated.append(slot)
+            return False
+        return True
+
+    def grounded(self, q: Quoted, slot: str, ok: bool) -> bool:
+        """Drop a protected value whose quote does not hold it."""
+        if not ok:
+            self.dropped.append(f"{slot}: {q.value!r} is not in the quote {q.quote!r}")
+        return ok
+
+    def confirm(self, name: str, before: dict[str, object], quotes: list[str]) -> None:
+        """Mark a protected slot confirmed from the person's words."""
+        slot = self.s.slot(name)
+        if slot.status == "confirmed" and slot.value_fields() != before:
+            self.s.gates_due = True
+        slot.status, slot.source = "confirmed", "user"
+        slot.evidence.extend(q for q in quotes if q not in slot.evidence)
+        self.touched.add(name)
+        if name in self.s.delegated:
+            self.s.delegated.remove(name)
+
+
+def _edit(items: list[str], change: ListChange, values: list[str]) -> list[str]:
+    if change.mode == "replace":
+        return values
+    if change.mode == "remove":
+        gone = {g.normalise(v) for v in values}
+        return [i for i in items if g.normalise(i) not in gone]
+    return items + [v for v in values if g.normalise(v) not in {g.normalise(i) for i in items}]
+
+
+def _list_part(t: _Turn, name: str, items: list[str], change: ListChange | None) -> list[str]:
+    """Apply a protected list change, keeping only items whose words are in their own quote."""
+    if change is None:
+        return items
+    kept = [
+        q
+        for q in change.items
+        if t.said(q, name)
+        and (
+            change.mode == "remove" or t.grounded(q, name, g.words_in_quote(str(q.value), q.quote))
+        )
+    ]
+    if not kept:
+        return items
+    t.quotes.extend(q.quote for q in kept)
+    return _edit(items, change, [str(q.value) for q in kept])
+
+
+def _flag(t: _Turn, name: str, q: Quoted | None) -> bool:
+    """A "no limit" answer, taken only when the quote says so."""
+    if q is None or not bool(q.value) or not t.said(q, name):
+        return False
+    if t.grounded(q, name, g.says_no_limit(q.quote)):
+        t.quotes.append(q.quote)
+        return True
+    return False
+
+
+def _dates(t: _Turn, p: DatesProposal) -> None:
+    s = t.s.date_range
+    before, t.quotes = s.value_fields(), []
+    if _flag(t, "date_range", p.unrestricted):
+        s.unrestricted, s.start_year, s.end_year = True, None, None
+    for field, q in (("start_year", p.start_year), ("end_year", p.end_year)):
+        if q is None or not t.said(q, "date_range"):
+            continue
+        back = g.last_years(q.quote) if field == "start_year" else None
+        year = t.today.year - back if back is not None else q.value
+        if t.grounded(q, "date_range", back is not None or _int(year) in g.years_in(q.quote)):
+            setattr(s, field, _int(year))
+            s.unrestricted = False
+            t.quotes.append(q.quote)
+    if t.quotes:
+        t.confirm("date_range", before, t.quotes)
+
+
+def _evidence(t: _Turn, p: EvidenceProposal) -> None:
+    s = t.s.evidence_types
+    before, t.quotes = s.value_fields(), []
+    if _flag(t, "evidence_types", p.unrestricted):
+        s.unrestricted = True
+    s.include = _list_part(t, "evidence_types", s.include, p.include)
+    s.exclude = _list_part(t, "evidence_types", s.exclude, p.exclude)
+    if s.include and p.include:
+        s.unrestricted = False
+    if t.quotes:
+        t.confirm("evidence_types", before, t.quotes)
+
+
+def _places(t: _Turn, p: PlacesProposal) -> None:
+    s = t.s.geography_language
+    before, t.quotes = s.value_fields(), []
+    if _flag(t, "geography_language", p.any_region):
+        s.any_region, s.regions = True, []
+    if _flag(t, "geography_language", p.any_language):
+        s.any_language, s.languages = True, []
+    regions = _list_part(t, "geography_language", s.regions, p.regions)
+    languages = _list_part(t, "geography_language", s.languages, p.languages)
+    if regions != s.regions:
+        s.regions, s.any_region = regions, False
+    if languages != s.languages:
+        s.languages, s.any_language = languages, False
+    if t.quotes:
+        t.confirm("geography_language", before, t.quotes)
+
+
+def _resources(t: _Turn, p: ResourcesProposal) -> None:
+    s, quotes = t.s.resources, []
+    before = s.value_fields()
+    if p.screeners and t.said(p.screeners, "resources"):
+        n = g.screeners_in(p.screeners.quote)
+        if t.grounded(p.screeners, "resources", n is not None and n == _int(p.screeners.value)):
+            s.screeners = n
+            quotes.append(p.screeners.quote)
+    if p.deadline_weeks and t.said(p.deadline_weeks, "resources"):
+        weeks = g.weeks_in(p.deadline_weeks.quote)
+        if t.grounded(p.deadline_weeks, "resources", weeks is not None):
+            s.deadline_weeks = weeks
+            quotes.append(p.deadline_weeks.quote)
+    if p.goal and t.said(p.goal, "resources"):
+        s.goal = str(p.goal.value)
+        quotes.append(p.goal.quote)
+    if quotes:
+        t.confirm("resources", before, quotes)
+
+
+def _int(value: object) -> int | None:
+    try:
+        return int(str(value))
+    except ValueError:
+        return None
+
+
+def _status(t: _Turn, slot: Slot, q: Quoted, name: str, first: bool) -> bool:
+    """Set status and source for an unprotected value; False when the value is not taken."""
+    if q.source == "seed_paper":
+        if slot.status == "confirmed" or not any(g.contains(p, q.quote) for p in t.papers):
+            t.dropped.append(f"{name}: {q.value!r} is not in the pasted papers")
+            return False
+        slot.status, slot.source = "inferred_unconfirmed", "seed_paper"
+    elif not t.said(q, name):
+        return False
+    else:
+        if slot.status == "confirmed":
+            t.s.gates_due = True
+        slot.status, slot.source = ("inferred_unconfirmed" if first else "confirmed"), "user"
+    slot.evidence.append(q.quote)
+    t.touched.add(name)
+    return True
+
+
+def _unprotected(t: _Turn, p: Proposal, first: bool) -> None:
+    for name in TEXT_SLOTS:
+        q = getattr(p, name)
+        slot = t.s.slot(name)
+        assert isinstance(slot, TextSlot)
+        if q is None:
+            continue
+        if name == "purpose" and q.value not in PURPOSES:
+            t.dropped.append(f"purpose: {q.value!r} is not one of {', '.join(PURPOSES)}")
+            continue
+        was = slot.status
+        if _status(t, slot, q, name, first):
+            slot.value = str(q.value)
+            if was == "confirmed" and slot.status == "inferred_unconfirmed":
+                slot.status = "confirmed"  # never downgraded (rule 8)
+    for name in LIST_SLOTS:
+        change: ListChange | None = getattr(p, name)
+        lslot = t.s.slot(name)
+        assert isinstance(lslot, ListSlot)
+        if change is None:
+            continue
+        was = lslot.status
+        kept = [q for q in change.items if _status(t, lslot, q, name, first)]
+        if kept:
+            lslot.value = _edit(lslot.value, change, [str(q.value) for q in kept])
+            if was == "inferred_unconfirmed" and change.mode != "replace":
+                lslot.status = "inferred_unconfirmed"  # older items are still unconfirmed
+
+
+def _readback(t: _Turn, reply: Reply | None, shown: dict[str, dict[str, object]]) -> None:
+    """A yes confirms only what was on screen; a no clears it (corrections are applied after)."""
+    if reply is None or reply.answer == "none" or not shown or not g.contains(t.own, reply.quote):
+        return
+    for name, value in shown.items():
+        slot = t.s.slot(name)
+        if slot.status != "inferred_unconfirmed" or slot.value_fields() != value:
+            continue
+        if reply.answer == "yes" and g.affirms(t.own):
+            slot.status = "confirmed"
+            slot.evidence.append(reply.quote)
+        elif reply.answer == "no" and g.denies(t.own):
+            setattr(t.s, name, type(slot)())
+
+
+def _option(t: _Turn, choice: OptionChoice | None, offered: list[str]) -> None:
+    """A lettered choice counts only for a slot whose options were shown in the last message."""
+    if choice is None:
+        return
+    options = OPTIONS.get(choice.slot, {})
+    letter = choice.letter.strip().lower().strip("()")
+    if choice.slot not in offered or letter not in options or not g.contains(t.own, choice.quote):
+        t.dropped.append(f"{choice.slot}: option {choice.letter!r} was not offered")
+        return
+    values = dict(options[letter][1])
+    if not values:
+        return  # "a year you name": the router asks for it
+    slot = t.s.slot(choice.slot)
+    before = slot.value_fields()
+    if "last_years" in values:
+        values = {"start_year": t.today.year - int(values.pop("last_years"))}
+    # the option replaces the slot's value whole, so nothing chosen earlier lingers beside it
+    setattr(t.s, choice.slot, type(slot)(status=slot.status, evidence=slot.evidence, **values))
+    t.confirm(choice.slot, before, [choice.quote])
+
+
+def apply(state: InterviewState, proposal: Proposal, message: str, *, today: date) -> Update:
+    """Apply one message's proposal to ``state`` and return the new state (``state`` is untouched).
+
+    ``today`` is the date "the last N years" counts back from.
+    """
+    new = state.model_copy(deep=True)
+    new.turn += 1
+    first = new.turn == 1
+    own, papers = g.mask_papers(message, ((p.opening, p.closing) for p in proposal.seed_papers))
+    t = _Turn(new, own, papers, today)
+    if first and proposal.entry_mode:
+        new.entry_mode = proposal.entry_mode
+    new.seed_papers.extend(
+        SeedPaper(**p.model_dump(exclude={"opening", "closing"})) for p in proposal.seed_papers
+    )
+    for d in proposal.delegated:
+        if (
+            d.slot in SLOTS
+            and g.contains(own, d.quote)
+            and g.delegates(own, d.quote)
+            and d.slot not in new.delegated
+        ):
+            new.delegated.append(d.slot)
+    _readback(t, proposal.readback_response, state.shown_for_confirmation)
+    _option(t, proposal.option_choice, state.options_offered)
+    _unprotected(t, proposal, first)
+    if proposal.date_range:
+        _dates(t, proposal.date_range)
+    if proposal.evidence_types:
+        _evidence(t, proposal.evidence_types)
+    if proposal.geography_language:
+        _places(t, proposal.geography_language)
+    if proposal.resources:
+        _resources(t, proposal.resources)
+    new.shown_for_confirmation, new.options_offered = {}, []
+    return Update(state=new, dropped=t.dropped)
