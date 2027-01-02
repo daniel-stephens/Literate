@@ -1138,6 +1138,20 @@ describe("the paper on screen (H5-12)", () => {
     expect(screen.getByText("**my** words")).toBeInTheDocument(); // the person's message as typed
   });
 
+  it("numbers the agent's options as written, with sub-points under their option (#1086 R2-1)", async () => {
+    history = [message("agent", "1. A\n   - detail\n\n2. B\n\nThen:\n\n3. C\n4. D")];
+    stub(() => [500, {}]);
+    const { container } = render(<ChatPanel slug="demo" />);
+    await openChat();
+    await screen.findByText("B");
+    const [first, second] = Array.from(container.querySelectorAll(".chat-md-body > ol"));
+    const top = Array.from(first.children).map((li) => li.firstChild?.textContent);
+    expect(top).toEqual(["A", "B"]); // B is the second item, so the browser numbers it 2
+    expect(first.querySelector("li > ul > li")).toHaveTextContent("detail");
+    expect(first.getAttribute("start")).toBeNull();
+    expect(second.getAttribute("start")).toBe("3");
+  });
+
   it("Send back with this note sends the draft back with the person's note (#1084 R1-2)", async () => {
     checkpoint = "appraisal";
     stageStatus = "awaiting_review";
@@ -1210,3 +1224,4 @@ describe("the paper on screen (H5-12)", () => {
     await waitFor(() => expect(screen.queryByTestId("proposed")).not.toBeInTheDocument());
   });
 });
+

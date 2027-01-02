@@ -585,7 +585,7 @@ action is recorded as a `chat.action_proposed` event and returned with the shell
 command that does it; the chat never transitions a stage, so the person stays the one who acts. In
 the web app the proposal shows what it will do and a button that does it (`ChatPanel`'s `act`):
 "Start scoping with this" approves the settings and sends the brief as the first interview message,
-"Send back with this note" revises a scoping draft or sends a later one back, "Run it" starts the
+"Send back with this note" sends the draft awaiting review back with the note, "Run it" starts the
 step's agent; "Not now" dismisses it. A
 failed run appends a `system` chat message with the reason. `literate chat <slug> "text"` prints the
 reply and any proposed command (exit 1 when the turn failed); `literate chat <slug>` prints the
@@ -1416,8 +1416,8 @@ cell; the Appraisal grid also keeps the row of an open "Correct design" form.
 ### Chat panel, run button and live updates (H1-5b)
 
 `ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's
-message (`POST /projects/{slug}/chat`), and shows a proposed action as its command for the person to
-run; it never runs it. A failed turn shows its reason. The stage view offers "Run scoping agent" (with
+message (`POST /projects/{slug}/chat`), and shows a proposed action as a card with a button that
+does it on the person's click, and "Not now" (#1084); it never acts alone. A failed turn shows its reason. The stage view offers "Run scoping agent" (with
 an optional request) when the checkpoint has an agent the API can run and is not awaiting review or
 approved; it polls `GET .../jobs/{id}` every second and reloads when the job is no longer `running`,
 showing a failed run's reason. The job route reports `running` until the project accepts writes again,
