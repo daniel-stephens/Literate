@@ -116,11 +116,20 @@ function BlockView({ block }: { block: Block }) {
         </p>
       );
     case "list": {
-      const items = block.items.map((item, i) => (
-        <li key={i}>
-          <Inlines pieces={item} />
-        </li>
-      ));
+      const items = block.items.map((item, i) => {
+        const sub = block.sub?.[i];
+        const subItems = sub?.items.map((piece, k) => (
+          <li key={k}>
+            <Inlines pieces={piece} />
+          </li>
+        ));
+        return (
+          <li key={i}>
+            <Inlines pieces={item} />
+            {sub && (sub.ordered ? <ol start={sub.start}>{subItems}</ol> : <ul>{subItems}</ul>)}
+          </li>
+        );
+      });
       return block.ordered ? <ol start={block.start}>{items}</ol> : <ul>{items}</ul>;
     }
     case "table":
