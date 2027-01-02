@@ -1209,7 +1209,7 @@ describe("the chat beside the workspace (H5-12)", () => {
     const calls = server("awaiting_review", draft, {
       "GET /projects": { projects: ["demo"] },
       "GET /projects/demo/chat": { messages: [] },
-      "POST /projects/demo/chat": REPLY,
+      "POST /projects/demo/chat/stream": { done: REPLY },
       "POST /projects/demo/answers/verify": { verified: 1 },
     });
     render(<App session={{ account: { username: "dana", admin: false }, logOut: () => {} }} />);
@@ -1220,7 +1220,7 @@ describe("the chat beside the workspace (H5-12)", () => {
 
   const chat = () => screen.getByRole("complementary", { name: "Project chat" });
   const ask = (text: string) => userEvent.type(within(chat()).getByRole("textbox", { name: "Message" }), `${text}{Enter}`);
-  const sent = (calls: Call[]) => calls.filter((c) => c.method === "POST" && c.path === "/projects/demo/chat").map((c) => c.body);
+  const sent = (calls: Call[]) => calls.filter((c) => c.method === "POST" && c.path === "/projects/demo/chat/stream").map((c) => c.body);
 
   afterEach(() => window.history.replaceState(null, "", "/"));
 

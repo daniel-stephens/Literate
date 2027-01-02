@@ -44,12 +44,17 @@ function stub(reply: (text: string) => [number, unknown]) {
       if (url === "/api/projects/demo/attachments") {
         return new Response(JSON.stringify({ attachments }), { status: 200 });
       }
-      if ((init?.method ?? "GET") === "POST" && url.endsWith("/chat")) {
+      if ((init?.method ?? "GET") === "POST" && url.endsWith("/chat/stream")) {
         const body = JSON.parse(String(init?.body));
         posted.push(body);
         history = [...history, message("user", body.text)];
         const [code, data] = reply(body.text);
-        return new Response(JSON.stringify(data), { status: code });
+        if (code !== 200) return new Response(JSON.stringify(data), { status: code });
+        // the reply as the server streams it: its text in two pieces, then the answer (#1088)
+        const said = (data as { reply?: string | null }).reply ?? "";
+        const half = Math.floor(said.length / 2);
+        const lines = [...(said ? [{ text: said.slice(0, half) }, { text: said.slice(half) }] : []), { done: data }];
+        return new Response(lines.map((l) => JSON.stringify(l)).join("\n") + "\n", { status: 200 });
       }
       expect(url).toBe("/api/projects/demo/chat");
       return new Response(JSON.stringify({ messages: history }), { status: 200 });
@@ -714,7 +719,7 @@ describe("ChatPanel", () => {
     let release: () => void = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
-      if ((init?.method ?? "GET") === "POST" && String(url).endsWith("/chat")) await held;
+      if ((init?.method ?? "GET") === "POST" && String(url).endsWith("/chat/stream")) await held;
       return base(url as string, init);
     });
     render(<ChatPanel slug="demo" />);
@@ -738,7 +743,7 @@ describe("ChatPanel", () => {
     stub(() => [200, {}]);
     const base = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
-      if ((init?.method ?? "GET") === "POST" && String(url).endsWith("/chat")) {
+      if ((init?.method ?? "GET") === "POST" && String(url).endsWith("/chat/stream")) {
         return new Response(JSON.stringify({ detail: "a run is under way" }), { status: 409 }); // nothing recorded
       }
       return base(url as string, init);
@@ -1133,6 +1138,57 @@ describe("the paper on screen (H5-12)", () => {
     expect(screen.getByText("<script>alert(1)</script>")).toBeInTheDocument();
     expect(container.querySelector(".chat-md-body script")).toBeNull();
     expect(screen.getByText("**my** words")).toBeInTheDocument(); // the person's message as typed
+  });
+
+  it("shows the reply, formatted, while it is written, then the recorded one (#1088)", async () => {
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let finish: () => void = () => {};
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "POST" && String(url).endsWith("/chat/stream")) {
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(JSON.stringify({ text: "Two **options**" }) + "\n"));
+            finish = () => {
+              history = [...history, message("user", "which?"), message("agent", "Two **options**: narrow or broad.")];
+              controller.enqueue(encoder.encode(JSON.stringify({ text: ": narrow or broad." }) + "\n"));
+              const done = { ok: true, reply: "Two **options**: narrow or broad.", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 };
+              controller.enqueue(encoder.encode(JSON.stringify({ done })));
+              controller.close();
+            };
+          },
+        });
+        return new Response(body, { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    const { container } = render(<ChatPanel slug="demo" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "which?{Enter}");
+    const bold = await screen.findByText("options");
+    expect(bold.tagName).toBe("STRONG");
+    expect(container.querySelector(".message.streaming")).not.toBeNull();
+    expect(screen.queryByTestId("running")).toBeNull(); // the text replaces the ring
+    act(() => finish());
+    await waitFor(() => expect(container.querySelector(".message.streaming")).toBeNull());
+    expect(await screen.findByText(/narrow or broad/)).toBeInTheDocument();
+  });
+
+  it("gives the text back when the turn is refused inside the stream (#1088)", async () => {
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "POST" && String(url).endsWith("/chat/stream")) {
+        return new Response(JSON.stringify({ error: "The agent's run is still in progress.", status: 409 }) + "\n", { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "Count them{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The agent's run is still in progress.");
+    expect(screen.getByLabelText("Message")).toHaveValue("Count them");
   });
 });
 

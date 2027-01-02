@@ -6,14 +6,20 @@ only the declaration (path, status, how the body and query are read) is Django's
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
-from django.http import HttpRequest
+from asgiref.sync import sync_to_async
+from django.db import connection
+from django.http import HttpRequest, StreamingHttpResponse
 from ninja import NinjaAPI, Query, Status
+from ninja.errors import HttpError
 
 from literate.api import scoping as routes
-from literate.api.context import ApiContext
+from literate.api.context import ERROR_STATUS, ApiContext
 from literate.api.projects import HumanAction
 from literate.api.scoping import (
     ChatIn,
@@ -27,9 +33,73 @@ from literate.api.scoping import (
     TryCriteria,
     UnderstandingEdit,
 )
+from literate.runtime.listen import listening
+
+log = logging.getLogger(__name__)
 
 CHUNK_BYTES = 64 * 1024
 """How much of an attachment's body one read takes."""
+
+
+def _refusal_status(exc: BaseException) -> int | None:
+    """The status the API answers ``exc`` with (:data:`ERROR_STATUS`), ``None`` for any other."""
+    if isinstance(exc, HttpError):
+        return exc.status_code
+    for error, status in ERROR_STATUS.items():
+        if isinstance(exc, error):
+            return status
+    return None
+
+
+def _line(data: dict[str, Any]) -> bytes:
+    return (json.dumps(data, ensure_ascii=False) + "\n").encode()
+
+
+async def chat_lines(ctx: ApiContext, slug: str, body: ChatIn) -> AsyncIterator[bytes]:
+    """One chat turn as NDJSON lines (#1088): ``{"text": ...}`` as the reply grows (``{"reset":
+    ...}`` when the runtime starts it again), then ``{"done": <what POST /chat answers>}``, or
+    ``{"error": ..., "status": ...}`` for a refusal, with nothing recorded, as ``/chat`` would
+    answer it. The turn runs on the request's thread, as ``/chat`` does; a person who leaves does
+    not stop it, so its reply is still recorded."""
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    sent = [""]  # the text already on its way; written on the turn's thread only
+
+    def hear(text: str) -> None:
+        before, sent[0] = sent[0], text
+        item = {"text": text[len(before) :]} if text.startswith(before) else {"reset": text}
+        if next(iter(item.values())) or "reset" in item:
+            loop.call_soon_threadsafe(queue.put_nowait, item)
+
+    def turn() -> dict[str, Any]:
+        try:
+            with listening(hear):
+                return routes.chat(ctx, slug, body)
+        finally:
+            connection.close()  # as the event stream does: no connection held after the turn
+
+    job = asyncio.ensure_future(sync_to_async(turn, thread_sensitive=True)())
+    while True:
+        heard = asyncio.ensure_future(queue.get())
+        finished, _ = await asyncio.wait({heard, job}, return_when=asyncio.FIRST_COMPLETED)
+        if heard in finished:
+            yield _line(heard.result())
+            continue
+        heard.cancel()
+        break
+    while not queue.empty():
+        yield _line(queue.get_nowait())
+    try:
+        answer = job.result()
+    except Exception as exc:
+        status = _refusal_status(exc)
+        if status is None:
+            log.error("chat stream for %s failed", slug, exc_info=exc)
+            yield _line({"error": "Internal Server Error", "status": 500})
+        else:
+            yield _line({"error": str(exc), "status": status})
+        return
+    yield _line({"done": answer})
 
 
 def _body_chunks(request: HttpRequest) -> Iterator[bytes]:
@@ -166,6 +236,18 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
     def chat(request: HttpRequest, slug: str, body: ChatIn) -> dict[str, Any]:
         """One chat turn: the reply and any proposed command (a failed turn is ``ok: false``)."""
         return routes.chat(ctx, slug, body)
+
+    @api.post("/projects/{slug}/chat/stream")
+    def chat_stream(request: HttpRequest, slug: str, body: ChatIn) -> StreamingHttpResponse:
+        """One chat turn with its reply streamed as NDJSON lines (:func:`chat_lines`, #1088). Like
+        the event stream, the body is an async generator: it needs the ASGI server."""
+        ctx.store(slug)  # 404 before the stream starts
+        response = StreamingHttpResponse(
+            chat_lines(ctx, slug, body), content_type="application/x-ndjson"
+        )
+        response["Cache-Control"] = "no-cache"
+        response["X-Accel-Buffering"] = "no"  # a proxy passes each line on at once
+        return response
 
     @api.get("/projects/{slug}/chat")
     def chat_history(

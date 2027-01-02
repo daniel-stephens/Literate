@@ -586,7 +586,16 @@ command that does it; the chat never transitions a stage, so the person stays th
 the web app the proposal shows what it will do and a button that does it (`ChatPanel`'s `act`):
 "Start scoping with this" approves the settings and sends the brief as the first interview message,
 "Send back with this note" revises a scoping draft or sends a later one back, "Run it" starts the
-step's agent; "Not now" dismisses it. A
+step's agent; "Not now" dismisses it.
+
+The web chat sends a turn to `POST /projects/{slug}/chat/stream` (#1088): NDJSON lines of
+`{"text": ...}` as the reply grows (`{"reset": ...}` if the runtime starts it again), then
+`{"done": <the /chat answer>}`, or `{"error", "status"}` for a refusal, nothing recorded. The route
+runs `chat_turn` inside `runtime.listen.listening`, a context variable, so `AgentTask` and its
+`prompt_hash` are unchanged; the OpenAI runtime (and the local one) streams its calls while a
+listener is set and reads the `reply` field out of the partial `submit_output` arguments with
+`partial_field`. Other runtimes answer whole and the stream carries only the final line. Caddy
+passes the route through unbuffered (`deploy/caddy/Caddyfile`). A
 failed run appends a `system` chat message with the reason. `literate chat <slug> "text"` prints the
 reply and any proposed command (exit 1 when the turn failed); `literate chat <slug>` prints the
 recent chat.

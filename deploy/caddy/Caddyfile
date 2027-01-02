@@ -25,6 +25,13 @@
 		}
 	}
 
+	# The chat's streamed reply (#1088): each line passed on at once, not compressed or buffered.
+	handle /api/projects/*/chat/stream {
+		reverse_proxy {args[0]} {
+			flush_interval -1
+		}
+	}
+
 	handle {
 		encode zstd gzip
 		reverse_proxy {args[0]}

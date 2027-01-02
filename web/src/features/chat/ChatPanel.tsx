@@ -106,6 +106,7 @@ export default function ChatPanel({
   // the agent restated the last answer and holds its next question for the person's yes (H9-1d)
   const [pending, setPending] = useState(false);
   const [steps, setSteps] = useState<string[]>([]); // what the agent did for the reply awaited (#1068)
+  const [streamed, setStreamed] = useState(""); // the chat agent's reply so far, as it is written (#1088)
   const [confirming, setConfirming] = useState(false);
   const [loaded, setLoaded] = useState(false); // the chat's history has been read once
   const askedToOpen = useRef(false); // the interview's opening was asked for
@@ -291,7 +292,7 @@ export default function ChatPanel({
     if (showing && list.current && !empty) list.current.scrollTop = list.current.scrollHeight;
     // the list is drawn only once the review's stage is known, which may come after the
     // messages: scroll then too, or a reloaded page opens the chat at its first message (#858)
-  }, [showing, messages.length, jobId, askToConfirm, drawn, folded, steps.length, sending]);
+  }, [showing, messages.length, jobId, askToConfirm, drawn, folded, steps.length, sending, streamed.length]);
 
   // the person's own documents, shown and attached where scoping happens
   useEffect(() => {
@@ -479,8 +480,11 @@ export default function ChatPanel({
         const stage = at?.checkpoint ?? "project";
         setMessages((current) => [...current, { role: "user", text: message, stage, time: "" }]);
         setText("");
-        const reply = await api.chat(slug, message, paper?.withheld ? undefined : paper?.id);
+        const reply = await api.chatStream(slug, message, paper?.withheld ? undefined : paper?.id, setStreamed);
         setProposed(reply.proposed);
+        // the finished reply stays on screen until the chat, read again, brings the recorded one
+        const said = reply.ok ? reply.reply : null;
+        if (said) setMessages((current) => [...current, { role: "agent", text: said, stage, time: "" }]);
         setError(reply.ok ? null : `The chat agent could not answer: ${reply.reason}`);
         setRevision((n) => n + 1);
       }
@@ -492,6 +496,7 @@ export default function ChatPanel({
       refused(err);
     } finally {
       setSending(false);
+      setStreamed(""); // the recorded reply, read again, takes its place
     }
   }
 
@@ -782,7 +787,15 @@ export default function ChatPanel({
             <span className="hint">Yes shows the agent&apos;s next question. Not quite: say what is wrong in the box below.</span>
           </li>
         )}
-        {(jobId !== null || sending) && (
+        {sending && streamed !== "" ? (
+          // the reply as it is written (#1088), formatted as the recorded one will be
+          <li className="message agent streaming" aria-live="polite">
+            <span className="who">Literate</span>
+            <div className="bubble chat-md">
+              <Markdown blocks={markdown(streamed)} className="chat-md-body" />
+            </div>
+          </li>
+        ) : (jobId !== null || sending) && (
           <Working
             steps={steps}
             label={

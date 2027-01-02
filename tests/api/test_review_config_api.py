@@ -149,3 +149,36 @@ def test_runs_use_the_review_budget(
 def test_server_default_without_config(client: TestClient, factory: Factory) -> None:
     assert client.post("/projects/demo/chat", json={"text": "hi"}).status_code == 200
     assert factory.asked == ["fake"] and factory.built[0].tasks[0].model is None
+
+
+def _lines(text: str) -> list[dict[str, Any]]:
+    import json
+
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def test_chat_stream_sends_the_reply_as_it_grows_then_the_answer(client: TestClient) -> None:
+    """#1088: text lines that add up to the reply, then what POST /chat answers."""
+    streamed = client.post("/projects/demo/chat/stream", json={"text": "hi"})
+    assert streamed.status_code == 200, streamed.text
+    assert streamed.headers["content-type"].startswith("application/x-ndjson")
+    lines = _lines(streamed.text)
+    assert [line["text"] for line in lines[:-1]] == ["o", "k"]  # the fake tells it in two steps
+    done = lines[-1]["done"]
+    assert done["ok"] and done["reply"] == "ok" and done["proposed"] is None
+    plain = client.post("/projects/demo/chat", json={"text": "hi"}).json()
+    assert set(done) == set(plain)
+    said = [m["text"] for m in client.get("/projects/demo/chat").json()["messages"]]
+    assert said == ["hi", "ok", "hi", "ok"]  # recorded as /chat records it
+
+
+def test_chat_stream_refusal_is_a_line_with_its_status_and_nothing_is_written(
+    client: TestClient, factory: Factory
+) -> None:
+    refused = client.post("/projects/demo/chat/stream", json={"text": "hi", "paper": "ghost"})
+    assert refused.status_code == 200
+    (line,) = _lines(refused.text)
+    assert line["status"] == 404 and "ghost" in line["error"]
+    assert client.get("/projects/demo/chat").json()["messages"] == []
+    assert factory.asked == []
+    assert client.post("/projects/ghost/chat/stream", json={"text": "hi"}).status_code == 404
