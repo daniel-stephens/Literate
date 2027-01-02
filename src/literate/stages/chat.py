@@ -98,9 +98,14 @@ def chat_output_schema(checkpoint: str, status: str) -> dict[str, Any]:
                 "properties": {
                     "kind": {"type": "string", "enum": ["start_scoping"]},
                     "checkpoint": {"type": "string", "enum": [checkpoint]},
-                    "brief": {"type": "string", "maxLength": MAX_ACTION_TEXT},
+                    "brief": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": MAX_ACTION_TEXT,
+                        "pattern": r"\S",
+                    },
                 },
-                "required": ["kind", "checkpoint"],
+                "required": ["kind", "checkpoint", "brief"],
                 "additionalProperties": False,
             }
         )
