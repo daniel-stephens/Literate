@@ -156,6 +156,8 @@ class _Turn:
         self.touched: set[str] = set()
         self.quotes: list[str] = []
         """Quotes behind the protected slot being applied."""
+        self.unlocated = False
+        """A pasted paper could not be located, so paper text may be in ``own``."""
         self.delegated_now: set[str] = set()
         """Slots this message handed to the agent: an answer in it does not undo that."""
 
@@ -242,6 +244,7 @@ def _dates(t: _Turn, p: DatesProposal) -> None:
     before, t.quotes = s.value_fields(), []
     if _flag(t, "date_range", p.unrestricted, "years"):
         s.unrestricted, s.start_year, s.end_year = True, None, None
+    kept: dict[str, str] = {}
     for field, q in (("start_year", p.start_year), ("end_year", p.end_year)):
         if q is None or not t.said(q, "date_range"):
             continue
@@ -250,15 +253,18 @@ def _dates(t: _Turn, p: DatesProposal) -> None:
         if t.grounded(q, "date_range", back is not None or _int(year) in g.years_in(q.quote)):
             setattr(s, field, _int(year))
             s.unrestricted = False
+            kept[field] = q.quote
             t.quotes.append(q.quote)
     if s.start_year is not None and s.end_year is not None and s.start_year > s.end_year:
-        if p.end_year is None:  # an older end year the new start passes: it no longer holds
-            t.dropped.append(f"date_range: the end year {s.end_year} is before {s.start_year}")
-            s.end_year = None
+        if len(kept) == 1:  # the older year the new one passes no longer holds
+            old = "end_year" if "start_year" in kept else "start_year"
+            t.dropped.append(f"date_range: the earlier {old.replace('_', ' ')} no longer holds")
+            setattr(s, old, None)
         else:
             t.dropped.append(f"date_range: {s.start_year} to {s.end_year} runs backwards")
             s.start_year, s.end_year = _int(before["start_year"]), _int(before["end_year"])
-            t.quotes = []
+            s.unrestricted = bool(before["unrestricted"])
+            t.quotes = [q for q in t.quotes if q not in kept.values()]
     if t.quotes:
         t.confirm("date_range", before, t.quotes)
 
@@ -323,8 +329,11 @@ def _int(value: object) -> int | None:
 def _taken(t: _Turn, q: Quoted, name: str, confirmed: bool) -> str | None:
     """Where an unprotected value comes from ("user" or "seed_paper"), or ``None`` when it is not
     taken: a seed-paper value must be in a pasted paper and never touches a confirmed slot."""
+    if confirmed and (q.source == "seed_paper" or t.unlocated):
+        t.dropped.append(f"{name}: {q.value!r} would replace a confirmed value without the person")
+        return None
     if q.source == "seed_paper":
-        if confirmed or not any(g.contains(p, q.quote) for p in t.papers):
+        if not any(g.contains(p, q.quote) for p in t.papers):
             t.dropped.append(f"{name}: {q.value!r} is not in the pasted papers")
             return None
         return "seed_paper"
@@ -414,6 +423,20 @@ def _readback(t: _Turn, reply: Reply | None, shown: dict[str, dict[str, object]]
             setattr(t.s, name, type(slot)())
 
 
+_FILLER = re.compile(
+    r"\b(please|option|i'?ll take|i choose|i pick|let'?s go with|go with|the|ok|okay|thanks|"
+    r"answer|choice)\b"
+)
+
+
+def _bare_letter(quote: str) -> str | None:
+    """The letter a reply names when it is only a letter with filler ("b", "(b)", "option b
+    please"); ``None`` for a letter inside other words ("a few years")."""
+    rest = _FILLER.sub(" ", quote)
+    rest = re.sub(r"[\s().,;:!\"']+", " ", rest).strip()
+    return rest if re.fullmatch(r"[a-z]", rest) else None
+
+
 def _option(t: _Turn, choice: OptionChoice | None, offered: list[str]) -> None:
     """A lettered choice counts only for a slot whose options were shown in the last message."""
     if choice is None:
@@ -434,11 +457,14 @@ def _option(t: _Turn, choice: OptionChoice | None, offered: list[str]) -> None:
         t.dropped.append(f"{choice.slot}: option {choice.letter!r} was handed to the agent")
         t.delegate(choice.slot)
         return
-    names_letter = re.search(rf"(?<![a-z])\(?{letter}\)?(?![a-z])", quote)
-    others = [
-        k for k in options if k != letter and re.search(rf"(?<![a-z])\(?{k}\)?(?![a-z])", quote)
-    ]
-    if not (names_letter and not others) and not g.words_in_quote(options[letter][0], choice.quote):
+    own = g.normalise(t.own)
+    sentence = g.sentence_of(t.own, choice.quote)
+    end = own.find(sentence) + len(sentence)
+    asks = "?" in sentence or own[end : end + 1] == "?"
+    if asks or g.NEGATION.search(sentence):  # "not b", "what does b mean?"
+        t.dropped.append(f"{choice.slot}: {choice.quote!r} does not choose an option")
+        return
+    if not (_bare_letter(quote) == letter or g.words_in_quote(options[letter][0], choice.quote)):
         t.dropped.append(f"{choice.slot}: the words {choice.quote!r} do not choose ({letter})")
         return
     values = dict(options[letter][1])
@@ -466,8 +492,10 @@ def apply(state: InterviewState, proposal: Proposal, message: str, *, today: dat
     own = masked.own
     if masked.unmatched:  # paper text may still be in "own": no protected value from this message
         t.dropped.append("a pasted paper could not be located; protected values were not taken")
+        t.unlocated = True
         proposal = proposal.model_copy(
             update={
+                "option_choice": None,
                 "date_range": None,
                 "evidence_types": None,
                 "geography_language": None,
@@ -480,13 +508,8 @@ def apply(state: InterviewState, proposal: Proposal, message: str, *, today: dat
         SeedPaper(**p.model_dump(exclude={"opening", "closing"})) for p in proposal.seed_papers
     )
     for d in proposal.delegated:
-        if (
-            d.slot in SLOTS
-            and g.contains(own, d.quote)
-            and g.delegates(own, d.quote)
-            and d.slot not in new.delegated
-        ):
-            new.delegated.append(d.slot)
+        if d.slot in SLOTS and g.contains(own, d.quote) and g.delegates(own, d.quote):
+            t.delegate(d.slot)  # counts for this message even when already recorded
     _readback(t, proposal.readback_response, state.shown_for_confirmation)
     _option(t, proposal.option_choice, state.options_offered)
     _unprotected(t, proposal, first or bool(masked.unmatched))  # paper text may be "own"

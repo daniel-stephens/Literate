@@ -478,7 +478,7 @@ def test_a_new_start_after_an_older_end_clears_the_end() -> None:
     p = Proposal(date_range=DatesProposal(start_year=q(0, "the last 10 years")))
     update = apply(state, p, "the last 10 years", today=TODAY)
     assert (update.state.date_range.start_year, update.state.date_range.end_year) == (2017, None)
-    assert any("before 2017" in d for d in update.dropped)
+    assert any("earlier end year no longer holds" in d for d in update.dropped)
 
 
 def test_an_unlocated_paper_leaves_unprotected_values_unconfirmed() -> None:
@@ -494,3 +494,78 @@ def test_answering_a_delegated_text_slot_ends_the_delegation() -> None:
     state.delegated = ["focus_intervention"]
     s = run("on staffing", Proposal(focus_intervention=q("staffing", "on staffing")), state)
     assert s.delegated == []
+
+
+# -- review of #1081, round 2 ---------------------------------------------------------------------
+
+
+def test_a_delegation_in_the_message_survives_an_answer_in_it() -> None:
+    p = Proposal(
+        date_range=DatesProposal(start_year=q(2015, "Since 2015")),
+        delegated=[Delegation(slot="date_range", quote="Actually, you pick the years")],
+    )
+    s = run("Since 2015. Actually, you pick the years.", p)
+    assert "date_range" in s.delegated
+
+
+def test_a_letter_counts_only_as_a_clear_choice() -> None:
+    def pick(message: str, letter: str, quote: str) -> str:
+        choice = OptionChoice(slot="date_range", letter=letter, quote=quote)
+        return run(
+            message, Proposal(option_choice=choice), _offered("date_range")
+        ).date_range.status
+
+    assert pick("Only a few years", "a", "a few years") == "empty"
+    assert pick("Not b", "b", "b") == "empty"
+    assert pick("What does b mean?", "b", "b") == "empty"
+    assert pick("Not the last 10 years", "b", "the last 10 years") == "empty"
+    assert pick("Option b please", "b", "Option b please") == "confirmed"
+    assert pick("(b)", "b", "(b)") == "confirmed"
+
+
+def test_an_unlocated_paper_blocks_options_and_confirmed_values() -> None:
+    state = _offered("date_range")
+    state.focus_intervention.value, state.focus_intervention.status = "telehealth", "confirmed"
+    state.outcomes_extraction.value, state.outcomes_extraction.status = ["pain"], "confirmed"
+    p = Proposal(
+        seed_papers=[PastedPaper(opening="not here", closing="nor here")],
+        option_choice=OptionChoice(slot="date_range", letter="a", quote="a"),
+        focus_intervention=q("staffing", "staffing levels"),
+        outcomes_extraction=ListChange(items=[q("falls", "falls")]),
+    )
+    s = run("a. Abstract: staffing levels and falls.", p, state)
+    assert s.date_range.status == "empty"
+    assert s.focus_intervention.value == "telehealth" and s.outcomes_extraction.value == ["pain"]
+
+
+def test_backwards_years_clear_the_older_year_or_restore_all_fields() -> None:
+    state = later()
+    state.date_range.start_year, state.date_range.status = 2010, "confirmed"
+    s = run(
+        "Actually, up to 2005",
+        Proposal(date_range=DatesProposal(end_year=q(2005, "up to 2005"))),
+        state,
+    )
+    assert (s.date_range.start_year, s.date_range.end_year) == (None, 2005)
+    state = later()
+    state.date_range.unrestricted, state.date_range.status = True, "confirmed"
+    both = Proposal(
+        date_range=DatesProposal(
+            start_year=q(2020, "2020 to 2010"), end_year=q(2010, "2020 to 2010")
+        )
+    )
+    s = run("2020 to 2010", both, state)
+    assert s.date_range.unrestricted and s.date_range.start_year is None and not s.gates_due
+    state = later()
+    state.date_range.start_year, state.date_range.end_year, state.date_range.status = (
+        2000,
+        2010,
+        "confirmed",
+    )
+    unquoted = Proposal(
+        date_range=DatesProposal(
+            start_year=q(0, "the last 10 years"), end_year=q(2027, "the last 10 years")
+        )
+    )
+    s = run("the last 10 years", unquoted, state)
+    assert (s.date_range.start_year, s.date_range.end_year) == (2017, None)
