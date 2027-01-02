@@ -243,15 +243,20 @@ def test_an_attempt_keeps_a_connection_only_for_its_owner(backend: ApiBackend) -
                 "api_key": "sk-not-real-12345",
             },
         ).json()
-        named = owner.put("projects/demo/config", json={"by": TEST_USER, "connection": made["id"]})
+        named = owner.put(
+            "projects/demo/config",
+            json={"by": TEST_USER, "connection": made["id"], "tasks": {"chat": made["id"]}},
+        )
         assert named.status_code == 200, named.text
         backend.own("demo", "ben", members.REVIEWER)
         ben = _client(backend, "ben")
         theirs = ben.post("projects/demo/attempts", json={"by": "ben", "name": "  Ben's  "}).json()
         assert theirs["name"] == "Ben's"
         assert load_config(backend.open(theirs["slug"])).connection is None
+        assert load_config(backend.open(theirs["slug"])).tasks == {}  # a task's too (#1057)
         mine = owner.post("projects/demo/attempts", json={"by": TEST_USER, "name": "Mine"}).json()
         assert load_config(backend.open(mine["slug"])).connection == made["id"]
+        assert load_config(backend.open(mine["slug"])).tasks == {"chat": made["id"]}
         assert load_config(backend.open("demo")).connection == made["id"]  # the original keeps it
     finally:
         del os.environ[secret.SECRET_ENV]

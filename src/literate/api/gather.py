@@ -148,7 +148,9 @@ def run_gaps(ctx: ApiContext, slug: str, body: RunAgent) -> dict[str, Any]:
                 "the gap analysis takes no request: it is made without the person's view"
             )
         check_gap_analysis(project)
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        ctx.runtime_for(
+            project.store, body.runtime, body.model, task="synthesis"
+        )  # 422 before the job
         args = jobs.choice(body.runtime, body.model)
         stage = project.machine.current_checkpoint
         return start_job(ctx, project.store, "gap analysis", jobs.GAPS_RUN, args, stage=stage)

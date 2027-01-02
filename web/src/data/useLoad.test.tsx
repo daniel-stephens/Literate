@@ -195,6 +195,17 @@ describe("useProjectLoad (H14-2a)", () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it("never reloads for an agent's step, even when asked for every kind (#1068)", async () => {
+    FakeEventSource.sources = [];
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const load = vi.fn(async () => "x");
+    const { result } = renderHook(() => useProjectLoad("demo", "steps", load, { on: () => true }));
+    await waitFor(() => expect(result.current.data).toBe("x"));
+    act(() => FakeEventSource.sources[0].emit("tool.call"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, BURST_QUIET_MS + 100)));
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
   it("loads a different review's data under its own key", async () => {
     vi.stubGlobal("EventSource", FakeEventSource);
     const load = vi.fn(async () => "x");

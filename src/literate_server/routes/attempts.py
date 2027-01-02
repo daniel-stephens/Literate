@@ -128,14 +128,24 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
             members.add_member(attempt.slug, request.user, members.OWNER)
             # An attempt runs on a model connection only if its maker owns it: otherwise each
             # attempt would spend the review's remaining budget again on someone else's key.
+            # The same holds for each task's own connection (#1057).
             config = load_config(attempt)
-            if (
-                config.connection is not None
-                and not ConnectionRow.objects.filter(
-                    pk=config.connection, owner=request.user
-                ).exists()
-            ):
-                save_config(attempt, {**config.model_dump(), "connection": None}, body.by)
+            named = {config.connection, *config.tasks.values()} - {None}
+            mine = set(
+                ConnectionRow.objects.filter(pk__in=named, owner=request.user).values_list(
+                    "pk", flat=True
+                )
+            )
+            if named - mine:
+                save_config(
+                    attempt,
+                    {
+                        **config.model_dump(),
+                        "connection": config.connection if config.connection in mine else None,
+                        "tasks": {t: c for t, c in config.tasks.items() if c in mine},
+                    },
+                    body.by,
+                )
         return Status(201, entry(project, slug, makers([project]).get(project.pk)))
 
     @api.get("/projects/{slug}/attempts")

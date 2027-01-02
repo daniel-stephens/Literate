@@ -294,7 +294,13 @@ def _sources(f: _Facts) -> _Filled:
     if f.recorded_unreadable:
         text += f" The latest query plan could not be read: {f.recorded_unreadable}."
     flow = f.flow
-    if flow.records_uploaded:
+    if flow.uploads_from_recorded_searches:  # the papers the recorded searches found (#1056)
+        text += (
+            f" Papers uploaded from the database searches: {flow.records_uploaded}; records "
+            f"excluded before upload (screened on the database site): "
+            f"{flow.excluded_before_upload}."
+        )
+    elif flow.records_uploaded:
         text += f" Papers uploaded by hand that matched no search: {flow.records_uploaded}."
     if flow.records_from_citation_searching:
         text += f" Citation searching added {flow.records_from_citation_searching} records."

@@ -12,7 +12,7 @@ body (:class:`~literate_server.activity.record.RecordWrites`).
 from __future__ import annotations
 
 import json
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 import httpx2
 from django.db import IntegrityError, transaction
@@ -22,7 +22,7 @@ from ninja import NinjaAPI, Status
 from ninja.errors import HttpError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from literate.api.config import check_with_key
+from literate.api.config import check_with_key, list_models_with_key
 from literate.api.context import ApiContext
 from literate.core.nul import contains_nul
 from literate_server.connections import secret
@@ -36,6 +36,9 @@ NEEDS_URL = "An OpenAI-compatible connection needs its server's address"
 NO_URL = "Only an OpenAI-compatible connection takes an address"
 BOTH_PRICES = "Give both prices (input and output, USD per million tokens) or neither"
 TAKEN = "You already have a connection named {name!r}"
+KIND_MISMATCH = "A saved key is sent only to its own provider: type a key for this one"
+
+_T = TypeVar("_T", bound=BaseModel)
 
 CHECK_TRANSPORT: httpx2.BaseTransport | None = None
 """The transport the connection check calls the provider with; tests set a mock one."""
@@ -56,13 +59,29 @@ class ConnectionIn(BaseModel):
     price_out: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
+class ModelsIn(BaseModel):
+    """What the form sends to list models (#1054): the provider, its address, and a typed key or
+    the id of one of the person's own connections whose saved key is used."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    kind: Literal["openai", "openai-compatible", "anthropic"]
+    base_url: str | None = Field(default=None, max_length=300)
+    api_key: str | None = Field(default=None, max_length=500)
+    connection_id: int | None = None
+
+
 def _parse(request: HttpRequest) -> ConnectionIn:
     """The body, or 422 naming the fields at fault and never their values."""
+    return _body(request, ConnectionIn)
+
+
+def _body(request: HttpRequest, shape: type[_T]) -> _T:
     try:
         data = json.loads(request.body or b"{}")
         if contains_nul(data):
             raise HttpError(422, "The request contains a NUL character, which cannot be stored")
-        return ConnectionIn.model_validate(data)
+        return shape.model_validate(data)
     except (ValueError, UnicodeDecodeError) as exc:  # ValidationError is a ValueError
         if isinstance(exc, ValidationError):
             fields = sorted({".".join(map(str, e["loc"])) or "body" for e in exc.errors()})
@@ -156,6 +175,36 @@ def register(api: NinjaAPI, ctx: ApiContext) -> None:
         _apply(row, _parse(request))
         _save(row)
         return Status(201, as_json(row))
+
+    @api.post("/connections/models", response={200: dict[str, Any]})
+    def list_models(request: HttpRequest) -> dict[str, Any]:
+        """The models a key can use, for the form's dropdown (#1054): a typed key, or the saved
+        key of one of the person's own connections. No tokens are spent and no key is answered;
+        an address is checked as saving checks it."""
+        body = _body(request, ModelsIn)
+        base_url = (body.base_url or "").rstrip("/") or None
+        if body.kind == "openai-compatible" and not base_url:
+            raise HttpError(422, NEEDS_URL)
+        if body.kind != "openai-compatible":
+            base_url = None
+        key = body.api_key or None
+        try:
+            if base_url:
+                check_address(base_url)
+            if key is None and body.connection_id is not None:
+                row = _mine(request, body.connection_id)
+                if row.kind != body.kind:  # a saved key goes only to its own provider (R1-6)
+                    raise HttpError(422, KIND_MISMATCH)
+                key = secret.decrypt(row.key_token, row.name) if row.key_token else None
+        except (AddressError, secret.KeySecretError) as exc:
+            raise HttpError(422, str(exc)) from None
+        if key is None and body.kind != "openai-compatible":
+            raise HttpError(
+                422, NEEDS_KEY.format(kind="OpenAI" if body.kind == "openai" else "Anthropic")
+            )
+        return list_models_with_key(body.kind, base_url, key, CHECK_TRANSPORT)
+
+    # registered before /connections/{connection_id}, which would take "models" as an id
 
     @api.put("/connections/{connection_id}", response={200: dict[str, Any]})
     def update_connection(request: HttpRequest, connection_id: int) -> dict[str, Any]:

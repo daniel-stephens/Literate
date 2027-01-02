@@ -63,8 +63,8 @@ def _walk(api: ApiClient, store: Any) -> dict[str, Any]:
         if kind in NO_MODEL:
             continue
 
-        def runtime_for(*args: Any, kind: str = kind) -> Any:
-            built[kind] = api.context.runtime_for(*args)
+        def runtime_for(*args: Any, kind: str = kind, **task: Any) -> Any:
+            built[kind] = api.context.runtime_for(*args, **task)
             raise BuiltError
 
         with pytest.raises(BuiltError):

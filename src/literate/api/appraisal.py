@@ -191,7 +191,9 @@ def start_run(ctx: ApiContext, slug: str, body: RunAppraisal) -> dict[str, Any]:
             )
         with refused():
             project_tool(project.store)
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        ctx.runtime_for(
+            project.store, body.runtime, body.model, task="appraisal"
+        )  # 422 before the job
         args = jobs.choice(
             body.runtime, body.model, request=body.request, max_studies=body.max_studies
         )

@@ -155,7 +155,7 @@ def run_job(ctx: ApiContext, slug: str, body: DraftQueries) -> dict[str, Any]:
             databases = picked(body.databases)
         except ValueError as exc:
             raise InputError(str(exc)) from exc
-        ctx.runtime_for(flow.store, body.runtime, body.model)  # 422 before the job
+        ctx.runtime_for(flow.store, body.runtime, body.model, task="scoping")  # 422 before the job
         args = jobs.choice(body.runtime, body.model, request=body.request, databases=databases)
         return start_job(ctx, flow.store, DRAFT_JOB, jobs.QUERY_HELP_RUN, args, stage=CHECKPOINT)
 

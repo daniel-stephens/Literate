@@ -298,6 +298,21 @@ export interface ModelConnection {
   free: boolean;
 }
 
+/** What the connection form sends to list models (#1054): a typed key, or a saved connection's. */
+export interface ModelListIn {
+  kind: ModelConnection["kind"];
+  base_url?: string | null;
+  api_key?: string | null;
+  connection_id?: number | null;
+}
+
+/** The models a key can use; ``reason`` says why there are none when the provider refused. */
+export interface ModelList {
+  active: boolean;
+  reason: string | null;
+  models: string[];
+}
+
 /** What a person sends for a connection. ``api_key``: omitted keeps the saved key, "" removes it. */
 export interface ModelConnectionIn {
   name: string;
@@ -1047,6 +1062,12 @@ const loggedOutListeners = new Set<() => void>();
  * put the log-in form over the new session). */
 let sessionEpoch = 0;
 
+/** The session now: it changes at every log-in, so what is kept for one account (the person's
+ * connections and their tests, #1066) is not shown to the next one in the same tab. */
+export function currentSession(): number {
+  return sessionEpoch;
+}
+
 /** Tell the listeners about a 401 to a request sent in session `sentIn`, unless it is an old one. */
 function loggedOut(sentIn: number) {
   if (sentIn !== sessionEpoch) return;
@@ -1140,6 +1161,8 @@ export const api = {
   deleteConnection: (id: number) => call<null>("DELETE", `/connections/${id}`),
   /** Ask the provider for its models with the connection's own key; spends no tokens (#1043). */
   checkConnection: (id: number) => call<LlmCheck>("POST", `/connections/${id}/check`),
+  /** The models a typed key, or a saved connection's key, can use; spends no tokens (#1054). */
+  listModels: (body: ModelListIn) => call<ModelList>("POST", "/connections/models", body),
   /** Send a comment from the Feedback button; the server saves it with the logged-in user. */
   sendFeedback: (feedback: FeedbackIn) => call<{ id: number }>("POST", "/feedback", feedback),
   /** ``attempt_of``: for each listed attempt, the project it came from (absent from older servers). */

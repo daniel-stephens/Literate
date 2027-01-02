@@ -234,22 +234,23 @@ def _recorded(pk: int, events: list[dict[str, Any]], current: str | None) -> lis
 
 def _connection_providers(ctx: ApiContext, user: Any, project: str | None) -> list[dict[str, Any]]:
     """The hosts of ``user``'s own model connections and, for a ``project`` ``user`` is a member
-    of, of the one it runs on (only while that connection's owner owns the project: otherwise
-    runs are refused) and of every connection a model check of it used (whoever owns it now, and
-    after it is deleted: the papers went there). Once each, by name."""
+    of, of the ones it runs on (the review's and each task's, #1057; only while that
+    connection's owner owns the project: otherwise runs are refused) and of every connection a
+    model check of it used (whoever owns it now, and after it is deleted: the papers went there).
+    Once each, by name."""
     rows = {row.pk: row for row in ConnectionRow.objects.filter(owner=user)}
     notes: dict[int, str] = {}
     gone: list[dict[str, Any]] = []
     if project and role_of(user, project) is not None:
         try:
             store = ctx.store(project)
-            named = load_config(store).connection
+            config = load_config(store)
+            named = {config.connection, *config.tasks.values()} - {None}
             checked = _checked(store)
         except (ReviewConfigError, StoreError, ValueError):  # no such project, unreadable config
-            named, checked = None, {}
-        if named is not None:
-            row = ConnectionRow.objects.select_related("owner").filter(pk=named).first()
-            if row is not None and role_of(row.owner, project) == OWNER:
+            named, checked = set(), {}
+        for row in ConnectionRow.objects.select_related("owner").filter(pk__in=named):
+            if role_of(row.owner, project) == OWNER:
                 rows[row.pk] = row
         saved = ConnectionRow.objects.select_related("owner").in_bulk(list(checked))
         for pk, events in checked.items():
@@ -258,7 +259,7 @@ def _connection_providers(ctx: ApiContext, user: Any, project: str | None) -> li
                 current = as_connection(saved[pk]).host
                 # only a host a check sent papers to (older events recorded none) gets the note
                 sent = any(d.get("connection_host") in (None, current) for d in events)
-                if sent and (pk != named or role_of(saved[pk].owner, project) != OWNER):
+                if sent and (pk not in named or role_of(saved[pk].owner, project) != OWNER):
                     notes[pk] = CHECKED_NOTE
                 gone += _recorded(pk, events, current)
             else:  # deleted since: as the events recorded it

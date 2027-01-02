@@ -13,6 +13,8 @@ from cryptography.fernet import Fernet
 from django.db import connection
 
 from literate.api.context import InputError
+from literate.core.jobs import JobEnv
+from literate.core.review_config import load_config
 from literate_server.activity.models import Activity
 from literate_server.connections import address, secret
 from literate_server.connections.models import ModelConnection
@@ -406,3 +408,236 @@ def test_a_key_that_cannot_be_sent_is_said_not_a_server_error(
     answer = client.post(f"connections/{made['id']}/check")
     assert answer.status_code == 200
     assert "cannot be sent" in answer.json()["reason"] and not answer.json()["active"]
+
+
+# ---- each task on its own connection, else the review's (#1057) ----
+
+
+def _two(client: ApiClient) -> tuple[int, int]:
+    """The review's connection (gpt-4.1 at $7/$21) and a cheap one for screening ($1/$2)."""
+    review = _create(client, {**OPENAI, "price_in": 7.0, "price_out": 21.0})
+    cheap = {**OPENAI, "name": "Cheap", "model": "gpt-4.1-mini", "price_in": 1.0, "price_out": 2.0}
+    screening = _create(client, cheap)
+    body = {"by": TEST_USER, "connection": review["id"], "tasks": {"screening": screening["id"]}}
+    saved = client.put("projects/demo/config", json=body)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tasks"] == {"screening": screening["id"]}
+    return review["id"], screening["id"]
+
+
+def test_a_task_runs_on_its_own_connection_and_the_rest_on_the_reviews(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    _two(client)
+    store = backend.open("demo")
+    runtime_for = client.context.runtime_for
+    assert runtime_for(store, None, None, task="screening")[2] == "gpt-4.1-mini"
+    assert runtime_for(store, None, None, task="synthesis")[2] == "gpt-4.1"
+    assert runtime_for(store, None, None)[2] == "gpt-4.1"
+    tracker = runtime_for(store, None, None, task="screening")[0]
+    assert tracker.price_of("gpt-4.1-mini") == (1.0, 2.0)
+    # a job's kind (and a checkpoint run's checkpoint) names its task
+    env = JobEnv(store=store, runtime_for=runtime_for)
+    screening = JobEnv(store=store, runtime_for=runtime_for, kind="checkpoint.run")
+    assert screening.runtime({"checkpoint": "filter"})[2] == "gpt-4.1-mini"
+    assert screening.runtime({"checkpoint": "review"})[2] == "gpt-4.1"
+    assert JobEnv(store=store, runtime_for=runtime_for, kind="screening.round").runtime({})[2] == (
+        "gpt-4.1-mini"
+    )
+    assert env.runtime({})[2] == "gpt-4.1"  # no kind: the review's
+
+
+def test_a_runs_estimate_prices_its_tasks_connection(client: ApiClient) -> None:
+    _two(client)
+
+    def first(run: str) -> dict[str, object]:
+        answer = client.get("projects/demo/cost-estimate", params={"run": run}).json()
+        return dict(answer["estimates"][0])
+
+    screening, scoping = first("filter"), first("scoping")
+    assert (screening["model"], screening["price_source"]) == ("gpt-4.1-mini", "connection")
+    assert (scoping["model"], scoping["price_source"]) == ("gpt-4.1", "connection")
+    assert screening["high_usd"] < scoping["high_usd"]  # $1/$2 against $7/$21 (R1-6)
+
+
+def test_a_config_saved_without_tasks_keeps_them_and_an_empty_map_clears_them(
+    client: ApiClient,
+) -> None:
+    review, screening = _two(client)
+    kept = client.put("projects/demo/config", json={"by": TEST_USER, "connection": review})
+    assert kept.json()["tasks"] == {"screening": screening}
+    cleared = client.put(
+        "projects/demo/config", json={"by": TEST_USER, "connection": review, "tasks": {}}
+    )
+    assert cleared.json()["tasks"] == {}
+    unknown = client.put(
+        "projects/demo/config", json={"by": TEST_USER, "tasks": {"writing": screening}}
+    )
+    assert unknown.status_code == 422
+
+
+def test_only_an_owner_names_a_tasks_connection_and_only_their_own(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    mine = _create(client, OPENAI)
+    ben = client.as_user("ben", "demo")
+    bens = _create(ben, {**OPENAI, "name": "Ben's"})
+    body = {"by": "ben", "tasks": {"chat": bens["id"]}}
+    assert ben.put("projects/demo/config", json=body).status_code == 403
+    taken = client.put(
+        "projects/demo/config", json={"by": TEST_USER, "tasks": {"chat": bens["id"]}}
+    )
+    assert taken.status_code == 422 and taken.json()["detail"] == NOT_YOURS.format(id=bens["id"])
+    named = client.put(
+        "projects/demo/config", json={"by": TEST_USER, "tasks": {"chat": mine["id"]}}
+    )
+    assert named.status_code == 200
+    # keeping the one already named is open to anyone who may change the config
+    kept = ben.put("projects/demo/config", json={"by": "ben", "tasks": {"chat": mine["id"]}})
+    assert kept.status_code == 200, kept.text
+    assert load_config(backend.open("demo")).tasks == {"chat": mine["id"]}
+
+
+def test_a_deleted_tasks_connection_refuses_that_tasks_runs(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    _, screening = _two(client)
+    client.delete(f"connections/{screening}")
+    with pytest.raises(InputError, match="no longer exists"):
+        client.context.runtime_for(backend.open("demo"), None, None, task="screening")
+    client.context.runtime_for(backend.open("demo"), None, None, task="synthesis")  # still runs
+
+
+def test_a_named_connection_is_not_moved_to_another_slot_by_someone_else(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    """#1059 R1-2: an owner's synthesis connection is not the reviewer's or another owner's to
+    put on screening or on the whole review."""
+    costly = _create(client, {**OPENAI, "name": "Costly"})
+    body = {"by": TEST_USER, "tasks": {"synthesis": costly["id"]}}
+    assert client.put("projects/demo/config", json=body).status_code == 200
+    ben = client.as_user("ben", "demo")
+    moved = {"by": "ben", "tasks": {"synthesis": costly["id"], "screening": costly["id"]}}
+    assert ben.put("projects/demo/config", json=moved).status_code == 403
+    whole = {"by": "ben", "connection": costly["id"], "tasks": {"synthesis": costly["id"]}}
+    assert ben.put("projects/demo/config", json=whole).status_code == 403
+    lee = client.as_user("lee", "demo", role="owner")
+    taken = lee.put("projects/demo/config", json={**moved, "by": "lee"})
+    assert taken.status_code == 422 and taken.json()["detail"] == NOT_YOURS.format(id=costly["id"])
+    assert load_config(backend.open("demo")).tasks == {"synthesis": costly["id"]}
+
+
+def test_a_broken_config_is_replaced_by_a_save_without_tasks(
+    backend: ApiBackend, client: ApiClient
+) -> None:
+    """#1059 R1-4: the web sends no tasks; an unreadable config.yaml is still replaced."""
+    backend.open("demo").write_config_text("tasks: [\n")
+    saved = client.put("projects/demo/config", json={"by": TEST_USER, "model": "gpt-4.1"})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tasks"] == {}
+
+
+def test_data_use_names_the_host_of_each_tasks_connection(client: ApiClient) -> None:
+    """#1059 R1-3: a reviewer sees where screening's papers go too."""
+    gpu = {**OLLAMA, "name": "GPU", "base_url": "https://api.lab.example.org/v1"}
+    made = _create(client, gpu)
+    body = {"by": TEST_USER, "tasks": {"screening": made["id"]}}
+    assert client.put("projects/demo/config", json=body).status_code == 200
+    ben = client.as_user("ben", "demo")
+    seen = ben.get("data-use", params={"project": "demo"}).json()["providers"]
+    assert "api.lab.example.org" in [p["host"] for p in seen if p["connection"]]
+
+
+def _catalogue(seen: list[httpx2.Request], status: int = 200) -> httpx2.MockTransport:
+    """An OpenAI-like provider listing chat models and some that cannot chat."""
+    ids = ["gpt-4.1", "gpt-4.1-mini", "text-embedding-3-small", "tts-1", "whisper-1", "dall-e-3"]
+    ids += ["omni-moderation-latest", "gpt-4o-realtime-preview", "gpt-4o-transcribe"]
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(status, json={"data": [{"id": i} for i in ids]})
+
+    return httpx2.MockTransport(handle)
+
+
+def test_a_typed_key_lists_the_models_it_can_chat_with_and_is_never_answered(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1054: OpenAI's list without embeddings, speech, images or moderation; nothing saved."""
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _catalogue(seen))
+    answer = client.post("connections/models", json={"kind": "openai", "api_key": KEY})
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {"active": True, "reason": None, "models": ["gpt-4.1", "gpt-4.1-mini"]}
+    assert KEY not in answer.text
+    assert seen[0].headers["Authorization"] == f"Bearer {KEY}"
+    assert client.get("connections").json() == []  # listing saves nothing
+
+
+def test_the_saved_key_of_ones_own_connection_lists_its_models(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    claude = {"name": "Lab Claude", "kind": "anthropic", "model": "gpt-4.1", "api_key": KEY}
+    made = _create(client, claude)
+    body = {"kind": "anthropic", "connection_id": made["id"]}
+    answer = client.post("connections/models", json=body)
+    assert answer.json()["models"] == ["gpt-4.1", "llama3.1"]  # not filtered: not OpenAI
+    assert seen[0].headers["x-api-key"] == KEY and KEY not in answer.text
+    assert client.as_user("ben").post("connections/models", json=body).status_code == 404
+    assert len(seen) == 1  # another person's connection never reached the provider
+
+
+def test_listing_models_refuses_a_blocked_address_no_key_and_says_a_refusal(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    blocked = {"kind": "openai-compatible", "base_url": "https://sneaky.example.org/v1"}
+    refused = client.post("connections/models", json=blocked)
+    assert refused.status_code == 422 and "link-local" in refused.json()["detail"]
+    no_key = client.post("connections/models", json={"kind": "openai"})
+    assert no_key.status_code == 422 and "needs an API key" in no_key.json()["detail"]
+    no_url = client.post("connections/models", json={"kind": "openai-compatible"})
+    assert no_url.status_code == 422
+    assert seen == []
+    local = {"kind": "openai-compatible", "base_url": "http://localhost:11434/v1"}
+    assert client.post("connections/models", json=local).json()["models"] == [
+        "gpt-4.1",
+        "llama3.1",
+    ]
+    assert not any(r.url.path.endswith("/api/show") for r in seen)  # no tools question here
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _catalogue([], status=401))
+    result = client.post("connections/models", json={"kind": "openai", "api_key": KEY}).json()
+    assert result["active"] is False and "refused the key" in result["reason"]
+    assert result["models"] == []
+
+
+def test_a_saved_key_goes_only_to_its_own_provider(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1055 R1-6: an OpenAI connection's key is never sent to Anthropic or a typed address."""
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    made = _create(client, OPENAI)
+    for kind in ("anthropic", "openai-compatible"):
+        body = {"kind": kind, "connection_id": made["id"], "base_url": "http://localhost:11434/v1"}
+        refused = client.post("connections/models", json=body)
+        assert refused.status_code == 422 and "its own provider" in refused.json()["detail"]
+    assert seen == []
+
+
+def test_openai_chat_models_are_kept_before_the_list_is_cut(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1055 R1-5: 300 fine-tuned embeddings sort first; the chat models still come back."""
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        ids = [f"ft:text-embedding-3-small:lab:{n:03d}" for n in range(300)]
+        ids += ["gpt-4.1", "gpt-3.5-turbo-instruct"]
+        return httpx2.Response(200, json={"data": [{"id": i} for i in ids]})
+
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", httpx2.MockTransport(handle))
+    answer = client.post("connections/models", json={"kind": "openai", "api_key": KEY}).json()
+    assert answer["models"] == ["gpt-4.1"]  # instruct models cannot chat either
