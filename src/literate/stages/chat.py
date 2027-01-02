@@ -143,8 +143,8 @@ screening. When asked about searching, explain this. Never say
 that searching or the databases are switched off, disabled or taken out.
 
 If the message asks for a stage action and it is possible now (see "Actions possible now" below),
-propose it in "action" and say in your reply that the person can do it with the button shown
-under your reply (never ask them to run a command):
+propose it in "action" and say in your reply that the person can do it with what is shown under
+your reply:
 - {"kind": "run", "checkpoint": <current>, "request": ...}: draft the current checkpoint, with the
   request passed to its agent ("add a question on cost").
 - {"kind": "send_back", "checkpoint": <current>, "note": ...}: return the draft awaiting review to
@@ -158,7 +158,8 @@ Submit your answer with submit_output."""
 
 
 class ChatAction(BaseModel):
-    """A stage action the chat proposes; the person carries it out with :attr:`command`."""
+    """A stage action the chat proposes; the person carries it out with the web chat's button, or
+    in the CLI with :attr:`command`."""
 
     model_config = ConfigDict(frozen=True)
 

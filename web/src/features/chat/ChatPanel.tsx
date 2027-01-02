@@ -509,28 +509,28 @@ export default function ChatPanel({
         if (action.text.trim()) {
           // the brief is the person's first message to the scoping interview
           setMessages((current) => [...current, { role: "user", text: action.text, stage: "scoping", time: "" }]);
-          const reply = await api.talk(slug, action.text);
-          setReady(reply.ok && reply.ready);
-          setPending(reply.ok && typeof reply.pending === "string");
-          if (!reply.ok) setError(`The scoping agent could not answer: ${reply.reason}`);
+          try {
+            const reply = await api.talk(slug, action.text);
+            setReady(reply.ok && reply.ready);
+            setPending(reply.ok && typeof reply.pending === "string");
+            if (!reply.ok) setError(`The scoping agent could not answer: ${reply.reason}`);
+          } catch (err) {
+            // scoping has started but the brief was not sent: it goes back in the box to send (R1-1)
+            setText((typed) => (typed.trim() ? typed : action.text));
+            throw err;
+          }
         }
-      } else if (action.kind === "send_back" && action.checkpoint === "scoping") {
-        // a scoping draft is sent back by revising it, as a message in the box does
-        setRevising(true);
-        const job = await api.revise(slug, by, action.text);
-        setProposed(null);
-        setJobId(job.job_id);
       } else if (action.kind === "send_back") {
+        // never at scoping: there a message goes to the interview or revises the draft, not to
+        // the chat agent, so the chat proposes nothing (R1-2)
         await api.sendBack(slug, action.checkpoint, by, action.text);
         setProposed(null);
       } else {
-        const job =
-          action.checkpoint === "scoping" ? await api.runScoping(slug, action.text) : await api.run(slug, action.checkpoint, action.text);
+        const job = await api.run(slug, action.checkpoint, action.text);
         setProposed(null);
         setJobId(job.job_id);
       }
     } catch (err) {
-      setRevising(false);
       refused(err);
     } finally {
       setSending(false);
@@ -790,12 +790,17 @@ export default function ChatPanel({
           />
         )}
       </ol>
-      {proposed && canWrite && (
+      {proposed && canWrite && place?.checkpoint === proposed.checkpoint && (
         <div className="proposed" data-testid="proposed" role="group" aria-label="The agent suggests">
           <p>{PROPOSAL[proposed.kind].lead}</p>
           {proposed.text.trim() && <blockquote>{proposed.text}</blockquote>}
           <span className="proposed-buttons">
-            <button type="button" className="small" disabled={blocked || runHeld !== null} onClick={() => void act(proposed)}>
+            <button
+              type="button"
+              className="small"
+              disabled={blocked || runHeld !== null || (proposed.kind !== "run" && !named)}
+              onClick={() => void act(proposed)}
+            >
               {PROPOSAL[proposed.kind].button}
             </button>
             <button type="button" className="secondary small" disabled={sending} onClick={() => setProposed(null)}>
