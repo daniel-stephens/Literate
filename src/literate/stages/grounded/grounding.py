@@ -55,14 +55,14 @@ _DIMENSION_WORDS: dict[str, str] = {
     "places": r"(?:countr(?:y|ies)|regions?|places?|locations?|geograph(?:y|ies))",
     "languages": r"(?:languages?)",
 }
-_QUALIFIED = re.compile(
-    r"(?!\s*(?:in the world|worldwide|at all)\b)\s*(?:(?:is|are) fine\s+)?"
-    r"(?:in|from|since|after|before|until|between|except|but|other than|"
-    r"of|that|which|with|within|outside|published|written|on|about|up to|to|\d)\b"
+_HARMLESS_TAIL = re.compile(
+    r"\s*(?:(?:is|are) (?:fine|ok|okay)|at all|in the world|worldwide)?\s*"
+    r"(?:$|[.;!?]|,(?!\s*(?:except|but|excluding|apart from|not|as long as|other than|only|"
+    r"unless)\b))"
 )
-"""Words after a no-limit phrase that state a limit after all: "any country in Europe", "any year
-since 2015". A comma or the end of the clause ends the phrase, so "any country, in English" is no
-limit on places."""
+"""What may follow a no-limit phrase: the end of the clause, "is fine", "at all", "in the world",
+or a comma that goes on to something else ("any country, in English"). Anything else, such as
+"in Europe", "since 2015", "excluding China" or ", except German", states a limit after all."""
 _BARE_NO_LIMIT = re.compile(
     r"^\W*(any|all|anything|everything|no limits?|no restrictions?|unrestricted|"
     r"(?:it )?doesn'?t matter|does not matter|no preference)\W*$"
@@ -77,7 +77,7 @@ ALONE = re.compile(
 )
 _WITH_OTHERS = re.compile(
     r"\b(me|myself|i)\b[^.;]*\b(and|plus|with|along with)\b|\b(and|plus|with)\s+(me|myself|i)\b|"
-    r"\+|\bnot (?:just|only) (?:me|i)\b|\bnot alone\b"
+    r"\+|\bnot (?:just|only) (?:me|i)\b|\bnot (?:alone|by myself|on my own)\b|\balongside\b"
 )
 """Others named with the person, in either order, or a denied "just me": not a count of one."""
 NEGATION = re.compile(
@@ -176,12 +176,14 @@ def _words(text: str) -> list[str]:
 def words_in_quote(value: str, quote: str) -> bool:
     """Every meaningful word of ``value`` is in ``quote``, or ``quote`` names the same thing as
     ``value`` by a synonym (found in the quote's original text, see :data:`SYNONYMS`)."""
-    v = normalise(value)
+    v = " ".join(w for w in normalise(value).split() if w not in _STOP)  # "the US", "US only"
     for names, pattern in SYNONYMS:
         if v in names:  # decided by the pattern alone: "us" the pronoun never names the country
             return bool(pattern.search(quote.translate(_QUOTES)))
     qwords = set(_words(quote))
     words = _words(v)
+    if {"us", "uk", "u.s", "u.k"} & set(words):  # a country name only through its capital pattern
+        return False
     return bool(words) and all(w in qwords for w in words)
 
 
@@ -222,7 +224,7 @@ def says_no_limit(quote: str, dimension: Dimension) -> bool:
     )
     for pattern in free:
         for m in re.finditer(pattern, q):
-            if not _QUALIFIED.match(q[m.end() :]):
+            if _HARMLESS_TAIL.match(q[m.end() :]):
                 return True
     return False
 
@@ -231,8 +233,8 @@ def screeners_in(quote: str) -> int | None:
     """The number of screeners ``quote`` states ("just me" is 1; "me and two others" is none)."""
     q = normalise(quote)
     people = r"(?:people|persons?|screeners?|reviewers?|of us|researchers?|staff|analysts?)"
-    if _WITH_OTHERS.search(q):
-        return None
+    if _WITH_OTHERS.search(q) or re.search(rf"{_NUM}\s*(?:or|to|-|and)\s*{_NUM}\s+", q):
+        return None  # others named, a denied "just me", or a range ("two or three reviewers")
     m = re.search(rf"{_NUM}\s+{people}\b", q)
     if m:
         return int(_number(m.group(1)))
@@ -248,7 +250,7 @@ def weeks_in(quote: str) -> float | None:
     q = normalise(quote)
     if re.search(r"\b(half|quarter)\b|\d/\d", q):
         return None
-    if re.search(rf"{_NUM}\s*(?:or|to|-)\s*{_NUM}\s*(day|week|month|year)s?\b", q):
+    if re.search(rf"{_NUM}\s*(?:or|to|-|and)\s*{_NUM}\s*(day|week|month|year)s?\b", q):
         return None  # a range: which end holds is the person's to say
     m = re.search(rf"{_NUM}\s*(day|week|month|year)s?\b", q)
     if not m:
@@ -258,10 +260,13 @@ def weeks_in(quote: str) -> float | None:
 
 
 def affirms(message: str) -> bool:
-    """A plain yes: the message opens with it, asks nothing and negates nothing ("that can't be
-    right", "is that correct?" and "I'm busy right now" are not a yes)."""
+    """A plain yes: the message opens with it, asks, negates and hesitates about nothing ("that
+    can't be right", "is that correct?", "right, let me think" are not a yes). A yes followed by
+    a new value ("Yes, from 2010") is a yes to what was shown: the updater applies the new value
+    after the read-back, through its own quote checks, so the value shown is replaced."""
     low = normalise(message)
-    if "?" in low or NEGATION.search(low) or re.search(r"\b(but|except|although|however)\b", low):
+    hesitant = r"\b(but|except|although|however|let me think|not sure|maybe|i guess|hmm|wait)\b"
+    if "?" in low or NEGATION.search(low) or re.search(hesitant, low):
         return False  # a yes with a change is not a plain yes: the change is read first
     return bool(_YES.match(low)) and not low.startswith("right now")
 
