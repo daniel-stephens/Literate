@@ -75,8 +75,14 @@ def test_state_saves_and_reloads(tmp_path: Path) -> None:
     assert (store.path / "protocol" / "interview-state.v001.json").exists()
 
 
+def test_a_skipped_protected_slot_is_not_done() -> None:
+    s = InterviewState()
+    s.date_range.status = "skipped"
+    assert not slot_done(s, "date_range")
+
+
 def test_contains_normalises_case_quotes_dashes_and_spaces() -> None:
-    assert g.contains("Studies from 2000\u20132010,  “please”", '2000-2010, "please"')
+    assert g.contains("Studies from 2000\u20132010,  \u201cplease\u201d", '2000-2010, "please"')
     assert not g.contains("anything", "")
     assert not g.contains("anything", "something else")
 
@@ -84,6 +90,7 @@ def test_contains_normalises_case_quotes_dashes_and_spaces() -> None:
 def test_delegation_is_found_in_the_quoting_sentence_only() -> None:
     msg = "Years since 2015. For places, you pick."
     assert not g.delegates(msg, "since 2015")
+    assert not g.delegates(msg, "Years since 2015.")  # its own full stop ends the sentence
     assert g.delegates(msg, "For places")
 
 
@@ -92,6 +99,12 @@ def test_delegation_is_found_in_the_quoting_sentence_only() -> None:
     [
         ("US", "US studies", True),
         ("United States", "US studies", True),
+        ("United States", "studies from the U.S. only", True),
+        ("United States", "two of us will screen, in English", False),
+        ("United States", "studies from Latin America", False),
+        ("United States", "North America only", False),
+        ("United Kingdom", "the UK and Ireland", True),
+        ("United Kingdom", "give me a call, uk?", False),
         ("English", "US studies", False),
         ("randomized controlled trial", "only RCTs", True),
         ("grey literature", "gray literature too", True),
@@ -107,37 +120,104 @@ def test_years_and_last_years() -> None:
     assert g.years_in("from 1998 to the 2020s") == {1998, 2020}
     assert g.years_in("3000 patients") == set()
     assert g.last_years("the last ten years") == 10
+    assert g.last_years("the last twenty-five years") == 25
     assert g.last_years("5 years back") == 5
     assert g.last_years("recent studies") is None
 
 
-def test_no_limit_and_screeners() -> None:
-    assert g.says_no_limit("no limit on dates") and g.says_no_limit("any language")
-    assert not g.says_no_limit("dates")
-    assert g.screeners_in("just me") == 1
-    assert g.screeners_in("three reviewers") == 3
-    assert g.screeners_in("2") == 2
-    assert g.screeners_in("soon") is None
+@pytest.mark.parametrize(
+    ("quote", "dimension", "ok"),
+    [
+        ("no limit on dates", "years", True),
+        ("any", "years", True),
+        ("No limit.", "languages", True),
+        ("any year is fine", "years", True),
+        ("languages: any", "languages", True),
+        ("any country, in English", "places", True),
+        ("any country, in English", "languages", False),
+        ("any randomised trial", "evidence", False),
+        ("all studies since 2015", "years", False),
+        ("not all years", "years", False),
+        ("any type of evidence", "evidence", True),
+        ("dates", "years", False),
+    ],
+)
+def test_says_no_limit(quote: str, dimension: g.Dimension, ok: bool) -> None:
+    assert g.says_no_limit(quote, dimension) is ok
+
+
+@pytest.mark.parametrize(
+    ("quote", "n"),
+    [
+        ("just me", 1),
+        ("Only I will be screening", 1),
+        ("one person", 1),
+        ("three reviewers", 3),
+        ("twenty-five reviewers", 25),
+        ("2", 2),
+        ("myself and two colleagues", None),
+        ("just me and Ana", None),
+        ("soon", None),
+    ],
+)
+def test_screeners_in(quote: str, n: int | None) -> None:
+    assert g.screeners_in(quote) == n
 
 
 @pytest.mark.parametrize(
     ("text", "weeks"),
-    [("2 weeks", 2.0), ("a month", 4.33), ("10 days", 1.43), ("three weeks", 3.0), ("soon", None)],
+    [
+        ("2 weeks", 2.0),
+        ("a month", 4.33),
+        ("10 days", 1.43),
+        ("three weeks", 3.0),
+        ("twenty-five weeks", 25.0),
+        ("half a year", None),
+        ("soon", None),
+    ],
 )
 def test_weeks_in(text: str, weeks: float | None) -> None:
     assert g.weeks_in(text) == weeks
 
 
-def test_affirms_and_denies() -> None:
-    assert g.affirms("Yes, exactly.")
-    assert not g.affirms("that's not right")
-    assert g.denies("No, that's wrong.") and not g.denies("yes")
+@pytest.mark.parametrize(
+    ("message", "yes"),
+    [
+        ("Yes, exactly.", True),
+        ("That's right", True),
+        ("correct", True),
+        ("that's not right", False),
+        ("That can't be right", False),
+        ("None of that is right", False),
+        ("I'm busy right now", False),
+        ("Is that correct?", False),
+        ("Yes? I'm not sure", False),
+    ],
+)
+def test_affirms(message: str, yes: bool) -> None:
+    assert g.affirms(message) is yes
 
 
-def test_mask_papers() -> None:
-    own, papers = g.mask_papers(
-        "I like this. Abstract: 2000-2010 data. End.", [("Abstract:", "End.")]
-    )
-    assert "2000" not in own and papers == ["abstract: 2000-2010 data. end."]
-    own, papers = g.mask_papers("hello there", [("missing", "words")])
-    assert own == "hello there" and papers == []
+def test_denies() -> None:
+    assert g.denies("No, that's wrong.") and g.denies("That can't be right")
+    assert not g.denies("yes")
+
+
+def test_mask_papers_keeps_case_and_cuts_whole_papers() -> None:
+    msg = "I like this. Abstract: 2000-2010 data. End. More text. End. Thanks, Bo."
+    masked = g.mask_papers(msg, [("Abstract:", "End.")])
+    assert masked.papers == ["Abstract: 2000-2010 data. End. More text. End."]
+    assert masked.own == "I like this. Thanks, Bo." and masked.unmatched == []
+
+
+def test_mask_papers_stops_at_the_next_paper() -> None:
+    msg = "P1: alpha. End. P2: beta 2001. End. Mine: since 2015."
+    masked = g.mask_papers(msg, [("P1:", "End."), ("P2:", "End.")])
+    assert masked.papers == ["P1: alpha. End.", "P2: beta 2001. End."]
+    assert masked.own == "Mine: since 2015."
+
+
+def test_mask_papers_reports_unfound_spans() -> None:
+    masked = g.mask_papers("hello there 2000-2010", [("missing", "words")])
+    assert masked.own == "hello there 2000-2010" and masked.papers == []
+    assert masked.unmatched == [("missing", "words")]
