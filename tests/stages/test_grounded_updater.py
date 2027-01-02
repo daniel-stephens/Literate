@@ -1,4 +1,4 @@
-"""The grounded interview's state, quote checks and updater (#1070): the offline table and rules."""
+"""The grounded interview's updater (#1078): the offline table and rules."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def run(message: str, proposal: Proposal, state: InterviewState | None = None) -
     return apply(state or later(), proposal, message, today=TODAY).state
 
 
-# -- the offline table (issue #1070) ------------------------------------------------------------
+# -- the offline table (issue #1078) ------------------------------------------------------------
 
 
 def test_since_2015_is_confirmed() -> None:
@@ -321,3 +321,176 @@ def test_any_country_is_not_any_language() -> None:
     )
     s = run("Any country, in English.", p)
     assert s.geography_language.any_region and not s.geography_language.any_language
+
+
+# -- review of #1081 ------------------------------------------------------------------------------
+
+
+def _offered(slot: str) -> InterviewState:
+    state = later()
+    state.options_offered = [slot]
+    return state
+
+
+def test_you_pick_beside_a_letter_is_never_a_choice() -> None:
+    choice = OptionChoice(slot="geography_language", letter="c", quote="whatever you think")
+    s = run(
+        "You pick, whatever you think",
+        Proposal(option_choice=choice),
+        _offered("geography_language"),
+    )
+    assert s.geography_language.status == "empty" and s.delegated == ["geography_language"]
+
+
+def test_the_quote_must_name_the_chosen_letter() -> None:
+    wrong = OptionChoice(slot="date_range", letter="c", quote="b")
+    assert (
+        run("b please", Proposal(option_choice=wrong), _offered("date_range")).date_range.status
+        == "empty"
+    )
+    inside = OptionChoice(slot="date_range", letter="b", quote="b")
+    assert (
+        run("maybe", Proposal(option_choice=inside), _offered("date_range")).date_range.status
+        == "empty"
+    )
+    named = OptionChoice(slot="date_range", letter="b", quote="the last 10 years")
+    s = run("the last 10 years", Proposal(option_choice=named), _offered("date_range"))
+    assert s.date_range.start_year == 2017
+
+
+def test_a_partial_answer_keeps_the_delegation_of_the_rest() -> None:
+    p = Proposal(
+        geography_language=PlacesProposal(regions=ListChange(items=[q("US", "US studies")]))
+    )
+    handed = p.model_copy(
+        update={
+            "delegated": [Delegation(slot="geography_language", quote="For languages, you pick")]
+        }
+    )
+    s = run("US studies. For languages, you pick.", handed)
+    assert s.geography_language.regions == ["US"]
+    assert s.delegated == ["geography_language"]  # languages still missing, handed over
+    state = later()
+    state.delegated = ["geography_language"]
+    s = run("US studies.", p, state)
+    assert s.delegated == ["geography_language"]  # still missing languages
+    both = Proposal(
+        geography_language=PlacesProposal(
+            regions=ListChange(items=[q("US", "US studies in English")]),
+            languages=ListChange(items=[q("English", "US studies in English")]),
+        )
+    )
+    assert run("US studies in English.", both, state).delegated == []
+
+
+def test_a_seed_paper_item_leaves_a_list_unconfirmed_in_either_order() -> None:
+    msg = "I care about pain. Abstract: falls in care homes. End."
+    paper = PastedPaper(opening="Abstract:", closing="End.")
+    for items in (
+        [q("falls", "falls in care homes", "seed_paper"), q("pain", "I care about pain")],
+        [q("pain", "I care about pain"), q("falls", "falls in care homes", "seed_paper")],
+    ):
+        p = Proposal(seed_papers=[paper], outcomes_extraction=ListChange(items=items))
+        update = apply(later(), p, msg, today=TODAY)
+        slot = update.state.outcomes_extraction
+        assert sorted(slot.value) == ["falls", "pain"] and slot.status == "inferred_unconfirmed"
+        assert not any("not in the pasted papers" in d for d in update.dropped)
+
+
+def test_gates_are_due_only_when_a_confirmed_value_changes() -> None:
+    two = Proposal(
+        outcomes_extraction=ListChange(
+            items=[q("pain", "pain and sleep"), q("sleep", "pain and sleep")]
+        )
+    )
+    s = run("pain and sleep", two)
+    assert s.outcomes_extraction.status == "confirmed" and not s.gates_due
+    same = Proposal(focus_intervention=q("staffing", "on staffing"))
+    s = run("on staffing", same)
+    s = run("on staffing", same, s)
+    assert not s.gates_due
+    s = run(
+        "on nurse staffing",
+        Proposal(focus_intervention=q("nurse staffing", "on nurse staffing")),
+        s,
+    )
+    assert s.gates_due
+
+
+def test_a_removal_needs_its_value_in_the_quote() -> None:
+    state = later()
+    state.geography_language.regions, state.geography_language.status = (
+        ["US", "Canada"],
+        "confirmed",
+    )
+    wrong = Proposal(
+        geography_language=PlacesProposal(
+            regions=ListChange(mode="remove", items=[q("US", "Drop Canada")])
+        )
+    )
+    assert run("Drop Canada", wrong, state).geography_language.regions == ["US", "Canada"]
+    right = Proposal(
+        geography_language=PlacesProposal(
+            regions=ListChange(mode="remove", items=[q("Canada", "Drop Canada")])
+        )
+    )
+    assert run("Drop Canada", right, state).geography_language.regions == ["US"]
+    replace = Proposal(
+        evidence_types=EvidenceProposal(
+            include=ListChange(mode="replace", items=[q("surveys", "only surveys")]),
+            exclude=ListChange(items=[q("case reports", "no case reports")]),
+        )
+    )
+    s = run("only surveys, no case reports", replace, state)
+    assert s.evidence_types.include == ["surveys"] and s.evidence_types.exclude == ["case reports"]
+
+
+def test_any_type_clears_an_earlier_list_and_a_dropped_item_does_not_undo_it() -> None:
+    state = run(
+        "Only RCTs",
+        Proposal(
+            evidence_types=EvidenceProposal(include=ListChange(items=[q("RCTs", "Only RCTs")]))
+        ),
+    )
+    any_type = Proposal(evidence_types=EvidenceProposal(unrestricted=q(True, "Any type of study")))
+    s = run("Any type of study", any_type, state)
+    assert s.evidence_types.unrestricted and s.evidence_types.include == []
+    mixed = Proposal(
+        evidence_types=EvidenceProposal(
+            unrestricted=q(True, "Any type of study"),
+            include=ListChange(items=[q("cohorts", "cohort studies")]),  # not said: dropped
+        )
+    )
+    s = run("Any type of study", mixed, state)
+    assert s.evidence_types.unrestricted and s.evidence_types.include == []
+
+
+def test_protected_values_in_the_opening_message_are_confirmed_at_once() -> None:
+    p = Proposal(date_range=DatesProposal(start_year=q(2015, "Since 2015")))
+    s = apply(InterviewState(), p, "Since 2015, nurses.", today=TODAY).state
+    assert s.date_range.status == "confirmed"  # decisions/1078.md: checked words, not a guess
+
+
+def test_a_new_start_after_an_older_end_clears_the_end() -> None:
+    state = later()
+    state.date_range.start_year, state.date_range.end_year = 2000, 2010
+    state.date_range.status = "confirmed"
+    p = Proposal(date_range=DatesProposal(start_year=q(0, "the last 10 years")))
+    update = apply(state, p, "the last 10 years", today=TODAY)
+    assert (update.state.date_range.start_year, update.state.date_range.end_year) == (2017, None)
+    assert any("before 2017" in d for d in update.dropped)
+
+
+def test_an_unlocated_paper_leaves_unprotected_values_unconfirmed() -> None:
+    p = Proposal(
+        seed_papers=[PastedPaper(opening="not here", closing="nor here")],
+        focus_intervention=q("staffing", "on staffing"),
+    )
+    assert run("A paper on staffing.", p).focus_intervention.status == "inferred_unconfirmed"
+
+
+def test_answering_a_delegated_text_slot_ends_the_delegation() -> None:
+    state = later()
+    state.delegated = ["focus_intervention"]
+    s = run("on staffing", Proposal(focus_intervention=q("staffing", "on staffing")), state)
+    assert s.delegated == []

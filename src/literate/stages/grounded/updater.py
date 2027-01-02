@@ -8,6 +8,7 @@ dropped, never guessed. Pasted papers are masked first, and "you pick" is never 
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Literal
 
@@ -26,6 +27,7 @@ from literate.stages.grounded.state import (
     SeedPaper,
     Slot,
     TextSlot,
+    missing_parts,
 )
 
 _M = ConfigDict(extra="forbid")
@@ -154,6 +156,24 @@ class _Turn:
         self.touched: set[str] = set()
         self.quotes: list[str] = []
         """Quotes behind the protected slot being applied."""
+        self.delegated_now: set[str] = set()
+        """Slots this message handed to the agent: an answer in it does not undo that."""
+
+    def delegate(self, slot: str) -> None:
+        """Record that the person handed ``slot`` to the agent in this message."""
+        self.delegated_now.add(slot)
+        if slot not in self.s.delegated:
+            self.s.delegated.append(slot)
+
+    def answered(self, name: str) -> None:
+        """The person gave ``name`` themselves: a delegation from an earlier message ends, once
+        the slot has every part it needs."""
+        if (
+            name in self.s.delegated
+            and name not in self.delegated_now
+            and not missing_parts(self.s, name)
+        ):
+            self.s.delegated.remove(name)
 
     def said(self, q: Quoted, slot: str) -> bool:
         """The quote is the person's own and does not hand the choice over."""
@@ -162,8 +182,7 @@ class _Turn:
             return False
         if g.delegates(self.own, q.quote):
             self.dropped.append(f"{slot}: {q.value!r} was handed to the agent, not chosen")
-            if slot not in self.s.delegated:
-                self.s.delegated.append(slot)
+            self.delegate(slot)
             return False
         return True
 
@@ -181,8 +200,7 @@ class _Turn:
         slot.status, slot.source = "confirmed", "user"
         slot.evidence.extend(q for q in quotes if q not in slot.evidence)
         self.touched.add(name)
-        if name in self.s.delegated:
-            self.s.delegated.remove(name)
+        self.answered(name)
 
 
 def _edit(items: list[str], change: ListChange, values: list[str]) -> list[str]:
@@ -201,10 +219,7 @@ def _list_part(t: _Turn, name: str, items: list[str], change: ListChange | None)
     kept = [
         q
         for q in change.items
-        if t.said(q, name)
-        and (
-            change.mode == "remove" or t.grounded(q, name, g.words_in_quote(str(q.value), q.quote))
-        )
+        if t.said(q, name) and t.grounded(q, name, g.words_in_quote(str(q.value), q.quote))
     ]
     if not kept:
         return items
@@ -236,6 +251,14 @@ def _dates(t: _Turn, p: DatesProposal) -> None:
             setattr(s, field, _int(year))
             s.unrestricted = False
             t.quotes.append(q.quote)
+    if s.start_year is not None and s.end_year is not None and s.start_year > s.end_year:
+        if p.end_year is None:  # an older end year the new start passes: it no longer holds
+            t.dropped.append(f"date_range: the end year {s.end_year} is before {s.start_year}")
+            s.end_year = None
+        else:
+            t.dropped.append(f"date_range: {s.start_year} to {s.end_year} runs backwards")
+            s.start_year, s.end_year = _int(before["start_year"]), _int(before["end_year"])
+            t.quotes = []
     if t.quotes:
         t.confirm("date_range", before, t.quotes)
 
@@ -244,11 +267,11 @@ def _evidence(t: _Turn, p: EvidenceProposal) -> None:
     s = t.s.evidence_types
     before, t.quotes = s.value_fields(), []
     if _flag(t, "evidence_types", p.unrestricted, "evidence"):
-        s.unrestricted = True
-    s.include = _list_part(t, "evidence_types", s.include, p.include)
+        s.unrestricted, s.include = True, []  # "any type" replaces an earlier list, as for places
+    include = _list_part(t, "evidence_types", s.include, p.include)
+    if include != s.include:  # only a kept include item narrows it again
+        s.include, s.unrestricted = include, s.unrestricted and not include
     s.exclude = _list_part(t, "evidence_types", s.exclude, p.exclude)
-    if s.include and p.include:
-        s.unrestricted = False
     if t.quotes:
         t.confirm("evidence_types", before, t.quotes)
 
@@ -297,22 +320,46 @@ def _int(value: object) -> int | None:
         return None
 
 
-def _status(t: _Turn, slot: Slot, q: Quoted, name: str, first: bool) -> bool:
-    """Set status and source for an unprotected value; False when the value is not taken."""
+def _taken(t: _Turn, q: Quoted, name: str, confirmed: bool) -> str | None:
+    """Where an unprotected value comes from ("user" or "seed_paper"), or ``None`` when it is not
+    taken: a seed-paper value must be in a pasted paper and never touches a confirmed slot."""
     if q.source == "seed_paper":
-        if slot.status == "confirmed" or not any(g.contains(p, q.quote) for p in t.papers):
+        if confirmed or not any(g.contains(p, q.quote) for p in t.papers):
             t.dropped.append(f"{name}: {q.value!r} is not in the pasted papers")
-            return False
-        slot.status, slot.source = "inferred_unconfirmed", "seed_paper"
-    elif not t.said(q, name):
-        return False
+            return None
+        return "seed_paper"
+    return "user" if t.said(q, name) else None
+
+
+def _settle(
+    t: _Turn,
+    name: str,
+    before: Slot,
+    sources: list[str],
+    quotes: list[str],
+    first: bool,
+    older_unconfirmed: bool = False,
+) -> None:
+    """Status, source and evidence of an unprotected slot, worked out once from every value this
+    message kept. Any seed-paper value, a first turn, or older unconfirmed items that remain leave
+    it unconfirmed; a confirmed slot is never downgraded; ``gates_due`` only when a confirmed
+    value changed."""
+    slot = t.s.slot(name)
+    from_paper = "seed_paper" in sources
+    if before.status == "confirmed" and not from_paper:
+        status = "confirmed"
+    elif from_paper or first or (before.status == "inferred_unconfirmed" and older_unconfirmed):
+        status = "inferred_unconfirmed"
     else:
-        if slot.status == "confirmed":
-            t.s.gates_due = True
-        slot.status, slot.source = ("inferred_unconfirmed" if first else "confirmed"), "user"
-    slot.evidence.append(q.quote)
+        status = "confirmed"
+    slot.status = status  # type: ignore[assignment]
+    slot.source = "seed_paper" if from_paper else "user"
+    slot.evidence.extend(q for q in quotes if q not in slot.evidence)
+    if before.status == "confirmed" and slot.value_fields() != before.value_fields():
+        t.s.gates_due = True
     t.touched.add(name)
-    return True
+    if not from_paper:
+        t.answered(name)
 
 
 def _unprotected(t: _Turn, p: Proposal, first: bool) -> None:
@@ -325,23 +372,31 @@ def _unprotected(t: _Turn, p: Proposal, first: bool) -> None:
         if name == "purpose" and q.value not in PURPOSES:
             t.dropped.append(f"purpose: {q.value!r} is not one of {', '.join(PURPOSES)}")
             continue
-        was = slot.status
-        if _status(t, slot, q, name, first):
+        text_before = slot.model_copy(deep=True)
+        source = _taken(t, q, name, text_before.status == "confirmed")
+        if source is not None:
             slot.value = str(q.value)
-            if was == "confirmed" and slot.status == "inferred_unconfirmed":
-                slot.status = "confirmed"  # never downgraded (rule 8)
+            _settle(t, name, text_before, [source], [q.quote], first)
     for name in LIST_SLOTS:
         change: ListChange | None = getattr(p, name)
         lslot = t.s.slot(name)
         assert isinstance(lslot, ListSlot)
         if change is None:
             continue
-        was = lslot.status
-        kept = [q for q in change.items if _status(t, lslot, q, name, first)]
-        if kept:
-            lslot.value = _edit(lslot.value, change, [str(q.value) for q in kept])
-            if was == "inferred_unconfirmed" and change.mode != "replace":
-                lslot.status = "inferred_unconfirmed"  # older items are still unconfirmed
+        list_before = lslot.model_copy(deep=True)
+        kept = [
+            (q, src)
+            for q in change.items
+            if (src := _taken(t, q, name, list_before.status == "confirmed"))
+        ]
+        if not kept:
+            continue
+        lslot.value = _edit(lslot.value, change, [str(q.value) for q, _ in kept])
+        old_left = change.mode != "replace" and any(
+            g.normalise(v) in {g.normalise(o) for o in list_before.value} for v in lslot.value
+        )
+        sources, quotes = [src for _, src in kept], [q.quote for q, _ in kept]
+        _settle(t, name, list_before, sources, quotes, first, older_unconfirmed=old_left)
 
 
 def _readback(t: _Turn, reply: Reply | None, shown: dict[str, dict[str, object]]) -> None:
@@ -365,8 +420,26 @@ def _option(t: _Turn, choice: OptionChoice | None, offered: list[str]) -> None:
         return
     options = OPTIONS.get(choice.slot, {})
     letter = choice.letter.strip().lower().strip("()")
-    if choice.slot not in offered or letter not in options or not g.contains(t.own, choice.quote):
+    if choice.slot not in offered or letter not in options:
         t.dropped.append(f"{choice.slot}: option {choice.letter!r} was not offered")
+        return
+    quote = g.normalise(choice.quote).strip(" .,;:!?\"'")
+    in_own = bool(quote) and re.search(
+        rf"(?<![a-z0-9]){re.escape(quote)}(?![a-z0-9])", g.normalise(t.own)
+    )
+    if not in_own:
+        t.dropped.append(f"{choice.slot}: option {choice.letter!r} is not in the person's words")
+        return
+    if g.delegates(t.own, choice.quote):  # "you pick" is never a choice, even beside a letter
+        t.dropped.append(f"{choice.slot}: option {choice.letter!r} was handed to the agent")
+        t.delegate(choice.slot)
+        return
+    names_letter = re.search(rf"(?<![a-z])\(?{letter}\)?(?![a-z])", quote)
+    others = [
+        k for k in options if k != letter and re.search(rf"(?<![a-z])\(?{k}\)?(?![a-z])", quote)
+    ]
+    if not (names_letter and not others) and not g.words_in_quote(options[letter][0], choice.quote):
+        t.dropped.append(f"{choice.slot}: the words {choice.quote!r} do not choose ({letter})")
         return
     values = dict(options[letter][1])
     if not values:
@@ -416,7 +489,7 @@ def apply(state: InterviewState, proposal: Proposal, message: str, *, today: dat
             new.delegated.append(d.slot)
     _readback(t, proposal.readback_response, state.shown_for_confirmation)
     _option(t, proposal.option_choice, state.options_offered)
-    _unprotected(t, proposal, first)
+    _unprotected(t, proposal, first or bool(masked.unmatched))  # paper text may be "own"
     if proposal.date_range:
         _dates(t, proposal.date_range)
     if proposal.evidence_types:
