@@ -55,6 +55,14 @@ _DIMENSION_WORDS: dict[str, str] = {
     "places": r"(?:countr(?:y|ies)|regions?|places?|locations?|geograph(?:y|ies))",
     "languages": r"(?:languages?)",
 }
+_QUALIFIED = re.compile(
+    r"(?!\s*(?:in the world|worldwide|at all)\b)\s*(?:(?:is|are) fine\s+)?"
+    r"(?:in|from|since|after|before|until|between|except|but|other than|"
+    r"of|that|which|with|within|outside|published|written|on|about|up to|to|\d)\b"
+)
+"""Words after a no-limit phrase that state a limit after all: "any country in Europe", "any year
+since 2015". A comma or the end of the clause ends the phrase, so "any country, in English" is no
+limit on places."""
 _BARE_NO_LIMIT = re.compile(
     r"^\W*(any|all|anything|everything|no limits?|no restrictions?|unrestricted|"
     r"(?:it )?doesn'?t matter|does not matter|no preference)\W*$"
@@ -67,7 +75,11 @@ ALONE = re.compile(
     r"\b(just me|only me|alone|by myself|on my own|myself|only i|just i|i will be screening|"
     r"i'?ll be screening|i'?ll screen|i will screen|one person|just one)\b"
 )
-_WITH_OTHERS = re.compile(r"\b(me|myself|i)\b[^.;]*\b(and|plus|with|along with)\b|\+")
+_WITH_OTHERS = re.compile(
+    r"\b(me|myself|i)\b[^.;]*\b(and|plus|with|along with)\b|\b(and|plus|with)\s+(me|myself|i)\b|"
+    r"\+|\bnot (?:just|only) (?:me|i)\b|\bnot alone\b"
+)
+"""Others named with the person, in either order, or a denied "just me": not a count of one."""
 NEGATION = re.compile(
     r"(\b(no|not|nope|wrong|incorrect|none|never|neither|nor|cannot|change)\b|n't\b)"
 )
@@ -166,8 +178,8 @@ def words_in_quote(value: str, quote: str) -> bool:
     ``value`` by a synonym (found in the quote's original text, see :data:`SYNONYMS`)."""
     v = normalise(value)
     for names, pattern in SYNONYMS:
-        if v in names and pattern.search(quote.translate(_QUOTES)):
-            return True
+        if v in names:  # decided by the pattern alone: "us" the pronoun never names the country
+            return bool(pattern.search(quote.translate(_QUOTES)))
     qwords = set(_words(quote))
     words = _words(v)
     return bool(words) and all(w in qwords for w in words)
@@ -203,34 +215,41 @@ def says_no_limit(quote: str, dimension: Dimension) -> bool:
         return True
     d = _DIMENSION_WORDS[dimension]
     limit = r"(?:limits?|restrictions?|cut-?off)"
-    return bool(
-        re.search(rf"\b(?:any|all|every)\s+{d}\b", q)
-        or re.search(rf"\bno\s+{limit}\s+(?:on|for)\s+(?:the\s+)?{d}\b", q)
-        or re.search(
-            rf"\b{d}\s*(?::|-|are|is)?\s*(?:any|unrestricted|no limit|doesn'?t matter)\b", q
-        )
+    free = (
+        rf"\b(?:any|all|every)\s+{d}\b",
+        rf"\bno\s+{limit}\s+(?:on|for)\s+(?:the\s+)?{d}\b",
+        rf"\b{d}\s*(?::|-|are|is)?\s*(?:any|unrestricted|no limit|doesn'?t matter)\b",
     )
+    for pattern in free:
+        for m in re.finditer(pattern, q):
+            if not _QUALIFIED.match(q[m.end() :]):
+                return True
+    return False
 
 
 def screeners_in(quote: str) -> int | None:
     """The number of screeners ``quote`` states ("just me" is 1; "me and two others" is none)."""
     q = normalise(quote)
     people = r"(?:people|persons?|screeners?|reviewers?|of us|researchers?|staff|analysts?)"
+    if _WITH_OTHERS.search(q):
+        return None
     m = re.search(rf"{_NUM}\s+{people}\b", q)
-    if m and not _WITH_OTHERS.search(q):
+    if m:
         return int(_number(m.group(1)))
     if ALONE.search(q):
-        return None if _WITH_OTHERS.search(q) else 1
+        return 1
     bare = re.fullmatch(rf"\W*{_NUM}\W*", q)
     return int(_number(bare.group(1))) if bare else None
 
 
 def weeks_in(quote: str) -> float | None:
     """A duration in ``quote`` in weeks ("2 weeks", "a month", "10 days"); ``None`` for a
-    fraction ("half a year") rather than a wrong whole number."""
+    fraction ("half a year") or a range ("3 to 4 weeks") rather than a wrong number."""
     q = normalise(quote)
     if re.search(r"\b(half|quarter)\b|\d/\d", q):
         return None
+    if re.search(rf"{_NUM}\s*(?:or|to|-)\s*{_NUM}\s*(day|week|month|year)s?\b", q):
+        return None  # a range: which end holds is the person's to say
     m = re.search(rf"{_NUM}\s*(day|week|month|year)s?\b", q)
     if not m:
         return None
@@ -242,9 +261,14 @@ def affirms(message: str) -> bool:
     """A plain yes: the message opens with it, asks nothing and negates nothing ("that can't be
     right", "is that correct?" and "I'm busy right now" are not a yes)."""
     low = normalise(message)
-    return "?" not in low and not NEGATION.search(low) and bool(_YES.match(low))
+    if "?" in low or NEGATION.search(low) or re.search(r"\b(but|except|although|however)\b", low):
+        return False  # a yes with a change is not a plain yes: the change is read first
+    return bool(_YES.match(low)) and not low.startswith("right now")
 
 
 def denies(message: str) -> bool:
-    """A no to what was shown."""
-    return bool(NEGATION.search(normalise(message))) and not affirms(message)
+    """A no to what was shown ("no limit on dates" and "none needed" are answers, not a no)."""
+    low = re.sub(
+        r"\bno (?:limits?|restrictions?|preference)\b|\bnone needed\b", "", normalise(message)
+    )
+    return bool(NEGATION.search(low)) and not affirms(message)

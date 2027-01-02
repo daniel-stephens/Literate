@@ -103,6 +103,12 @@ def test_delegation_is_found_in_the_quoting_sentence_only() -> None:
         ("United States", "two of us will screen, in English", False),
         ("United States", "studies from Latin America", False),
         ("United States", "North America only", False),
+        ("US", "two of us will screen", False),
+        ("US", "let us know", False),
+        ("US", "US studies", True),
+        ("America", "studies from Latin America", False),
+        ("America", "studies from America", True),
+        ("UK", "give me a call, uk?", False),
         ("United Kingdom", "the UK and Ireland", True),
         ("United Kingdom", "give me a call, uk?", False),
         ("English", "US studies", False),
@@ -140,6 +146,16 @@ def test_years_and_last_years() -> None:
         ("not all years", "years", False),
         ("any type of evidence", "evidence", True),
         ("dates", "years", False),
+        ("any country in Europe", "places", False),
+        ("any country in the world", "places", True),
+        ("any year since 2015", "years", False),
+        ("all languages except German", "languages", False),
+        ("any study of adults", "evidence", False),
+        ("any type of evidence published in journals", "evidence", False),
+        ("any country, in English", "places", True),
+        ("no limit on dates, in English", "years", True),
+        ("any language is fine", "languages", True),
+        ("any language is fine in Europe", "languages", False),
     ],
 )
 def test_says_no_limit(quote: str, dimension: g.Dimension, ok: bool) -> None:
@@ -157,6 +173,12 @@ def test_says_no_limit(quote: str, dimension: g.Dimension, ok: bool) -> None:
         ("2", 2),
         ("myself and two colleagues", None),
         ("just me and Ana", None),
+        ("Ana and I will screen", None),
+        ("my colleague and I will be screening", None),
+        ("Ana and myself", None),
+        ("two reviewers and me", None),
+        ("not just me", None),
+        ("I'm not alone", None),
         ("soon", None),
     ],
 )
@@ -173,6 +195,9 @@ def test_screeners_in(quote: str, n: int | None) -> None:
         ("three weeks", 3.0),
         ("twenty-five weeks", 25.0),
         ("half a year", None),
+        ("two or three weeks", None),
+        ("3 to 4 weeks", None),
+        ("3-4 weeks", None),
         ("soon", None),
     ],
 )
@@ -192,6 +217,9 @@ def test_weeks_in(text: str, weeks: float | None) -> None:
         ("I'm busy right now", False),
         ("Is that correct?", False),
         ("Yes? I'm not sure", False),
+        ("Right now I'm busy", False),
+        ("Yes, but start from 2010", False),
+        ("Sure, except the dates", False),
     ],
 )
 def test_affirms(message: str, yes: bool) -> None:
@@ -201,6 +229,8 @@ def test_affirms(message: str, yes: bool) -> None:
 def test_denies() -> None:
     assert g.denies("No, that's wrong.") and g.denies("That can't be right")
     assert not g.denies("yes")
+    assert not g.denies("No limit on dates") and not g.denies("None needed.")
+    assert g.denies("No, and no limit on dates either")
 
 
 def test_mask_papers_keeps_case_and_cuts_whole_papers() -> None:
