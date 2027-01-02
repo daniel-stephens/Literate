@@ -121,7 +121,7 @@ function BlockView({ block }: { block: Block }) {
           <Inlines pieces={item} />
         </li>
       ));
-      return block.ordered ? <ol>{items}</ol> : <ul>{items}</ul>;
+      return block.ordered ? <ol start={block.start}>{items}</ol> : <ul>{items}</ul>;
     }
     case "table":
       return (
@@ -188,6 +188,13 @@ function Inlines({ pieces }: { pieces: Inline[] }) {
               </em>
             );
           case "link":
+            // a web address (in a chat reply) opens in a new tab; never a script (#1086)
+            if (piece.href)
+              return (
+                <a key={i} href={piece.href} target="_blank" rel="noopener noreferrer" title={piece.title ?? piece.href}>
+                  <Inlines pieces={piece.children} />
+                </a>
+              );
             // a path inside the project folder: shown as text, with its title as a hint
             return (
               <span key={i} className="file-ref" title={piece.title ?? undefined}>
