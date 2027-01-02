@@ -87,9 +87,10 @@ function Content({ name, text }: { name: string; text: string }) {
   }
 }
 
-function Markdown({ blocks }: { blocks: Block[] }) {
+/** Markdown blocks as React elements (never raw HTML); also the chat's agent replies (#1086). */
+export function Markdown({ blocks, className = "file-md" }: { blocks: Block[]; className?: string }) {
   return (
-    <div className="file-md">
+    <div className={className}>
       {blocks.map((block, i) => (
         <BlockView key={i} block={block} />
       ))}
@@ -115,12 +116,21 @@ function BlockView({ block }: { block: Block }) {
         </p>
       );
     case "list": {
-      const items = block.items.map((item, i) => (
-        <li key={i}>
-          <Inlines pieces={item} />
-        </li>
-      ));
-      return block.ordered ? <ol>{items}</ol> : <ul>{items}</ul>;
+      const items = block.items.map((item, i) => {
+        const sub = block.sub?.[i];
+        const subItems = sub?.items.map((piece, k) => (
+          <li key={k}>
+            <Inlines pieces={piece} />
+          </li>
+        ));
+        return (
+          <li key={i}>
+            <Inlines pieces={item} />
+            {sub && (sub.ordered ? <ol start={sub.start}>{subItems}</ol> : <ul>{subItems}</ul>)}
+          </li>
+        );
+      });
+      return block.ordered ? <ol start={block.start}>{items}</ol> : <ul>{items}</ul>;
     }
     case "table":
       return (
@@ -187,6 +197,13 @@ function Inlines({ pieces }: { pieces: Inline[] }) {
               </em>
             );
           case "link":
+            // a web address (in a chat reply) opens in a new tab; never a script (#1086)
+            if (piece.href)
+              return (
+                <a key={i} href={piece.href} target="_blank" rel="noopener noreferrer" title={piece.title ?? piece.href}>
+                  <Inlines pieces={piece.children} />
+                </a>
+              );
             // a path inside the project folder: shown as text, with its title as a hint
             return (
               <span key={i} className="file-ref" title={piece.title ?? undefined}>

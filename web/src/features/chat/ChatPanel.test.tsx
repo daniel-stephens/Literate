@@ -1121,6 +1121,37 @@ describe("the paper on screen (H5-12)", () => {
     expect(screen.queryByText("About the paper on screen:")).toBeNull();
   });
 
+  it("shows the agent's Markdown formatted, HTML as text, and the person's words as typed (#1086)", async () => {
+    history = [
+      message("user", "**my** words"),
+      message("agent", "## Options\n\n- **Narrow**: one domain\n- *Broad*: all agents\n\n<script>alert(1)</script>"),
+    ];
+    stub(() => [500, {}]);
+    const { container } = render(<ChatPanel slug="demo" />);
+    await openChat();
+    const bold = await screen.findByText("Narrow");
+    expect(bold.tagName).toBe("STRONG");
+    expect(screen.getByRole("heading", { name: "Options" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").some((li) => li.textContent === "Broad: all agents")).toBe(true);
+    expect(screen.getByText("<script>alert(1)</script>")).toBeInTheDocument();
+    expect(container.querySelector(".chat-md-body script")).toBeNull();
+    expect(screen.getByText("**my** words")).toBeInTheDocument(); // the person's message as typed
+  });
+
+  it("numbers the agent's options as written, with sub-points under their option (#1086 R2-1)", async () => {
+    history = [message("agent", "1. A\n   - detail\n\n2. B\n\nThen:\n\n3. C\n4. D")];
+    stub(() => [500, {}]);
+    const { container } = render(<ChatPanel slug="demo" />);
+    await openChat();
+    await screen.findByText("B");
+    const [first, second] = Array.from(container.querySelectorAll(".chat-md-body > ol"));
+    const top = Array.from(first.children).map((li) => li.firstChild?.textContent);
+    expect(top).toEqual(["A", "B"]); // B is the second item, so the browser numbers it 2
+    expect(first.querySelector("li > ul > li")).toHaveTextContent("detail");
+    expect(first.getAttribute("start")).toBeNull();
+    expect(second.getAttribute("start")).toBe("3");
+  });
+
   it("Send back with this note sends the draft back with the person's note (#1084 R1-2)", async () => {
     checkpoint = "appraisal";
     stageStatus = "awaiting_review";

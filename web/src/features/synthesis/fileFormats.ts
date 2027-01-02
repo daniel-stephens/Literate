@@ -12,13 +12,19 @@ export type Inline =
   | { kind: "code"; text: string }
   | { kind: "strong"; children: Inline[] }
   | { kind: "em"; children: Inline[] }
-  /** A link's target is a path inside the project folder, not a page: only its text and title show. */
-  | { kind: "link"; children: Inline[]; title: string | null };
+  /** A link's target: a path inside the project folder shows only its text and title; a web
+   * address (`href`, kept for the chat's replies) is a link (#1086). */
+  | { kind: "link"; children: Inline[]; title: string | null; href?: string };
+
+/** A list one level down, under one item of its parent (#1086). */
+export type SubList = { ordered: boolean; items: Inline[][]; start?: number };
 
 export type Block =
   | { kind: "heading"; level: number; inlines: Inline[] }
   | { kind: "para"; inlines: Inline[] }
-  | { kind: "list"; ordered: boolean; items: Inline[][] }
+  /** `start`: a numbered list's first number, when it is not 1; `sub[i]`: the list indented
+   * under item `i`, when any item has one (#1086). */
+  | { kind: "list"; ordered: boolean; items: Inline[][]; start?: number; sub?: (SubList | undefined)[] }
   | { kind: "table"; head: Inline[][]; rows: Inline[][][] }
   | { kind: "code"; lang: string; text: string };
 
@@ -83,10 +89,12 @@ export function inlines(line: string): Inline[] {
       continue;
     }
     if (ch === "[") {
-      const link = /^\[((?:\\.|[^\]\\])*)\]\(([^)\s]*)(?:\s+"([^"]*)")?\)/.exec(rest);
+      // a target may hold one level of balanced parentheses, as DOIs do (#1086 R2-2)
+      const link = /^\[((?:\\.|[^\]\\])*)\]\(((?:[^()\s]|\([^()\s]*\))*)(?:\s+"([^"]*)")?\)/.exec(rest);
       if (link) {
         flush();
-        out.push({ kind: "link", children: inlines(link[1]), title: link[3] ?? null });
+        const web = /^https?:\/\//i.test(link[2]); // a web address, kept for the chat (#1086)
+        out.push({ kind: "link", children: inlines(link[1]), title: link[3] ?? null, ...(web ? { href: link[2] } : {}) });
         i += link[0].length;
         continue;
       }
@@ -166,15 +174,23 @@ function closingRun(text: string, from: number, length: number): boolean {
 
 const SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 
-/** The blocks of a Markdown file. */
-export function markdown(source: string): Block[] {
+/** The blocks of a Markdown file. With `breaks` (the chat's replies, #1086) a paragraph keeps its
+ * single line breaks instead of joining its lines with a space. */
+export function markdown(source: string, { breaks = false }: { breaks?: boolean } = {}): Block[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const out: Block[] = [];
   let para: string[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
+  type Open = { ordered: boolean; items: string[]; start: number };
+  let list: (Open & { sub: (Open | undefined)[] }) | null = null;
+  const starting = (o: Open) => (o.ordered && o.start !== 1 ? { start: o.start } : {});
   const end = () => {
-    if (para.length) out.push({ kind: "para", inlines: inlines(para.join(" ")) });
-    if (list) out.push({ kind: "list", ordered: list.ordered, items: list.items.map(inlines) });
+    if (para.length) out.push({ kind: "para", inlines: inlines(para.join(breaks ? "\n" : " ")) });
+    if (list) {
+      const sub = list.sub.some(Boolean)
+        ? { sub: list.items.map((_, i) => list?.sub[i]).map((o) => (o ? { ordered: o.ordered, items: o.items.map(inlines), ...starting(o) } : undefined)) }
+        : {};
+      out.push({ kind: "list", ordered: list.ordered, items: list.items.map(inlines), ...starting(list), ...sub });
+    }
     para = [];
     list = null;
   };
@@ -211,16 +227,27 @@ export function markdown(source: string): Block[] {
       out.push({ kind: "heading", level: heading[1].length, inlines: inlines(heading[2]) });
       continue;
     }
-    const item = /^(?:([-*])|(\d+)\.) (.*)$/.exec(line);
+    // an indented marker inside a list is a list under the item before it, one level deep (#1086)
+    const marker: RegExp = list ? /^\s*(?:([-*])|(\d+)\.) (.*)$/ : /^(?:([-*])|(\d+)\.) (.*)$/;
+    const item: RegExpExecArray | null = marker.exec(line);
     if (item) {
-      const ordered = item[2] !== undefined;
+      const ordered: boolean = item[2] !== undefined;
+      const start = ordered ? Number(item[2]) : 1;
+      if (list && /^\s/.test(line)) {
+        const at = list.items.length - 1;
+        const under = list.sub[at];
+        if (under && under.ordered === ordered) under.items.push(item[3]);
+        else list.sub[at] = { ordered, items: [item[3]], start };
+        continue;
+      }
       if (para.length || (list && list.ordered !== ordered)) end();
-      list = list ?? { ordered, items: [] };
+      list = list ?? { ordered, items: [], start, sub: [] };
       list.items.push(item[3]);
       continue;
     }
     if (line.trim() === "") {
-      end();
+      // a blank line between items keeps the list open, so "1. … 2. … 3." keeps its numbers (#1086)
+      if (!list) end();
       continue;
     }
     if (list && /^\s+\S/.test(line)) {

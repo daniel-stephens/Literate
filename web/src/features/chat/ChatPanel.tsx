@@ -11,6 +11,8 @@ import { RUNTIME_LABEL, useReviewConfig } from "../../reviewConfig";
 import type { PaperOnScreen } from "../../reviewView";
 import { stageIndex, stageOf } from "../../stages";
 import { useLoadOrder } from "../../data/useLoadOrder";
+import { Markdown } from "../synthesis/FileView";
+import { markdown } from "../synthesis/fileFormats";
 import { api, ApiError, type Attachment, type ChatMessage, type ProposedAction, type RunningJob, type Status } from "../../api";
 import { runningNote } from "../../runningJob";
 import { useJob } from "../../useJob";
@@ -655,6 +657,11 @@ export default function ChatPanel({
             </button>
           </span>
         </form>
+      ) : m.role === "agent" ? (
+        // the agent writes Markdown: shown formatted, as React elements, never as HTML (#1086)
+        <div className="bubble chat-md">
+          <Markdown blocks={markdown(m.text, { breaks: true })} className="chat-md-body" />
+        </div>
       ) : (
         <p>
           {m.text}
