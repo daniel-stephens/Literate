@@ -415,17 +415,28 @@ describe("Model connections", () => {
       const pick = await within(dialog).findByRole("combobox", { name: "Model for Lab OpenAI" });
       await userEvent.selectOptions(pick, "gpt-4.1-mini");
       await waitFor(() => expect(checked).toEqual(["/api/connections/1/check"]));
-      expect(writes).toEqual([{ method: "PUT", url: "/api/connections/1", body: expect.objectContaining({ model: "gpt-4.1-mini" }) }]);
-      expect(writes[0].body).not.toHaveProperty("api_key");
+      // the whole connection is sent again, with only the model changed and no key (R1-3)
+      const body = { name: LAB.name, kind: LAB.kind, model: "gpt-4.1-mini", base_url: LAB.base_url, price_in: 2, price_out: 8 };
+      expect(writes).toEqual([{ method: "PUT", url: "/api/connections/1", body }]);
       await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Model for Lab OpenAI" })).toHaveValue("gpt-4.1-mini"));
     });
 
     it("shows the model as text when the provider gives no list", async () => {
       serve([LAB]);
-      catalogue = { active: false, reason: "the provider refused the key (HTTP 401)", models: [] };
+      let answered: () => void = () => {};
+      const done = new Promise<void>((resolve) => (answered = resolve));
+      const served = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        const reply = await served(url, init);
+        if (String(url) === "/api/connections/models") setTimeout(answered, 0); // after it is read
+        return reply;
+      });
+      // not active, though it names models: the list is not used (R1-4)
+      catalogue = { active: false, reason: "the provider refused the key (HTTP 401)", models: ["gpt-4.1", "gpt-4.1-mini"] };
       render(<ModelConnectionsButton />);
       const dialog = await openDialog();
-      await waitFor(() => expect(listed).toHaveLength(1));
+      await done;
+      await new Promise((r) => setTimeout(r, 20));
       expect(within(dialog).queryByRole("combobox", { name: "Model for Lab OpenAI" })).toBeNull();
       expect(within(dialog).getByText("gpt-4.1")).toBeInTheDocument();
     });
@@ -441,6 +452,49 @@ describe("Model connections", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       dialog = await openDialog();
       expect(await within(dialog).findByText(/Connected in 85 ms/)).toBeInTheDocument();
+    });
+
+    it("shows a test's answer that arrives after the dialog was closed (R1-2)", async () => {
+      serve([LAB]);
+      const served = vi.mocked(fetch).getMockImplementation()!;
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        if (String(url).endsWith("/check")) await held;
+        return served(url, init);
+      });
+      render(<ModelConnectionsButton />);
+      let dialog = await openDialog();
+      await userEvent.click(await within(dialog).findByRole("button", { name: "Test Lab OpenAI" }));
+      expect(await within(dialog).findByText("Testing the connection…")).toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      release();
+      await new Promise((r) => setTimeout(r, 20));
+      dialog = await openDialog();
+      expect(await within(dialog).findByText(/Connected in 85 ms/)).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Test Lab OpenAI" })).toBeEnabled();
+    });
+
+    it("keeps the chosen model on screen while it is saved (R1-5)", async () => {
+      const writes = serve([LAB]);
+      const served = vi.mocked(fetch).getMockImplementation()!;
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        if (init?.method === "PUT") await held;
+        return served(url, init);
+      });
+      render(<ModelConnectionsButton />);
+      const dialog = await openDialog();
+      const pick = await within(dialog).findByRole("combobox", { name: "Model for Lab OpenAI" });
+      await userEvent.selectOptions(pick, "gpt-4.1-mini");
+      expect(pick).toHaveValue("gpt-4.1-mini");
+      expect(pick).toBeDisabled();
+      release();
+      await waitFor(() => expect(writes).toHaveLength(1));
+      await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Model for Lab OpenAI" })).toBeEnabled());
+      expect(within(dialog).getByRole("combobox", { name: "Model for Lab OpenAI" })).toHaveValue("gpt-4.1-mini");
     });
   });
 });
