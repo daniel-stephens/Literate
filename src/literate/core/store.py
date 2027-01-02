@@ -95,6 +95,7 @@ DocumentKind = Literal[
     "certainty",
     "gap_analysis",
     "query_help",
+    "scoping_state",
 ]
 # kind -> (folder, file name pattern with the version number)
 VERSIONED: dict[str, tuple[str, str]] = {
@@ -109,6 +110,7 @@ VERSIONED: dict[str, tuple[str, str]] = {
     "certainty": ("reports", "certainty.v{n:03d}.yaml"),
     "gap_analysis": ("searches", "gaps.v{n:03d}.yaml"),
     "query_help": ("searches", "help.v{n:03d}.yaml"),  # #960, apart from gather.search's plan
+    "scoping_state": ("protocol", "interview-state.v{n:03d}.json"),  # #1070, grounded interview
 }
 
 
