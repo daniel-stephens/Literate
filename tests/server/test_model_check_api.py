@@ -237,3 +237,45 @@ def test_the_estimate_prices_the_size_asked_and_no_protocol_is_a_422(
     refused = client.post(CHECK, json={"by": TEST_USER})
     assert refused.status_code == 422 and "adopted protocol" in refused.json()["detail"]
     assert client.get(CHECK).json() == {"checks": []}
+
+
+# ---- a task's own connection (#1057, #1059 R1-1, R1-5) ----
+
+
+def _screening_connection(client: ApiClient) -> dict[str, Any]:
+    """The review runs on gpt-4.1; screening alone on gpt-4.1-mini."""
+    review = client.post("connections", json=OPENAI).json()
+    cheap = client.post(
+        "connections", json={**OPENAI, "name": "Cheap", "model": "gpt-4.1-mini"}
+    ).json()
+    body = {"by": TEST_USER, "connection": review["id"], "tasks": {"screening": cheap["id"]}}
+    assert client.put("projects/demo/config", json=body).status_code == 200
+    return dict(cheap)
+
+
+def test_the_model_check_runs_on_the_screening_connection(
+    client: ApiClient, factory: _Factory
+) -> None:
+    """The check measures the model screening uses, and records that connection."""
+    cheap = _screening_connection(client)
+    _done(client, client.post(CHECK, json={"by": TEST_USER}))
+    assert factory.asked[-1][1]["model"] == "gpt-4.1-mini"
+    (check,) = client.get(CHECK).json()["checks"]
+    assert (check["model"], check["connection"], check["connection_name"]) == (
+        "gpt-4.1-mini",
+        cheap["id"],
+        "Cheap",
+    )
+
+
+def test_a_jobs_kind_picks_its_tasks_connection_and_the_route_checks_it_first(
+    client: ApiClient, factory: _Factory
+) -> None:
+    """The filter's job runs on screening's connection through ``run_job``; with it deleted, the
+    route refuses the run before anything is queued."""
+    cheap = _screening_connection(client)
+    _done(client, client.post("projects/demo/checkpoints/filter/run", json={"by": TEST_USER}))
+    assert {options["model"] for _, options in factory.asked} == {"gpt-4.1-mini"}
+    client.delete(f"connections/{cheap['id']}")
+    refused = client.post("projects/demo/checkpoints/filter/run", json={"by": TEST_USER})
+    assert refused.status_code == 422 and "no longer exists" in refused.json()["detail"]

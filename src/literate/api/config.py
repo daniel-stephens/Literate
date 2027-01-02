@@ -40,6 +40,7 @@ from literate.core.review_config import (
     save_config,
 )
 from literate.core.store_api import Store
+from literate.core.tasks import TASKS, task_of_run
 from literate.runtime import (
     anthropic_adapter,
     claude_agent_sdk_adapter,
@@ -165,6 +166,7 @@ def server_config(
         "runtime_env": RUNTIME_ENV,
         "budget_usd": budget,
         "budget_env": BUDGET_ENV,
+        "tasks": [{"id": task, "label": label} for task, label in TASKS.items()],
         "fallback_price": {"input_usd": FALLBACK_PRICE[0], "output_usd": FALLBACK_PRICE[1]},
         "auto_approve": auto_approve_enabled(),
         # always False since searching was taken out (#973); the web still reads it until #978
@@ -413,6 +415,9 @@ class ConfigIn(HumanAction):
     """Read and ignored since the connectors were taken out (#974); the web still sends it until
     #978."""
     connection: int | None = None
+    tasks: dict[str, int] | None = None
+    """Each task's own model connection (#1057); ``null`` (or left out) keeps the stored ones, so
+    a page that does not know about tasks never clears them. ``{}`` clears them all."""
     budget_usd: float | None = None
 
 
@@ -455,6 +460,11 @@ def set_review_config(ctx: ApiContext, slug: str, body: ConfigIn) -> dict[str, A
     values = body.model_dump(exclude={"by"})
     with ctx.writing(slug):
         try:
+            if body.tasks is None:  # kept as stored (#1057); an unreadable config has none
+                try:
+                    values["tasks"] = load_config(ctx.store(slug)).tasks
+                except ReviewConfigError:
+                    values["tasks"] = {}
             saved = save_config(ctx.store(slug), values, by=body.by)
         except ReviewConfigError as exc:
             raise InputError(str(exc)) from exc
@@ -482,10 +492,11 @@ def cost_estimate(ctx: ApiContext, slug: str, run: str, size: int | None = None)
     store = ctx.store(slug)
     try:
         config = load_config(store)
-        if config.connection is not None and ctx.connection_for is not None:
-            return _connection_estimate(
-                ctx, store, run, config.connection, review_budget(config), size
-            )
+        task = task_of_run(run)
+        # the run's task's own connection, else the review's (#1057)
+        connection = (config.tasks.get(task) if task else None) or config.connection
+        if connection is not None and ctx.connection_for is not None:
+            return _connection_estimate(ctx, store, run, connection, review_budget(config), size)
         require_server_models()  # no estimate on a server model that would refuse the run (#990)
         name, model = resolve_agent(config, None, None)
         name = name or runtime_name_from_env()

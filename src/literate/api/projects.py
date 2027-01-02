@@ -26,6 +26,7 @@ from literate.core.progress import stage_progress
 from literate.core.stages import CHECKPOINTS, is_checkpoint
 from literate.core.store_api import Store
 from literate.core.synthesis_plan import require_plan
+from literate.core.tasks import task_of_job
 from literate.core.views import checkpoint_view
 from literate.ingest.upload import UploadError, library_summary, submit_library
 
@@ -232,7 +233,9 @@ def start_job(
         if args.get("connection") is not None:
             ctx.runtime_for(store, args.get("runtime"), args.get("model"), args["connection"])
         else:
-            ctx.runtime_for(store, args.get("runtime"), args.get("model"))
+            ctx.runtime_for(
+                store, args.get("runtime"), args.get("model"), task=task_of_job(kind, args)
+            )
     job_id = ctx.projects.start(store, name, kind, args, stage=stage, runtime_for=ctx.runtime_for)
     return {"job_id": job_id}
 
@@ -263,7 +266,8 @@ def run_agent_job(ctx: ApiContext, slug: str, checkpoint: str, body: RunAgent) -
             )
         if checkpoint == "synthesis":
             require_plan(project.store)  # H8-6: systematic reviews need an approved plan
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        task = task_of_job("checkpoint.run", {"checkpoint": checkpoint})
+        ctx.runtime_for(project.store, body.runtime, body.model, task=task)  # 422 before the job
         args = jobs.choice(
             body.runtime,
             body.model,

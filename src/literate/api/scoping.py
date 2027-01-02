@@ -231,7 +231,9 @@ def run_scoping_job(ctx: ApiContext, slug: str, body: RunScoping) -> dict[str, A
     with ctx.writing(slug):
         project = _require_draftable(ctx, slug, "run scoping")
         load_question_lists(project, body.question_files)  # 422 before anything is written
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        ctx.runtime_for(
+            project.store, body.runtime, body.model, task="scoping"
+        )  # 422 before the job
         args = jobs.choice(
             body.runtime, body.model, question_files=body.question_files, request=body.request
         )
@@ -246,7 +248,9 @@ def talk(ctx: ApiContext, slug: str, body: TalkIn) -> dict[str, Any]:
     refuse_nul(body.text, "a message")
     with ctx.writing(slug):  # the turn writes the chat, events and costs
         project = ctx.flow(slug)
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+        tracker, runtime, model = ctx.runtime_for(
+            project.store, body.runtime, body.model, task="chat"
+        )
         try:
             reply = scoping_interview(
                 project, runtime, tracker, body.text, edit=body.edit, by=body.by, model=model
@@ -312,7 +316,9 @@ def revise_job(ctx: ApiContext, slug: str, body: ReviseIn) -> dict[str, Any]:
     refuse_nul(body.text, "a message")
     with ctx.writing(slug):
         project = ctx.flow(slug)
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before anything is written
+        ctx.runtime_for(
+            project.store, body.runtime, body.model, task="scoping"
+        )  # 422 before anything is written
         start_revision(project, body.text, body.by)
         args = jobs.choice(body.runtime, body.model, request=body.text)
         return start_job(
@@ -331,7 +337,9 @@ def explore_job(ctx: ApiContext, slug: str, body: ExploreIn) -> dict[str, Any]:
                 f"directions are explored at scoping; the project is at "
                 f"{machine.current_checkpoint} ({machine.status})"
             )
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        ctx.runtime_for(
+            project.store, body.runtime, body.model, task="scoping"
+        )  # 422 before the job
         args = jobs.choice(body.runtime, body.model, request=body.request)
         return start_job(
             ctx, project.store, "explore scoping", jobs.SCOPING_EXPLORE, args, stage="scoping"
@@ -366,7 +374,9 @@ def draft_direction(
         chosen = next((d for d in found if d.id == direction), None)
         if chosen is None:
             raise RecordNotFoundError(f"no direction {direction!r} in the latest directions")
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        ctx.runtime_for(
+            project.store, body.runtime, body.model, task="scoping"
+        )  # 422 before the job
         args = jobs.choice(body.runtime, body.model, request=draft_request(chosen))
         return start_job(ctx, project.store, "run scoping", jobs.SCOPING_RUN, args, stage="scoping")
 
@@ -380,7 +390,9 @@ def criteria_trial_job(ctx: ApiContext, slug: str, body: TryCriteria) -> dict[st
         if not project.store.list_papers():
             raise InputError("the library is empty: upload your papers to try the criteria")
         check_trial(project)
-        ctx.runtime_for(project.store, body.runtime, body.model)  # 422 before the job
+        ctx.runtime_for(
+            project.store, body.runtime, body.model, task="scoping"
+        )  # 422 before the job
         args = jobs.choice(body.runtime, body.model)
         return start_job(
             ctx, project.store, "try the criteria", jobs.CRITERIA_TRIAL, args, stage="scoping"
@@ -479,7 +491,9 @@ def chat(ctx: ApiContext, slug: str, body: ChatIn) -> dict[str, Any]:
             raise RecordNotFoundError(f"no paper {body.paper!r} in {slug}")
         if body.paper is not None:  # before a runtime is built
             refuse_blind(body.paper, blind_papers(project.store))
-        tracker, runtime, model = ctx.runtime_for(project.store, body.runtime, body.model)
+        tracker, runtime, model = ctx.runtime_for(
+            project.store, body.runtime, body.model, task="chat"
+        )
         reply = chat_turn(project, runtime, tracker, body.text, paper=body.paper, model=model)
     return {
         "ok": reply.ok,

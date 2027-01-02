@@ -44,6 +44,7 @@ from literate.core.store import (
     UnstorableValueError,
 )
 from literate.core.store_api import Store
+from literate.core.tasks import Task
 from literate.ingest.upload import UploadError
 from literate.runtime.base import AgentRuntime, RuntimeConfigError
 from literate.runtime.connection import ConnectionFor
@@ -158,7 +159,13 @@ class RuntimeFor(Protocol):
     :func:`runtime_chooser`."""
 
     def __call__(
-        self, store: Store, name: str | None, model: str | None, connection: int | None = None
+        self,
+        store: Store,
+        name: str | None,
+        model: str | None,
+        connection: int | None = None,
+        *,
+        task: Task | None = None,
     ) -> tuple[CostTracker, AgentRuntime, str | None]: ...
 
 
@@ -175,7 +182,8 @@ def runtime_chooser(
     model: ``connection_for`` (the server's) looks it up with its key, and the tracker prices its
     model with the connection's prices. Without ``connection_for`` (the CLI) such a config is
     refused. A ``connection`` named in the call (a model check, H13-6b) is used the same way,
-    whatever the config names; the route has checked that it is the caller's own.
+    whatever the config names; the route has checked that it is the caller's own. ``task``
+    (#1057) picks that task's own connection (``ReviewConfig.tasks``) before the review's.
 
     ``check_address`` (the server's) refuses a ``local`` address in the config that may not be
     called from the server (H13-6a2, ``decisions/608.md``); it raises ``ValueError``.
@@ -185,12 +193,19 @@ def runtime_chooser(
     (409). A connection never falls back to a server key (:meth:`ModelConnection.options`)."""
 
     def runtime_for(
-        store: Store, name: str | None, model: str | None, connection: int | None = None
+        store: Store,
+        name: str | None,
+        model: str | None,
+        connection: int | None = None,
+        *,
+        task: Task | None = None,
     ) -> tuple[CostTracker, AgentRuntime, str | None]:
         try:
             config = load_config(store)
             if connection is None and not (name or model):
-                connection = config.connection
+                # the task's own connection, else the review's (#1057)
+                connection = config.tasks.get(task) if task else None
+                connection = connection or config.connection
             name, model = resolve_agent(config, name, model)
         except ReviewConfigError as exc:
             raise InputError(str(exc)) from exc

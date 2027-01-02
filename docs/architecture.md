@@ -988,14 +988,23 @@ a key or a URL's credentials. The web page is `web/src/DataUse.tsx`, served at `
 `SignIn` (`main.tsx` picks it by path), so the log-in page can link to it; without a session it says
 to log in.
 The page also names the host of each of the person's own model connections, and with `?project=<slug>`
-(a project they can see; the header's link adds the open project) the connection that project runs
-on, only while its owner owns the project (runs are refused otherwise, #615), and every connection a
+(a project they can see; the header's link adds the open project) the connections that project runs
+on (the review's and each task's, #1057), each only while its owner owns the project (runs are refused otherwise, #615), and every connection a
 model check of the project used, with the note that a check sent titles and abstracts there (H13-6c,
 #621): whoever owns it now, and after it is deleted, from the host the `model.checked` event
 recorded (`connection_host`). Such a provider carries the connection's name in `connection` (`null`
 for the server's own runtimes).
 
 ### A person's own model connections (`literate_server.connections`, H13-6a)
+
+**Per-task connections (#1057).** `ReviewConfig.tasks` maps a task to one of the owner's
+connections. The seven tasks (`literate.core.tasks.TASKS`) are scoping with search queries,
+screening, full-text screening, extraction, appraisal, synthesis and report, and chat. A run with
+no runtime or model of its own uses its task's connection, else the review's
+(`runtime_for(..., task=)`). A job's task comes from its kind (`JobEnv.kind`, set by `run_job`),
+and the cost estimate's from its run. `PUT /projects/{slug}/config` keeps the stored tasks when
+`tasks` is left out, and checks each newly named one as it checks `connection`. An attempt drops
+the ones its maker does not own. `GET /config` lists the tasks and their labels.
 
 A `ModelConnection` row belongs to one user: a name (unique per user), a kind (`openai`,
 `openai-compatible`, `anthropic`), a base URL (`openai-compatible` only), a model, the API key as a
@@ -1905,13 +1914,16 @@ its name and host, by, seed, size, papers, `n`, agreement, kappa, disagreements 
 decisions, papers not judged, cost, protocol and guide versions) and nothing else: no decision, no
 transition. `GET /projects/{slug}/screening/model-check` answers `{"checks": [...]}`, the latest 10,
 newest first. Any member who may write (owner or reviewer) may check the server's runtimes, or the
-model connection the review already names; naming a connection needs an owner of the project and
-the connection to be theirs (403, else 422), as naming it in the config does (H13-6a2).
+model connection the review already names; with none named, the check runs on screening's own
+connection if one is set, else the review's (#1057), as the filter does. Naming a connection needs an
+owner of the project and the connection to be theirs (403, else 422), as naming it in the config
+does (H13-6a2); in the config that holds slot by slot, so putting an already named connection on
+another task or on the whole review is naming it anew.
 
 The Filter page's "Check a model" panel (`web/src/features/filter/ModelCheck.tsx`, H13-6c) offers
 the review's own model (no runtime, model or connection in the body), each ready runtime of the
 server with its default model, and, for an owner, their own connections; a size of 10 to 50 with the
-estimate for it (`GET …/cost-estimate?run=screening.model_check&size=N`, on the review's model)
+estimate for it (`GET …/cost-estimate?run=screening.model_check&size=N`, on screening's model)
 before it starts. It follows the job and lists the latest checks. It is not shown in a two-reviewer
 review, whose papers are decided blind: a check's disagreements show a person's decisions.
 
