@@ -793,7 +793,7 @@ export default function ChatPanel({
           <li className="message agent streaming" aria-live="polite">
             <span className="who">Literate</span>
             <div className="bubble chat-md">
-              <Markdown blocks={markdown(streamed)} className="chat-md-body" />
+              <Markdown blocks={markdown(streamed, { breaks: true })} className="chat-md-body" />
             </div>
           </li>
         ) : (jobId !== null || sending) && (
