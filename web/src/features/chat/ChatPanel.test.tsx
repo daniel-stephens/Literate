@@ -129,26 +129,112 @@ describe("ChatPanel", () => {
     expect(screen.getByText(/read-only: you can read the chat/)).toBeInTheDocument();
   });
 
-  it("shows a proposed command without running it", async () => {
+  it("shows a proposal with a button, not a terminal command, and acts only on the click (#1084)", async () => {
+    checkpoint = "appraisal";
     stub(() => [
       200,
       {
         ok: true,
         reply: "I can draft it again.",
-        proposed: { kind: "run", checkpoint: "scoping", text: "add cost", command: "literate run demo scoping --request='add cost'" },
+        proposed: { kind: "run", checkpoint: "appraisal", text: "add cost", command: "literate run demo appraisal --request='add cost'" },
         stop_reason: "completed",
         reason: null,
         cost_usd: 0,
       },
     ]);
-    render(<ChatPanel slug="demo" />);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    const ran: unknown[] = [];
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === "/api/projects/demo/checkpoints/appraisal/run") {
+        ran.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ job_id: "job-0007" }), { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" person="dana" />);
     await openChat();
     await userEvent.type(screen.getByLabelText("Message"), "redo it with cost");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByTestId("proposed")).toHaveTextContent(
-      "literate run demo scoping --request='add cost'",
-    );
-    expect(posted).toHaveLength(1); // nothing else was called: the person runs the command
+    const card = await screen.findByTestId("proposed");
+    expect(card).toHaveTextContent("add cost");
+    expect(card).not.toHaveTextContent("literate run");
+    expect(card).not.toHaveTextContent(/terminal/i);
+    expect(ran).toEqual([]); // nothing runs until the person clicks
+    await userEvent.click(within(card).getByRole("button", { name: "Run it" }));
+    await waitFor(() => expect(ran).toEqual([{ request: "add cost" }]));
+    await waitFor(() => expect(screen.queryByTestId("proposed")).not.toBeInTheDocument());
+  });
+
+  it("Not now dismisses a proposal without acting (#1084)", async () => {
+    checkpoint = "appraisal";
+    stageStatus = "awaiting_review";
+    stub(() => [
+      200,
+      { ok: true, reply: "ok", proposed: { kind: "send_back", checkpoint: "appraisal", text: "stricter", command: "x" }, stop_reason: "completed", reason: null, cost_usd: 0 },
+    ]);
+    render(<ChatPanel slug="demo" person="dana" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "be stricter{Enter}");
+    const card = await screen.findByTestId("proposed");
+    await userEvent.click(within(card).getByRole("button", { name: "Not now" }));
+    expect(screen.queryByTestId("proposed")).not.toBeInTheDocument();
+    expect(posted).toHaveLength(1);
+  });
+
+  it("at the settings, Start scoping with this approves them and sends the brief to the interview (#1084)", async () => {
+    checkpoint = "project";
+    stageStatus = "awaiting_review";
+    const brief = "the price of obedience";
+    stub(() => [
+      200,
+      { ok: true, reply: "Shall I start?", proposed: { kind: "start_scoping", checkpoint: "project", text: brief, command: "x" }, stop_reason: "completed", reason: null, cost_usd: 0 },
+    ]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    const calls: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      if (u === "/api/projects/demo/checkpoints/project/approve") {
+        calls.push(`approve by ${JSON.parse(String(init?.body)).by}`);
+        checkpoint = "scoping";
+        stageStatus = "not_started";
+        return new Response(JSON.stringify({ checkpoint: "scoping", status: "not_started" }), { status: 200 });
+      }
+      if (u === "/api/projects/demo/checkpoints/scoping/talk") {
+        calls.push(`talk: ${JSON.parse(String(init?.body)).text}`);
+        return new Response(JSON.stringify({ ok: true, ready: false, pending: null, reply: "What outcomes?" }), { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" person="dana" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "reframe it{Enter}");
+    const card = await screen.findByTestId("proposed");
+    await userEvent.click(within(card).getByRole("button", { name: "Start scoping with this" }));
+    await waitFor(() => expect(calls).toEqual(["approve by dana", `talk: ${brief}`]));
+    await waitFor(() => expect(screen.queryByTestId("proposed")).not.toBeInTheDocument());
+  });
+
+  it("keeps the proposal and says why when the action is refused (#1084)", async () => {
+    checkpoint = "project";
+    stageStatus = "awaiting_review";
+    stub(() => [
+      200,
+      { ok: true, reply: "ok", proposed: { kind: "start_scoping", checkpoint: "project", text: "", command: "x" }, stop_reason: "completed", reason: null, cost_usd: 0 },
+    ]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === "/api/projects/demo/checkpoints/project/approve") {
+        return new Response(JSON.stringify({ detail: "Only the owner can start scoping." }), { status: 403 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" person="dana" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "go{Enter}");
+    const card = await screen.findByTestId("proposed");
+    await userEvent.click(within(card).getByRole("button", { name: "Start scoping with this" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only the owner can start scoping.");
+    expect(screen.getByTestId("proposed")).toBeInTheDocument();
   });
 
   it("shows a failed turn's reason and the API's refusal", async () => {
@@ -1034,4 +1120,77 @@ describe("the paper on screen (H5-12)", () => {
     await openChat();
     expect(screen.queryByText("About the paper on screen:")).toBeNull();
   });
+
+  it("Send back with this note sends the draft back with the person's note (#1084 R1-2)", async () => {
+    checkpoint = "appraisal";
+    stageStatus = "awaiting_review";
+    stub(() => [
+      200,
+      { ok: true, reply: "ok", proposed: { kind: "send_back", checkpoint: "appraisal", text: "be stricter", command: "x" }, stop_reason: "completed", reason: null, cost_usd: 0 },
+    ]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    const sent: unknown[] = [];
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === "/api/projects/demo/checkpoints/appraisal/send-back") {
+        sent.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ checkpoint: "appraisal", status: "drafting" }), { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" person="dana" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "stricter please{Enter}");
+    const card = await screen.findByTestId("proposed");
+    await userEvent.click(within(card).getByRole("button", { name: "Send back with this note" }));
+    await waitFor(() => expect(sent).toEqual([{ by: "dana", note: "be stricter" }]));
+    await waitFor(() => expect(screen.queryByTestId("proposed")).not.toBeInTheDocument());
+  });
+
+  it("puts the brief back in the box when scoping started but sending it failed (#1084 R1-1)", async () => {
+    checkpoint = "project";
+    stageStatus = "awaiting_review";
+    const brief = "the price of obedience";
+    stub(() => [
+      200,
+      { ok: true, reply: "ok", proposed: { kind: "start_scoping", checkpoint: "project", text: brief, command: "x" }, stop_reason: "completed", reason: null, cost_usd: 0 },
+    ]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      if (u === "/api/projects/demo/checkpoints/project/approve") {
+        checkpoint = "scoping";
+        stageStatus = "not_started";
+        return new Response(JSON.stringify({ checkpoint: "scoping", status: "not_started" }), { status: 200 });
+      }
+      if (u === "/api/projects/demo/checkpoints/scoping/talk") {
+        return new Response(JSON.stringify({ detail: "another write holds the review" }), { status: 409 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" person="dana" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "reframe it{Enter}");
+    const card = await screen.findByTestId("proposed");
+    await userEvent.click(within(card).getByRole("button", { name: "Start scoping with this" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("another write holds the review");
+    expect(screen.getByLabelText("Message")).toHaveValue(brief);
+  });
+
+  it("needs a name to act, and hides the card once the review moved on (#1084 R1-3, R1-5)", async () => {
+    checkpoint = "appraisal";
+    stageStatus = "awaiting_review";
+    stub(() => [
+      200,
+      { ok: true, reply: "ok", proposed: { kind: "send_back", checkpoint: "appraisal", text: "x", command: "x" }, stop_reason: "completed", reason: null, cost_usd: 0 },
+    ]);
+    render(<ChatPanel slug="demo" person="" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "go{Enter}");
+    const card = await screen.findByTestId("proposed");
+    expect(within(card).getByRole("button", { name: "Send back with this note" })).toBeDisabled();
+    checkpoint = "synthesis"; // approved on the left: the next read of the place moves on
+    act(() => FakeEventSource.emit("stage.approve", JSON.stringify({ kind: "stage.approve", data: {} })));
+    await waitFor(() => expect(screen.queryByTestId("proposed")).not.toBeInTheDocument());
+  });
 });
+

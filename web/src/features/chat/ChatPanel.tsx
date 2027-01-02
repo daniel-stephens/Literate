@@ -62,6 +62,16 @@ const interviewing = (at: Place) => at?.checkpoint === "scoping" && at.status !=
 /** A scoping draft awaits review: a message asks the agent to revise it. */
 const draftInReview = (at: Place) => at?.checkpoint === "scoping" && at.status === "awaiting_review";
 
+/** What each proposed action says and its button (#1084). */
+const PROPOSAL: Record<ProposedAction["kind"], { lead: string; button: string }> = {
+  start_scoping: {
+    lead: "Start scoping with this as your brief? The settings are kept; the scoping agent then asks what it needs.",
+    button: "Start scoping with this",
+  },
+  send_back: { lead: "Send the draft back to its agent with this note?", button: "Send back with this note" },
+  run: { lead: "Run the agent for this step again, with this request?", button: "Run it" },
+};
+
 export default function ChatPanel({
   slug,
   viewing = null,
@@ -483,6 +493,51 @@ export default function ChatPanel({
     }
   }
 
+  /** Do what the chat agent proposed, on the person's click (#1084): the agent never acts alone.
+   * A refusal says why and keeps the proposal, so the person can try again. */
+  async function act(action: ProposedAction) {
+    if (blocked || runHeld !== null) return;
+    const by = person.trim();
+    setSending(true);
+    setSteps([]);
+    clearError();
+    try {
+      if (action.kind === "start_scoping") {
+        await api.approve(slug, "project", by);
+        setProposed(null);
+        setPlace({ checkpoint: "scoping", status: "not_started" });
+        if (action.text.trim()) {
+          // the brief is the person's first message to the scoping interview
+          setMessages((current) => [...current, { role: "user", text: action.text, stage: "scoping", time: "" }]);
+          try {
+            const reply = await api.talk(slug, action.text);
+            setReady(reply.ok && reply.ready);
+            setPending(reply.ok && typeof reply.pending === "string");
+            if (!reply.ok) setError(`The scoping agent could not answer: ${reply.reason}`);
+          } catch (err) {
+            // scoping has started but the brief was not sent: it goes back in the box to send (R1-1)
+            setText((typed) => (typed.trim() ? typed : action.text));
+            throw err;
+          }
+        }
+      } else if (action.kind === "send_back") {
+        // never at scoping: there a message goes to the interview or revises the draft, not to
+        // the chat agent, so the chat proposes nothing (R1-2)
+        await api.sendBack(slug, action.checkpoint, by, action.text);
+        setProposed(null);
+      } else {
+        const job = await api.run(slug, action.checkpoint, action.text);
+        setProposed(null);
+        setJobId(job.job_id);
+      }
+    } catch (err) {
+      refused(err);
+    } finally {
+      setSending(false);
+      setRevision((n) => n + 1);
+    }
+  }
+
   /** Start the draft from the conversation so far; a message in the box goes with it. */
   async function draft() {
     if (blocked || runHeld !== null) return;
@@ -735,17 +790,23 @@ export default function ChatPanel({
           />
         )}
       </ol>
-      {proposed && place?.checkpoint !== "scoping" && (
-        <div className="proposed" data-testid="proposed">
-          <p>Suggested command. Run it in a terminal if you agree.</p>
-          <code>{proposed.command}</code>
-          <button
-            type="button"
-            className="secondary small"
-            onClick={() => void navigator.clipboard?.writeText(proposed.command)}
-          >
-            Copy
-          </button>
+      {proposed && canWrite && place?.checkpoint === proposed.checkpoint && (
+        <div className="proposed" data-testid="proposed" role="group" aria-label="The agent suggests">
+          <p>{PROPOSAL[proposed.kind].lead}</p>
+          {proposed.text.trim() && <blockquote>{proposed.text}</blockquote>}
+          <span className="proposed-buttons">
+            <button
+              type="button"
+              className="small"
+              disabled={blocked || runHeld !== null || (proposed.kind !== "run" && !named)}
+              onClick={() => void act(proposed)}
+            >
+              {PROPOSAL[proposed.kind].button}
+            </button>
+            <button type="button" className="secondary small" disabled={sending} onClick={() => setProposed(null)}>
+              Not now
+            </button>
+          </span>
         </div>
       )}
       {error && (

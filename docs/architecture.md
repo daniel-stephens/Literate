@@ -577,11 +577,16 @@ blind answer (rule 5); the review view lists these papers as `chat_withheld` for
 output (`chat_output_schema(checkpoint, status)`) is a `reply` and at most one `action`, built for
 the project's state so that only a command the CLI would accept can be proposed: `run` (with a
 request) for the current checkpoint when it has an agent and is not awaiting review or approved,
-`send_back` (with a note) when it awaits review; approve is never in the schema. The system prompt
+`send_back` (with a note) when it awaits review; at the project settings, which await review before
+scoping, only `start_scoping` (with the person's brief) (#1084); approve is never in the schema. The system prompt
 lists the actions possible now. The task is built before anything is written, so a project with no
 brief gets `BriefMissingError` (exit 2 in the CLI) and no orphan message. A proposed
 action is recorded as a `chat.action_proposed` event and returned with the shell-quoted `literate`
-command that does it; the chat never transitions a stage, so the person stays the one who acts. A
+command that does it; the chat never transitions a stage, so the person stays the one who acts. In
+the web app the proposal shows what it will do and a button that does it (`ChatPanel`'s `act`):
+"Start scoping with this" approves the settings and sends the brief as the first interview message,
+"Send back with this note" sends the draft awaiting review back with the note, "Run it" starts the
+step's agent; "Not now" dismisses it. A
 failed run appends a `system` chat message with the reason. `literate chat <slug> "text"` prints the
 reply and any proposed command (exit 1 when the turn failed); `literate chat <slug>` prints the
 recent chat.
@@ -1411,8 +1416,8 @@ cell; the Appraisal grid also keeps the row of an open "Correct design" form.
 ### Chat panel, run button and live updates (H1-5b)
 
 `ChatPanel.tsx` (screen 2, always beside the stage view) shows the recent chat, sends the person's
-message (`POST /projects/{slug}/chat`), and shows a proposed action as its command for the person to
-run; it never runs it. A failed turn shows its reason. The stage view offers "Run scoping agent" (with
+message (`POST /projects/{slug}/chat`), and shows a proposed action as a card with a button that
+does it on the person's click, and "Not now" (#1084); it never acts alone. A failed turn shows its reason. The stage view offers "Run scoping agent" (with
 an optional request) when the checkpoint has an agent the API can run and is not awaiting review or
 approved; it polls `GET .../jobs/{id}` every second and reloads when the job is no longer `running`,
 showing a failed run's reason. The job route reports `running` until the project accepts writes again,

@@ -222,6 +222,8 @@ def test_allowed_actions() -> None:
     assert allowed_actions("scoping", "awaiting_review") == ["send_back"]
     assert allowed_actions("gather.upload", "not_started") == []  # no agent to run yet
     assert allowed_actions("filter", "awaiting_review") == ["send_back"]
+    # the settings await review before scoping: sending them back does nothing useful (#1084)
+    assert allowed_actions("project", "awaiting_review") == ["start_scoping"]
 
 
 @pytest.mark.parametrize(
@@ -234,6 +236,7 @@ def test_allowed_actions() -> None:
         ("awaiting_review", {"kind": "send_back", "checkpoint": "scoping"}),
         ("awaiting_review", {"kind": "send_back", "checkpoint": "scoping", "note": " "}),
         ("not_started", {"kind": "run", "checkpoint": "scoping", "by": "auto"}),
+        ("not_started", {"kind": "start_scoping", "checkpoint": "scoping", "brief": "x"}),
     ],
 )
 def test_schema_refuses_actions_that_would_fail(status: str, action: dict[str, Any]) -> None:
@@ -393,3 +396,23 @@ def test_the_chat_explains_gathering_as_query_help_and_never_as_search_switched_
     assert "Boolean query for each database" in SYSTEM_PROMPT
     assert "records under the query" in SYSTEM_PROMPT and "(Import results)" in SYSTEM_PROMPT
     assert "Never say" in SYSTEM_PROMPT and "switched off" in SYSTEM_PROMPT
+
+
+def test_start_scoping_is_proposed_at_the_settings(tmp_path: Path) -> None:
+    """At the project settings the chat proposes starting scoping with the brief, not sending the
+    settings back, and does nothing itself (#1084)."""
+    flow = ProjectFlow.create(tmp_path, "demo", "Demo review", "scoping")
+    tracker = CostTracker(flow.store, budget_usd=5.0)
+    action = {"kind": "start_scoping", "checkpoint": "project", "brief": "the price of obedience"}
+    reply, _ = _turn(flow, tracker, "Reframe it", FakeTurn.final({"reply": "ok", "action": action}))
+    assert reply.action.kind == "start_scoping" and reply.action.text == "the price of obedience"
+    assert reply.action.command == (
+        "literate approve demo project && literate run demo scoping "
+        "--request='the price of obedience'"
+    )
+    assert flow.machine.current_checkpoint == "project"  # nothing was approved
+    refused = {"kind": "send_back", "checkpoint": "project", "note": "x"}
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(
+            {"reply": "ok", "action": refused}, chat_output_schema("project", "awaiting_review")
+        )
