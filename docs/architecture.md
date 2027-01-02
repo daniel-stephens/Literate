@@ -93,7 +93,8 @@ Guarantees:
   a half-made folder under the real slug.
 - **Versioned documents never change.** `write_version(kind, text)` creates the next `vNNN` file for
   `brief` (`brief/brief.vNNN.md`), `protocol` (`protocol/questions.vNNN.yaml`), `report`
-  (`reports/report.vNNN.md`) or `query_plan` (`searches/plan.vNNN.yaml`, H2-4b). `read_latest`, `read_version` and `list_versions` read them. The file is
+  (`reports/report.vNNN.md`) or `query_plan` (`searches/plan.vNNN.yaml`, H2-4b), and the grounded interview's state
+  `scoping_state` (`protocol/interview-state.vNNN.json`, H15). `read_latest`, `read_version` and `list_versions` read them. The file is
   created exclusively (hard link from the temp file; on file systems without hard links such as exFAT
   or some network mounts, an `O_EXCL` create that removes its partial file if the write fails), so a
   duplicate version number is an error, never an overwrite. Every file the store writes gets mode
@@ -2877,3 +2878,18 @@ systematic review's Synthesis page. The server's keys come from its environment 
 events per agent id for the methods' "Use of AI" section, and
 `literate.core.prisma.imports_matching_uploads` puts an upload that a later import matched in that
 import's PRISMA 2020 column (its `papers.merged` `merges`).
+
+## The grounded scoping interview (`literate.stages.grounded`, H15, #1070)
+
+A scoping interview in which code, not a prompt, decides what the person has confirmed. The state
+(`state.InterviewState`) is the source of truth: ten slots (purpose, subject and setting, focus,
+what to extract, comparison, publication years, evidence types, places and languages, near misses,
+people and time), each with a `status` (`empty`, `inferred_unconfirmed`, `confirmed`, `skipped`), a
+`source` and `evidence`, the person's own words. It is saved as the next `scoping_state` version.
+The four protected slots (years, evidence types, places and languages, people and time) can never be
+skipped and take a value only from the person's words. `grounding` holds the deterministic checks:
+a quote must be in the person's message once pasted papers are cut out (`mask_papers`), a protected
+value must be in its quote (`words_in_quote` with capital-only "US"/"UK", `years_in`, `last_years`,
+`says_no_limit` per dimension, `screeners_in`, `weeks_in`), "you pick" in the quoting sentence is
+never consent (`delegates`), and a yes must open the reply with no negation or question
+(`affirms`). A check that cannot be sure says no, so the value is asked for again.

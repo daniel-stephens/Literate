@@ -211,9 +211,12 @@ def missing_parts(state: InterviewState, name: str) -> list[str]:
 
 
 def slot_done(state: InterviewState, name: str) -> bool:
-    """A slot is done when skipped, or confirmed with no missing part."""
+    """A slot is done when confirmed with no missing part, or skipped; a protected slot is never
+    done by being skipped (it can only be answered, "no limit" included)."""
     s = state.slot(name)
-    return s.status == "skipped" or (s.status == "confirmed" and not missing_parts(state, name))
+    if s.status == "skipped" and name not in PROTECTED:
+        return True
+    return s.status == "confirmed" and not missing_parts(state, name)
 
 
 OPTIONS: dict[str, dict[str, tuple[str, dict[str, Any]]]] = {

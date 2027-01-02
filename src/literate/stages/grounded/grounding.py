@@ -2,70 +2,78 @@
 
 The updater uses these to decide whether a proposed value is the person's own: the quote must be in
 their message (after pasted papers are masked out), and for protected slots the value must be in
-the quote. Everything here is pure string work, so it is fast and testable.
+the quote. Everything here is pure string work, so it is fast and testable. When a check cannot be
+sure, it says no: the value is then asked for again rather than taken.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from typing import Literal, NamedTuple
 
-_QUOTES = str.maketrans(
-    {
-        "\u2018": "'",
-        "\u2019": "'",
-        "\u201c": '"',
-        "\u201d": '"',
-        "\u2013": "-",
-        "\u2014": "-",
-        "\u2212": "-",
-    }
-)
-_NUMBERS = {
-    "one": 1,
-    "two": 2,
-    "three": 3,
-    "four": 4,
-    "five": 5,
-    "six": 6,
-    "seven": 7,
-    "eight": 8,
-    "nine": 9,
-    "ten": 10,
-    "eleven": 11,
-    "twelve": 12,
-    "fifteen": 15,
-    "twenty": 20,
-    "thirty": 30,
-    "a": 1,
-    "an": 1,
-}
-_NUM = r"(\d+(?:\.\d+)?|" + "|".join(_NUMBERS) + r")"
+_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+                         "\u2013": "-", "\u2014": "-", "\u2212": "-"})  # fmt: skip
+"""One character for one: translated text keeps its length, so positions hold in the original."""
+_UNITS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+          "nine": 9}  # fmt: skip
+_TEENS = {"ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+          "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19}  # fmt: skip
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50}
+_WORDS = {**_UNITS, **_TEENS, **_TENS, "a": 1, "an": 1}
+_SINGLE = sorted([*_UNITS, *_TEENS, "an", "a"], key=len, reverse=True)
+_NUM = (
+    r"(?<![\w-])(\d+(?:\.\d+)?|(?:" + "|".join(_TENS) + r")(?:[- ](?:" + "|".join(_UNITS)
+    + r"))?|" + "|".join(_SINGLE) + r")(?![\w-])"
+)  # fmt: skip
+"""A number in digits or words, taken whole: "twenty-five" is 25, never its "five"."""
 _STOP = frozenset({
     "a", "an", "and", "any", "all", "are", "as", "at", "be", "by", "for", "from", "in", "into",
     "is", "it", "of", "on", "or", "only", "our", "the", "their", "them", "these", "those", "to",
     "with", "we", "i", "me", "my",
 })  # fmt: skip
-SYNONYMS: tuple[frozenset[str], ...] = (
-    frozenset({"randomized controlled trial", "randomised controlled trial", "rct", "rcts"}),
-    frozenset({"united states", "us", "usa", "u.s.", "u.s", "america"}),
-    frozenset({"united kingdom", "uk", "u.k.", "britain", "great britain"}),
-    frozenset({"grey literature", "gray literature", "grey", "gray"}),
-)
-"""Small groups of names that count as the same value: a value matches a quote holding any name in
-its group."""
-NO_LIMIT = re.compile(
-    r"\b(any|all|no (?:limit|limits|restriction|restrictions|cut-?off)|unrestricted|"
-    r"doesn't matter|does not matter|whatever (?:year|country|language)s?)\b"
+SYNONYMS: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = (
+    (frozenset({"randomized controlled trial", "randomised controlled trial", "rct", "rcts"}),
+     re.compile(r"\b(RCTs?|randomi[sz]ed controlled trials?)\b", re.IGNORECASE)),
+    (frozenset({"united states", "us", "usa", "u.s.", "u.s", "america"}),
+     re.compile(r"\b(US|USA|U\.S\.(A\.)?)(?![\w])|\b(?i:united states)\b|"
+                r"(?<![Ll]atin )(?<![Ss]outh )(?<![Cc]entral )(?<![Nn]orth )\b(?i:america)\b")),
+    (frozenset({"united kingdom", "uk", "u.k.", "britain", "great britain"}),
+     re.compile(r"\b(UK|U\.K\.)(?![\w])|\b(?i:united kingdom|britain)\b")),
+    (frozenset({"grey literature", "gray literature"}),
+     re.compile(r"\b(grey|gray) literature\b", re.IGNORECASE)),
+)  # fmt: skip
+"""Names that count as the same value, with the pattern that finds one in the person's original
+text. "US" and "UK" must be written in capitals, so the pronoun "us" never names a country, and
+"America" after Latin, South, Central or North is not the United States."""
+
+Dimension = Literal["years", "evidence", "places", "languages"]
+_DIMENSION_WORDS: dict[str, str] = {
+    "years": r"(?:years?|dates?|time period|periods?|publication (?:years?|dates?))",
+    "evidence": r"(?:types? of (?:evidence|stud(?:y|ies))|evidence|stud(?:y|ies)|designs?|"
+    r"kinds? of stud(?:y|ies))",
+    "places": r"(?:countr(?:y|ies)|regions?|places?|locations?|geograph(?:y|ies))",
+    "languages": r"(?:languages?)",
+}
+_BARE_NO_LIMIT = re.compile(
+    r"^\W*(any|all|anything|everything|no limits?|no restrictions?|unrestricted|"
+    r"(?:it )?doesn'?t matter|does not matter|no preference)\W*$"
 )
 DELEGATION = re.compile(
     r"\b(you (?:pick|choose|decide)|up to you|your (?:call|choice)|you tell me|i don't mind|"
     r"whatever (?:makes sense|you think|works|is best)|dealer's choice)\b"
 )
-ALONE = re.compile(r"\b(just me|only me|alone|by myself|on my own|myself)\b")
-NEGATION = re.compile(r"\b(no|not|nope|wrong|isn't|isnt|incorrect|don't|doesn't|change)\b")
-AFFIRM = re.compile(
-    r"\b(yes|yeah|yep|correct|right|exactly|that's it|looks good|confirmed|ok|okay)\b"
+ALONE = re.compile(
+    r"\b(just me|only me|alone|by myself|on my own|myself|only i|just i|i will be screening|"
+    r"i'?ll be screening|i'?ll screen|i will screen|one person|just one)\b"
+)
+_WITH_OTHERS = re.compile(r"\b(me|myself|i)\b[^.;]*\b(and|plus|with|along with)\b|\+")
+NEGATION = re.compile(
+    r"(\b(no|not|nope|wrong|incorrect|none|never|neither|nor|cannot|change)\b|n't\b)"
+)
+_YES = re.compile(
+    r"^\W*(yes|yeah|yep|yup|correct|right|exactly|that'?s (?:right|correct|it)|looks (?:good|right)"
+    r"|confirmed|ok|okay|sure|approved?)\b"
 )
 
 
@@ -74,35 +82,68 @@ def normalise(text: str) -> str:
     return " ".join(text.translate(_QUOTES).lower().split())
 
 
+def _bare(quote: str) -> str:
+    return normalise(quote).strip(" .,;:!?\"'")
+
+
 def contains(haystack: str, quote: str) -> bool:
     """Whether ``quote`` is in ``haystack`` once both are normalised (an empty quote never is)."""
-    q = normalise(quote).strip(" .,;:!?\"'")
+    q = _bare(quote)
     return bool(q) and q in normalise(haystack)
 
 
-def mask_papers(message: str, spans: Iterable[tuple[str, str]]) -> tuple[str, list[str]]:
-    """Cut each pasted paper (from its opening words to its closing words) out of ``message``.
+def _phrase(text: str) -> re.Pattern[str]:
+    """A pattern that finds ``text`` in original text: any case, any run of spaces."""
+    words = normalise(text).split()
+    return re.compile(r"\s+".join(re.escape(w) for w in words), re.IGNORECASE)
 
-    Returns the person's own words and the cut texts. A span whose words are not found is left in
-    place: better an unmasked paper than a lost message, and its values still fail other checks.
+
+class Masked(NamedTuple):
+    """The person's own words, the pasted papers cut out of them, and spans that were not found."""
+
+    own: str
+    papers: list[str]
+    unmatched: list[tuple[str, str]]
+
+
+def mask_papers(message: str, spans: Iterable[tuple[str, str]]) -> Masked:
+    """Cut each pasted paper, from its opening words to its closing words, out of ``message``.
+
+    The closing words are looked for after the opening, and the last of them before the next
+    paper's opening is taken, so closing words that also occur inside the paper still cut it whole.
+    The cut texts and the rest keep the person's original wording and case. A span whose words are
+    not found is returned in ``unmatched``: paper text may then still be in ``own``, and the updater
+    refuses protected values from that message.
     """
-    own, papers = message, []
-    for opening, closing in spans:
-        low = normalise(own)
-        start = low.find(normalise(opening))
-        end = low.find(normalise(closing), max(start, 0))
-        if start < 0 or end < 0 or not opening.strip() or not closing.strip():
+    text = message.translate(_QUOTES)
+    wanted = [(o, c) for o, c in spans if o.strip() and c.strip()]
+    openings = [_phrase(o).search(text) for o, _ in wanted]
+    starts = sorted(m.start() for m in openings if m)
+    found: list[tuple[int, int]] = []
+    unmatched = [(o, c) for o, c in spans if not (o.strip() and c.strip())]
+    for (opening, closing), m in zip(wanted, openings, strict=True):
+        if m is None:
+            unmatched.append((opening, closing))
             continue
-        end += len(normalise(closing))
-        papers.append(low[start:end])
-        own = low[:start] + " " + low[end:]
-    return own, papers
+        limit = min([s for s in starts if s > m.start()] or [len(text)])
+        ends = [c.end() for c in _phrase(closing).finditer(text, m.start(), limit)]
+        if not ends:
+            unmatched.append((opening, closing))
+            continue
+        found.append((m.start(), max(ends[-1], m.end())))
+    own, at = [], 0
+    for start, end in sorted(found):
+        own.append(message[at:start])
+        at = max(at, end)
+    own.append(message[at:])
+    rest = " ".join(part.strip() for part in own if part.strip())
+    return Masked(rest, [message[s:e] for s, e in found], unmatched)
 
 
 def sentence_of(message: str, quote: str) -> str:
     """The sentence of ``message`` that holds ``quote`` (the whole message if it spans several)."""
-    low, q = normalise(message), normalise(quote)
-    at = low.find(q)
+    low, q = normalise(message), _bare(quote)
+    at = low.find(q) if q else -1
     if at < 0:
         return low
     starts = [m.end() for m in re.finditer(r"[.!?;]\s", low[:at])]
@@ -116,24 +157,26 @@ def delegates(message: str, quote: str) -> bool:
 
 
 def _words(text: str) -> list[str]:
-    return [
-        w for w in re.findall(r"[a-z0-9.']+", normalise(text)) if w.strip(".") and w not in _STOP
-    ]
+    found = (w.strip(".") for w in re.findall(r"[a-z0-9.']+", normalise(text)))
+    return [w for w in found if w and w not in _STOP]
 
 
 def words_in_quote(value: str, quote: str) -> bool:
-    """Every meaningful word of ``value`` is in ``quote``, or a synonym of ``value`` is."""
-    v, q = normalise(value), normalise(quote)
-    qwords = {w.strip(".") for w in re.findall(r"[a-z0-9.']+", q)} | set(re.findall(r"\S+", q))
-    for group in SYNONYMS:
-        if v in group and any((n in qwords) if " " not in n else (n in q) for n in group):
+    """Every meaningful word of ``value`` is in ``quote``, or ``quote`` names the same thing as
+    ``value`` by a synonym (found in the quote's original text, see :data:`SYNONYMS`)."""
+    v = normalise(value)
+    for names, pattern in SYNONYMS:
+        if v in names and pattern.search(quote.translate(_QUOTES)):
             return True
-    words = [w.strip(".") for w in _words(v)]
+    qwords = set(_words(quote))
+    words = _words(v)
     return bool(words) and all(w in qwords for w in words)
 
 
 def _number(token: str) -> float:
-    return float(_NUMBERS[token]) if token in _NUMBERS else float(token)
+    if token[0].isdigit():
+        return float(token)
+    return float(sum(_WORDS[p] for p in token.replace("-", " ").split()))
 
 
 def years_in(quote: str) -> set[int]:
@@ -143,33 +186,52 @@ def years_in(quote: str) -> set[int]:
 
 def last_years(quote: str) -> int | None:
     """N in "the last N years" / "past N years" / "N years back", if the quote says so."""
-    m = re.search(rf"\b(?:last|past|previous|recent)\s+{_NUM}\s+years?\b", normalise(quote))
-    m = m or re.search(rf"\b{_NUM}\s+years?\s+(?:back|ago)\b", normalise(quote))
+    q = normalise(quote)
+    m = re.search(rf"\b(?:last|past|previous|recent)\s+{_NUM}\s+years?\b", q)
+    m = m or re.search(rf"{_NUM}\s+years?\s+(?:back|ago)\b", q)
     return int(_number(m.group(1))) if m else None
 
 
-def says_no_limit(quote: str) -> bool:
-    """Whether ``quote`` says there is no limit ("any", "all", "no limit" …)."""
-    return bool(NO_LIMIT.search(normalise(quote)))
+def says_no_limit(quote: str, dimension: Dimension) -> bool:
+    """Whether ``quote`` says there is no limit on ``dimension``: a bare "any" or "no limit" as the
+    whole answer, or a no-limit word that applies to it ("any country", "no limit on dates",
+    "languages: any"). A negated form ("not all years") never counts."""
+    q = normalise(quote)
+    if re.search(r"\bnot (?:any|all|every)\b", q):
+        return False
+    if _BARE_NO_LIMIT.match(q):
+        return True
+    d = _DIMENSION_WORDS[dimension]
+    limit = r"(?:limits?|restrictions?|cut-?off)"
+    return bool(
+        re.search(rf"\b(?:any|all|every)\s+{d}\b", q)
+        or re.search(rf"\bno\s+{limit}\s+(?:on|for)\s+(?:the\s+)?{d}\b", q)
+        or re.search(
+            rf"\b{d}\s*(?::|-|are|is)?\s*(?:any|unrestricted|no limit|doesn'?t matter)\b", q
+        )
+    )
 
 
 def screeners_in(quote: str) -> int | None:
-    """The number of screeners ``quote`` states ("just me" is 1)."""
+    """The number of screeners ``quote`` states ("just me" is 1; "me and two others" is none)."""
     q = normalise(quote)
-    if ALONE.search(q):
-        return 1
-    m = re.search(
-        rf"\b{_NUM}\s+(?:people|persons|screeners|reviewers|of us|researchers|staff)\b", q
-    )
-    if m:
+    people = r"(?:people|persons?|screeners?|reviewers?|of us|researchers?|staff|analysts?)"
+    m = re.search(rf"{_NUM}\s+{people}\b", q)
+    if m and not _WITH_OTHERS.search(q):
         return int(_number(m.group(1)))
+    if ALONE.search(q):
+        return None if _WITH_OTHERS.search(q) else 1
     bare = re.fullmatch(rf"\W*{_NUM}\W*", q)
     return int(_number(bare.group(1))) if bare else None
 
 
 def weeks_in(quote: str) -> float | None:
-    """A duration in ``quote`` in weeks ("2 weeks", "a month", "10 days")."""
-    m = re.search(rf"\b{_NUM}\s*(day|week|month|year)s?\b", normalise(quote))
+    """A duration in ``quote`` in weeks ("2 weeks", "a month", "10 days"); ``None`` for a
+    fraction ("half a year") rather than a wrong whole number."""
+    q = normalise(quote)
+    if re.search(r"\b(half|quarter)\b|\d/\d", q):
+        return None
+    m = re.search(rf"{_NUM}\s*(day|week|month|year)s?\b", q)
     if not m:
         return None
     per = {"day": 1 / 7, "week": 1.0, "month": 52 / 12, "year": 52.0}[m.group(2)]
@@ -177,9 +239,10 @@ def weeks_in(quote: str) -> float | None:
 
 
 def affirms(message: str) -> bool:
-    """A plain yes with no negation anywhere in the message ("that's not right" is not a yes)."""
+    """A plain yes: the message opens with it, asks nothing and negates nothing ("that can't be
+    right", "is that correct?" and "I'm busy right now" are not a yes)."""
     low = normalise(message)
-    return bool(AFFIRM.search(low)) and not NEGATION.search(low)
+    return "?" not in low and not NEGATION.search(low) and bool(_YES.match(low))
 
 
 def denies(message: str) -> bool:
