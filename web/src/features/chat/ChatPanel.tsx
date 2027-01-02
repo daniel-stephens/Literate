@@ -660,7 +660,7 @@ export default function ChatPanel({
       ) : m.role === "agent" ? (
         // the agent writes Markdown: shown formatted, as React elements, never as HTML (#1086)
         <div className="bubble chat-md">
-          <Markdown blocks={markdown(m.text)} className="chat-md-body" />
+          <Markdown blocks={markdown(m.text, { breaks: true })} className="chat-md-body" />
         </div>
       ) : (
         <p>

@@ -268,4 +268,25 @@ describe("bibtex", () => {
     expect(bibtex("@misc{a, title = {x} year = {2001}}")).toEqual([]); // no comma between fields
     expect(bibtex("@misc{a title = {x}}")).toEqual([]);
   });
+
+  it("keeps a numbered list's numbers across blank lines and after a nested item (#1086 R1-2)", () => {
+    const t = (text: string) => [{ kind: "text", text }];
+    expect(markdown("1. A\n\n2. B\n\n3. C")).toEqual([{ kind: "list", ordered: true, items: [t("A"), t("B"), t("C")] }]);
+    expect(markdown("1. A\n   - detail\n2. B")).toEqual([{ kind: "list", ordered: true, items: [t("A"), t("detail"), t("B")] }]);
+    expect(markdown("3. C\n4. D")).toEqual([{ kind: "list", ordered: true, items: [t("C"), t("D")], start: 3 }]);
+    expect(markdown("- a\n\nAfter.")).toEqual([
+      { kind: "list", ordered: false, items: [t("a")] },
+      { kind: "para", inlines: t("After.") },
+    ]);
+  });
+
+  it("keeps a web link's address, and single line breaks when asked (#1086 R1-4, R1-5)", () => {
+    expect(markdown("[the paper](https://doi.org/10.1/x)")).toEqual([
+      { kind: "para", inlines: [{ kind: "link", children: [{ kind: "text", text: "the paper" }], title: null, href: "https://doi.org/10.1/x" }] },
+    ]);
+    expect(markdown("[x](javascript:alert(1))")[0]).not.toHaveProperty("inlines.0.href");
+    expect(markdown("one\ntwo", { breaks: true })).toEqual([{ kind: "para", inlines: [{ kind: "text", text: "one\ntwo" }] }]);
+    expect(markdown("one\ntwo")).toEqual([{ kind: "para", inlines: [{ kind: "text", text: "one two" }] }]);
+  });
 });
+

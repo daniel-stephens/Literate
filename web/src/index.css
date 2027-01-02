@@ -699,8 +699,10 @@ textarea { width: 100%; min-height: 14rem; font-family: var(--mono); font-size: 
 /* the agent's reply, formatted from its Markdown (#1086) */
 .message .bubble { padding: 0.45rem 0.7rem; border-radius: 0.85rem; background: var(--white); border: 1px solid var(--line); border-bottom-left-radius: 0.3rem; line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
 .chat-md-body > :first-child { margin-top: 0; }
-.chat-md-body > :last-child { margin-bottom: 0; }
-.message .chat-md-body p { padding: 0; border: 0; background: none; border-radius: 0; white-space: normal; margin: 0 0 0.4rem; }
+/* more specific than `.message.agent p`, which boxes a plain message: paragraphs of a formatted
+   reply sit in the one bubble, line breaks kept, the last with no margin under it */
+.message.agent .chat-md-body p { padding: 0; border: 0; background: none; border-radius: 0; white-space: pre-line; margin: 0 0 0.4rem; }
+.message.agent .chat-md-body > :last-child { margin-bottom: 0; }
 .chat-md-body ul, .chat-md-body ol { margin: 0 0 0.4rem; padding-left: 1.1rem; }
 .chat-md-body li { margin: 0.1rem 0; }
 .chat-md-body h4, .chat-md-body h5, .chat-md-body h6 { font-size: 0.8125rem; margin: 0.5rem 0 0.2rem; }

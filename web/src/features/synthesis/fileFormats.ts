@@ -13,12 +13,13 @@ export type Inline =
   | { kind: "strong"; children: Inline[] }
   | { kind: "em"; children: Inline[] }
   /** A link's target is a path inside the project folder, not a page: only its text and title show. */
-  | { kind: "link"; children: Inline[]; title: string | null };
+  | { kind: "link"; children: Inline[]; title: string | null; href?: string };
 
 export type Block =
   | { kind: "heading"; level: number; inlines: Inline[] }
   | { kind: "para"; inlines: Inline[] }
-  | { kind: "list"; ordered: boolean; items: Inline[][] }
+  /** `start`: a numbered list's first number, when it is not 1 (#1086). */
+  | { kind: "list"; ordered: boolean; items: Inline[][]; start?: number }
   | { kind: "table"; head: Inline[][]; rows: Inline[][][] }
   | { kind: "code"; lang: string; text: string };
 
@@ -86,7 +87,8 @@ export function inlines(line: string): Inline[] {
       const link = /^\[((?:\\.|[^\]\\])*)\]\(([^)\s]*)(?:\s+"([^"]*)")?\)/.exec(rest);
       if (link) {
         flush();
-        out.push({ kind: "link", children: inlines(link[1]), title: link[3] ?? null });
+        const web = /^https?:\/\//i.test(link[2]); // a web address, kept for the chat (#1086)
+        out.push({ kind: "link", children: inlines(link[1]), title: link[3] ?? null, ...(web ? { href: link[2] } : {}) });
         i += link[0].length;
         continue;
       }
@@ -166,15 +168,19 @@ function closingRun(text: string, from: number, length: number): boolean {
 
 const SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 
-/** The blocks of a Markdown file. */
-export function markdown(source: string): Block[] {
+/** The blocks of a Markdown file. With `breaks` (the chat's replies, #1086) a paragraph keeps its
+ * single line breaks instead of joining its lines with a space. */
+export function markdown(source: string, { breaks = false }: { breaks?: boolean } = {}): Block[] {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const out: Block[] = [];
   let para: string[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
+  let list: { ordered: boolean; items: string[]; start: number } | null = null;
   const end = () => {
-    if (para.length) out.push({ kind: "para", inlines: inlines(para.join(" ")) });
-    if (list) out.push({ kind: "list", ordered: list.ordered, items: list.items.map(inlines) });
+    if (para.length) out.push({ kind: "para", inlines: inlines(para.join(breaks ? "\n" : " ")) });
+    if (list) {
+      const start = list.ordered && list.start !== 1 ? { start: list.start } : {};
+      out.push({ kind: "list", ordered: list.ordered, items: list.items.map(inlines), ...start });
+    }
     para = [];
     list = null;
   };
@@ -211,16 +217,24 @@ export function markdown(source: string): Block[] {
       out.push({ kind: "heading", level: heading[1].length, inlines: inlines(heading[2]) });
       continue;
     }
-    const item = /^(?:([-*])|(\d+)\.) (.*)$/.exec(line);
+    // an indented marker inside a list starts an item of its own: nesting is shown flat (#1086)
+    const marker: RegExp = list ? /^\s*(?:([-*])|(\d+)\.) (.*)$/ : /^(?:([-*])|(\d+)\.) (.*)$/;
+    const item: RegExpExecArray | null = marker.exec(line);
     if (item) {
-      const ordered = item[2] !== undefined;
+      const ordered: boolean = item[2] !== undefined;
+      const nested = list !== null && /^\s/.test(line);
+      if (nested && list) {
+        list.items.push(item[3]);
+        continue;
+      }
       if (para.length || (list && list.ordered !== ordered)) end();
-      list = list ?? { ordered, items: [] };
+      list = list ?? { ordered, items: [], start: ordered ? Number(item[2]) : 1 };
       list.items.push(item[3]);
       continue;
     }
     if (line.trim() === "") {
-      end();
+      // a blank line between items keeps the list open, so "1. … 2. … 3." keeps its numbers (#1086)
+      if (!list) end();
       continue;
     }
     if (list && /^\s+\S/.test(line)) {

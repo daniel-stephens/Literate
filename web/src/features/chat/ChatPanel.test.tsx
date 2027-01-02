@@ -1210,4 +1210,3 @@ describe("the paper on screen (H5-12)", () => {
     await waitFor(() => expect(screen.queryByTestId("proposed")).not.toBeInTheDocument());
   });
 });
-
