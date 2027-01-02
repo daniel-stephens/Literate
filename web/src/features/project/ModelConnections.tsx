@@ -53,6 +53,9 @@ function message(err: unknown): string {
 function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   const connections = useLoad("connections", () => api.connections());
   const list = connections.data;
+  useEffect(() => {
+    if (list) keepConnections(list); // the review's bar and pill show the same names and models (#1066)
+  }, [list]);
   const load = connections.reload;
   const [failed, setFailed] = useState<string | null>(null); // a connection that could not be deleted
   const error = failed ?? connections.error;
@@ -204,6 +207,65 @@ async function runTest(id: number): Promise<Tested> {
   return done;
 }
 
+/** The caller's own connections, shared by every view of them on the page (the header's dialog,
+ * the review's bar, dialog and pill), so a connection added or a model changed in one shows in
+ * all (#1066). ``rows`` is null until read. */
+interface Rows {
+  rows: ModelConnection[] | null;
+  error: string | null;
+}
+let rowsState: Rows = { rows: null, error: null };
+let rowsReading = false;
+const rowListeners = new Set<() => void>();
+
+function setRows(next: Rows) {
+  rowsState = next;
+  rowListeners.forEach((listener) => listener());
+}
+
+function subscribeRows(listener: () => void) {
+  rowListeners.add(listener);
+  return () => {
+    rowListeners.delete(listener);
+  };
+}
+
+/** Put the caller's connections, as just read, in the shared list. */
+export function keepConnections(rows: ModelConnection[]) {
+  setRows({ rows, error: null });
+}
+
+/** Put one connection just made or changed in the shared list. */
+export function keepConnection(row: ModelConnection) {
+  setRows({ rows: [...(rowsState.rows ?? []).filter((c) => c.id !== row.id), row], error: null });
+}
+
+/** The caller's own connections, read once if ``enabled`` and not read yet. */
+export function useSharedConnections(enabled: boolean): Rows {
+  const state = useSyncExternalStore(subscribeRows, () => rowsState);
+  useEffect(() => {
+    if (!enabled || rowsState.rows !== null || rowsReading) return;
+    rowsReading = true;
+    api.connections().then(
+      (found) => {
+        rowsReading = false;
+        keepConnections(Array.isArray(found) ? found : []);
+      },
+      (err: Error) => {
+        rowsReading = false;
+        setRows({ rows: rowsState.rows, error: err.message });
+      },
+    );
+  }, [enabled]);
+  return state;
+}
+
+/** Forget the shared list (for tests). */
+export function forgetConnections() {
+  rowsState = { rows: null, error: null };
+  rowsReading = false;
+}
+
 /** Test a saved connection of the caller's; its answer goes to every view of it (#1066). */
 export const testConnection = runTest;
 
@@ -217,13 +279,15 @@ export function useConnectionTest(id: number | null, testable: boolean): Tested 
   return id === null ? undefined : tests[id];
 }
 
-/** A test's colour and word for a status dot: green, amber or red (#1066). */
-export function testTone(tested: Tested | undefined): { tone: string; word: string } {
-  if (!tested || tested.checking) return { tone: "checking", word: "Testing…" };
-  if (tested.error || !tested.check) return { tone: "off", word: "Test failed" };
-  if (!tested.check.active) return { tone: "off", word: "Not connected" };
-  if (tested.check.model_listed === false || tested.check.tools === false) return { tone: "warn", word: "Connected, with a warning" };
-  return { tone: "on", word: "Connected" };
+/** A test's colour, word and, when it is not green, why: for a status dot (#1066). */
+export function testTone(tested: Tested | undefined): { tone: string; word: string; why: string | null } {
+  if (!tested || tested.checking) return { tone: "checking", word: "Testing…", why: null };
+  if (tested.error || !tested.check) return { tone: "off", word: "Test failed", why: `The test could not run: ${tested.error ?? "no answer"}` };
+  const check = tested.check;
+  if (!check.active) return { tone: "off", word: "Not connected", why: `Not connected: ${check.reason ?? "no answer"}` };
+  if (check.model_listed === false) return { tone: "warn", word: "Connected, model not found", why: `The provider does not list ${check.model}` };
+  if (check.tools === false) return { tone: "warn", word: "Connected, model cannot call tools", why: `${check.model} cannot call tools, which every Literate agent needs` };
+  return { tone: "on", word: "Connected", why: null };
 }
 
 /** Forget the tests kept between openings of the dialog (for tests). */
