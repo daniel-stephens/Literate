@@ -225,6 +225,7 @@ const NO_ROWS: Rows = { rows: null, error: null };
 let rowsState: Rows = NO_ROWS;
 let rowsSession = currentSession(); // the account the list belongs to (R2-1)
 let readingIn: number | null = null; // the session a read under way was started in
+let readAgain = false; // a connection was added during that read: read once more after it (R3-2)
 const rowListeners = new Set<() => void>();
 
 function setRows(next: Rows) {
@@ -238,21 +239,30 @@ function readRows(): Rows {
   return rowsSession === currentSession() ? rowsState : NO_ROWS;
 }
 
-/** Read the caller's connections once, unless a read for this account is under way. */
-function loadRows() {
+/** Read the caller's connections once, unless a read for this account is under way; with
+ * ``added``, a read under way is followed by one more, as its answer may predate the add. */
+function loadRows(added = false) {
   const session = currentSession();
-  if (readingIn === session) return;
+  if (readingIn === session) {
+    if (added) readAgain = true;
+    return;
+  }
   readingIn = session;
+  readAgain = false;
+  const after = () => {
+    readingIn = null;
+    if (readAgain) loadRows();
+  };
   api.connections().then(
     (found) => {
-      if (session !== currentSession()) return; // an answer for an earlier account
-      readingIn = null;
+      if (session !== currentSession()) return; // an answer for an earlier session
       keepConnections(Array.isArray(found) ? found : []);
+      after();
     },
     (err: Error) => {
       if (session !== currentSession()) return;
-      readingIn = null;
       setRows({ rows: readRows().rows, error: err.message });
+      after();
     },
   );
 }
@@ -274,7 +284,7 @@ export function keepConnections(rows: ModelConnection[]) {
 export function keepConnection(row: ModelConnection) {
   const now = readRows().rows;
   if (now === null) {
-    loadRows();
+    loadRows(true);
     return;
   }
   setRows({ rows: [...now.filter((c) => c.id !== row.id), row], error: null });
@@ -283,9 +293,12 @@ export function keepConnection(row: ModelConnection) {
 /** The caller's own connections, read once if ``enabled`` and not read yet. */
 export function useSharedConnections(enabled: boolean): Rows {
   const state = useSyncExternalStore(subscribeRows, readRows);
+  // a new session (a log-in again, a changed password) empties the list: read it again (R3-1)
+  const session = currentSession();
+  const unread = state.rows === null && state.error === null;
   useEffect(() => {
-    if (enabled && readRows().rows === null && readRows().error === null) loadRows();
-  }, [enabled]);
+    if (enabled && unread) loadRows();
+  }, [enabled, unread, session]);
   return state;
 }
 
@@ -293,6 +306,7 @@ export function useSharedConnections(enabled: boolean): Rows {
 export function forgetConnections() {
   rowsState = NO_ROWS;
   readingIn = null;
+  readAgain = false;
 }
 
 /** Test a saved connection of the caller's; its answer goes to every view of it (#1066). */
@@ -302,9 +316,10 @@ export const testConnection = runTest;
  * owns it: only its owner may test it). The same answer shows wherever the connection is (#1066). */
 export function useConnectionTest(id: number | null, testable: boolean): Tested | undefined {
   const tests = useSyncExternalStore(subscribeTests, readTests);
+  const session = currentSession(); // a new session forgets the tests: test again (R3-1)
   useEffect(() => {
     if (id !== null && testable && !readTests()[id]) void runTest(id);
-  }, [id, testable]);
+  }, [id, testable, session]);
   return id === null ? undefined : tests[id];
 }
 

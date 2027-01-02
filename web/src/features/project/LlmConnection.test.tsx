@@ -738,5 +738,79 @@ describe("LlmConnection: the connections belong to the account logged in (#1067 
     expect(bar).not.toHaveTextContent("Lab server");
     expect(reads).toEqual(["read"]);
   });
+
+  it("reads the list and tests again when the same person logs back in, still on the page (R3-1)", async () => {
+    const { connectionChecks } = stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer(), OWN_ONLY, { connectionCheck: () => answer() });
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    const reads: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === "/api/auth/login") return new Response(JSON.stringify({ username: "dana", admin: false }), { status: 200 });
+      if (String(url) === "/api/connections" && (init?.method ?? "GET") === "GET") reads.push("read");
+      return base(url as string, init);
+    });
+    const page = () => (
+      <>
+        <LlmPill slug="demo" />
+        <LlmConnection slug="demo" person="dana" role="owner" />
+      </>
+    );
+    const view = render(page());
+    expect(await screen.findByText(/Lab server \(llama3.1\) · Connected/)).toBeInTheDocument();
+    await api.login("dana", "not-a-real-password");
+    view.rerender(page());
+    expect(await screen.findByText(/Lab server \(llama3.1\) · Connected/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^LLM connection: Connected, llama3.1/ })).toBeInTheDocument();
+    await waitFor(() => expect(reads).toEqual(["read", "read"]));
+    expect(connectionChecks).toEqual([7, 7]);
+  });
+
+  it("drops a list read for the account before, answered after the next one logged in (R3-3)", async () => {
+    stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer(), OWN_ONLY, { connectionCheck: () => answer() });
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === "/api/auth/login") return new Response(JSON.stringify({ username: "sam", admin: false }), { status: 200 });
+      if (String(url) === "/api/connections" && (init?.method ?? "GET") === "GET") {
+        if (first) {
+          first = false;
+          await held; // Dana's read, slow
+          return new Response(JSON.stringify(MINE), { status: 200 });
+        }
+        return new Response(JSON.stringify([]), { status: 200 }); // Sam's
+      }
+      return base(url as string, init);
+    });
+    const view = render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    await screen.findByRole("region", { name: "LLM connection" });
+    await api.login("sam", "not-a-real-password");
+    view.unmount();
+    render(<LlmConnection slug="demo" person="sam" role="owner" />);
+    const bar = await screen.findByRole("region", { name: "LLM connection" });
+    expect(await within(bar).findByText(/Only its owner can test it/)).toBeInTheDocument();
+    release();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(bar).not.toHaveTextContent("Lab server");
+  });
+
+  it("reads the whole list when a connection is added after a failed read (R2-2)", async () => {
+    stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer(), OWN_ONLY, { connectionCheck: () => answer() });
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let fail = true;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === "/api/connections" && (init?.method ?? "GET") === "GET" && fail) {
+        fail = false;
+        return new Response(JSON.stringify({ detail: "down" }), { status: 500 });
+      }
+      return base(url as string, init);
+    });
+    render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    const bar = await screen.findByRole("region", { name: "LLM connection" });
+    expect(await within(bar).findByText(/Your connections cannot be read/)).toBeInTheDocument();
+    act(() => keepConnection({ ...MINE[0], id: 12, name: "New one" }));
+    // the whole list is read again, so the review's own connection 7 comes back with it
+    expect(await within(bar).findByText(/Lab server \(llama3.1\) · Connected/)).toBeInTheDocument();
+  });
 });
 
