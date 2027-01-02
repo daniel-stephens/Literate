@@ -195,7 +195,7 @@ describe("useProjectLoad (H14-2a)", () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it("never reloads for an agent's step, even when asked for every kind (#1067)", async () => {
+  it("never reloads for an agent's step, even when asked for every kind (#1068)", async () => {
     FakeEventSource.sources = [];
     vi.stubGlobal("EventSource", FakeEventSource);
     const load = vi.fn(async () => "x");

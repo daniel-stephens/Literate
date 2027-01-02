@@ -625,7 +625,7 @@ describe("ChatPanel", () => {
     reviewConfig = { runtime: null, model: null, databases: null };
   });
 
-  it("shows the message at once, then a turning ring with the agent's steps until the reply (#1067)", async () => {
+  it("shows the message at once, then a turning ring with the agent's steps until the reply (#1068)", async () => {
     stub(() => [200, { ok: true, reply: "Here it is.", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 }]);
     const base = vi.mocked(fetch).getMockImplementation()!;
     let release: () => void = () => {};

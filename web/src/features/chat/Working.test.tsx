@@ -6,7 +6,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("the chat's working bubble (#1067)", () => {
+describe("the chat's working bubble (#1068)", () => {
   it("names each tool as a step a person can read", () => {
     expect(stepLabel("read_protocol")).toBe("Read the protocol");
     expect(stepLabel("search_paper_text")).toBe("Searched the papers' text");

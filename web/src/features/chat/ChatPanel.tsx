@@ -93,7 +93,7 @@ export default function ChatPanel({
   const [seen, setSeen] = useState(0); // messages already read while the panel was shown
   // the agent restated the last answer and holds its next question for the person's yes (H9-1d)
   const [pending, setPending] = useState(false);
-  const [steps, setSteps] = useState<string[]>([]); // what the agent did for the reply awaited (#1067)
+  const [steps, setSteps] = useState<string[]>([]); // what the agent did for the reply awaited (#1068)
   const [confirming, setConfirming] = useState(false);
   const [loaded, setLoaded] = useState(false); // the chat's history has been read once
   const askedToOpen = useRef(false); // the interview's opening was asked for
@@ -198,7 +198,7 @@ export default function ChatPanel({
   // agent.run is the last thing a chat turn records, so the reply is there when it arrives;
   // "open" covers anything recorded before the stream started
   // once per burst of events (H14-3c): a run records several at once
-  // each tool the agent uses while a reply or a run is awaited, as it records it (#1067)
+  // each tool the agent uses while a reply or a run is awaited, as it records it (#1068)
   useProjectEvents(slug, (kind, data) => {
     if (kind !== "tool.call" || (!sending && jobId === null)) return;
     try {

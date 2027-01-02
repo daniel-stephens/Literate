@@ -732,7 +732,7 @@ textarea { width: 100%; min-height: 14rem; font-family: var(--mono); font-size: 
 
 .typing p { display: flex; align-items: center; gap: 0.6rem; color: var(--ink-soft); }
 .dots { display: inline-flex; gap: 0.2rem; }
-/* the ring that turns while an agent works on a reply (#1067) */
+/* the ring that turns while an agent works on a reply (#1068) */
 .chat-spinner { width: 1rem; height: 1rem; flex: none; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent, var(--ok)); animation: chat-spin 0.8s linear infinite; }
 @keyframes chat-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .chat-spinner { animation-duration: 2.4s; } }

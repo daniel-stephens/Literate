@@ -1,4 +1,4 @@
-// What the chat shows while an agent works on a reply (#1067): a turning ring, a line that
+// What the chat shows while an agent works on a reply (#1068): a turning ring, a line that
 // changes as the wait goes on, and the steps the agent has taken so far. The steps are the
 // `tool.call` events it records as each tool finishes, so they are what it actually did.
 import { useEffect, useState } from "react";
