@@ -13,7 +13,7 @@ import { checkNow, useLlmStatus } from "./llmStatus";
 import { DEFAULTS, RUNTIME_LABEL, announceConfig, useReviewConfig } from "../../reviewConfig";
 import { OWN_MODEL_NEEDED, OWNER_MUST_CHOOSE, useCanAct, type Role, cannot } from "../../access";
 import { useServerModelsAnswer } from "../../data/useRunHeld";
-import { ConnectionForm } from "./ModelConnections";
+import { ConnectionForm, RowModel, testConnection, testTone, useConnectionTest } from "./ModelConnections";
 
 const LOCAL_EXAMPLES = "Ollama http://localhost:11434/v1 · LM Studio http://localhost:1234/v1 · vLLM http://localhost:8000/v1";
 const NO_TOOLS =
@@ -101,6 +101,9 @@ export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void })
   const models = useServerModelsAnswer();
   const ownOnly = models.serverModels === false; // the server runs no model of its own (#990)
   const named = config?.connection ?? null;
+  const { mine } = useMyConnections(named !== null);
+  const own = named !== null && mine.some((c) => c.id === named); // only its owner may test it
+  const tested = useConnectionTest(named, own);
   // runs use the named connection, so the review's own provider and model are not tested (#615);
   // nor are they on a server without models of its own, which refuses the check: not before it says
   const { result, checking, error } = useLlmStatus(named === null && models.settled && !ownOnly ? config : null);
@@ -113,16 +116,18 @@ export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void })
     );
   }
   if (named !== null) {
+    const chosen = mine.find((c) => c.id === named);
+    const { tone, word } = own ? testTone(tested) : { tone: "", word: "not tested: an owner's connection" };
     return (
       <button
         type="button"
-        className="llm-pill"
+        className={`llm-pill ${tone}`}
         onClick={onOpen}
-        title="Runs on a model connection: not tested here"
-        aria-label="LLM connection: runs on a model connection"
+        title={tested?.check?.reason ?? tested?.error ?? word}
+        aria-label={`LLM connection: ${word}${chosen ? `, ${chosen.model}` : ""}`}
       >
         <span className="dot" aria-hidden="true" />
-        LLM · model connection
+        LLM · {chosen ? chosen.model : "model connection"}
       </button>
     );
   }
@@ -155,6 +160,8 @@ export default function LlmConnection({ slug, person, role }: { slug: string; pe
   // is named, and which a server without models of its own refuses to check: not before it says
   const { result, checking, error, recheck } = useLlmStatus(named === null && models.settled && !ownOnly ? config : null);
   const [open, setOpen] = useState(false);
+  const chosen = named !== null ? (mine.find((c) => c.id === named) ?? null) : null; // the owner's own
+  const tested = useConnectionTest(named, chosen !== null);
   if (configError) {
     return (
       <p className="error" role="alert">
@@ -163,17 +170,24 @@ export default function LlmConnection({ slug, person, role }: { slug: string; pe
     );
   }
   const { tone, word } =
-    named !== null ? { tone: "", word: "" } : ownOnly ? { tone: "off", word: "no model connection chosen" } : stateOf(result, checking, error);
+    named !== null ? (chosen ? testTone(tested) : { tone: "", word: "" }) : ownOnly ? { tone: "off", word: "no model connection chosen" } : stateOf(result, checking, error);
   return (
     <section className={`llm-bar ${tone}`} aria-label="LLM connection">
       <span className="dot" aria-hidden="true" />
       {named !== null ? (
         <div className="llm-bar-text">
-          <strong>LLM connection: runs on model connection {connectionLabel(named, mine)}</strong>
+          <strong>
+            LLM connection: runs on model connection {connectionLabel(named, mine)}
+            {chosen ? ` · ${word}` : ""}
+          </strong>
           <span className="hint">
-            {ownOnly
-              ? "Runs bill the key of this connection: the provider charges its owner."
-              : "Not tested here: this page tests a provider and model, not a model connection."}
+            {chosen
+              ? tested?.check && !tested.check.active
+                ? `Not connected: ${tested.check.reason ?? "no answer"}`
+                : tested?.error
+                  ? `The test could not run: ${tested.error}`
+                  : "Runs bill the key of this connection: the provider charges you."
+              : "Runs bill the key of this connection: the provider charges its owner. Only its owner can test it."}
           </span>
         </div>
       ) : ownOnly ? (
@@ -192,6 +206,11 @@ export default function LlmConnection({ slug, person, role }: { slug: string; pe
             {error ? ` — ${error}` : ""}
           </span>
         </div>
+      )}
+      {chosen && (
+        <button type="button" className="secondary small" disabled={tested?.checking === true} onClick={() => void testConnection(chosen.id)}>
+          {tested?.checking ? "Testing…" : "Test"}
+        </button>
       )}
       {named === null && !ownOnly && (
         <button type="button" className="secondary small" disabled={checking || config === null} onClick={recheck}>
@@ -292,16 +311,18 @@ function LlmModal({
   }
 
   /** Test the chosen model connection with its own key (#1043). */
-  async function testConnection(id: number) {
+  async function testChosen(id: number) {
     const ticket = ++latest.current;
     asked.current = "";
     setTesting(true);
     setError(null);
     try {
-      const result = await api.checkConnection(id);
-      if (ticket === latest.current) setCheck(result);
-    } catch (err) {
-      if (ticket === latest.current) setError((err as Error).message);
+      // through the shared test, so the bar and the header pill show the same answer (#1066)
+      const done = await testConnection(id);
+      if (ticket === latest.current) {
+        if (done.check) setCheck(done.check);
+        else setError(done.error ?? "the test could not run");
+      }
     } finally {
       if (ticket === latest.current) setTesting(false);
     }
@@ -380,7 +401,7 @@ function LlmModal({
               setConnection(made.id);
               setAdding(false);
               forget();
-              void testConnection(made.id);
+              void testChosen(made.id);
             }}
             onCancel={() => setAdding(false)}
           />
@@ -415,6 +436,15 @@ function LlmModal({
                   {mineError ? ` Your connections cannot be read: ${mineError}` : ""}
                 </span>
               </label>
+              {connection !== null && mine.some((c) => c.id === connection) && (
+                <RowModel
+                  connection={mine.find((c) => c.id === connection)!}
+                  onSaved={(stored) => {
+                    onAdded(stored); // the list shows the new model
+                    void testChosen(stored.id);
+                  }}
+                />
+              )}
               <button type="button" className="secondary small" onClick={() => setAdding(true)}>
                 Add a connection…
               </button>
@@ -548,7 +578,7 @@ function LlmModal({
                 type="button"
                 className="secondary"
                 disabled={testing || (fixed && !testable)}
-                onClick={() => void (testable && connection !== null ? testConnection(connection) : test())}
+                onClick={() => void (testable && connection !== null ? testChosen(connection) : test())}
               >
                 {testing ? "Testing…" : "Test connection"}
               </button>

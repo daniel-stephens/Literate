@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import LlmConnection, { LlmPill } from "./LlmConnection";
 import type { LlmCheck, ModelConnection, ReviewConfig, ServerConfig } from "../../api";
 import { clearLlmChecks } from "./llmStatus";
+import { forgetTests } from "./ModelConnections";
 
 const SERVER: ServerConfig = {
   runtimes: [
@@ -67,6 +68,14 @@ function stub(
         return new Response(JSON.stringify(made), { status: 201 });
       }
       if (url === "/api/connections") return json(mine);
+      if (url === "/api/connections/models") return json({ active: true, reason: null, models: ["llama3.1", "qwen2.5"] });
+      const edited = /^\/api\/connections\/(\d+)$/.exec(url);
+      if (edited && init?.method === "PUT") {
+        added.push(body);
+        const row = { ...mine.find((c) => c.id === Number(edited[1]))!, ...(body as Partial<ModelConnection>) };
+        mine = [...mine.filter((c) => c.id !== row.id), row];
+        return json(row);
+      }
       const checked = /^\/api\/connections\/(\d+)\/check$/.exec(url);
       if (checked && own.connectionCheck) {
         connectionChecks.push(Number(checked[1]));
@@ -79,6 +88,7 @@ function stub(
 }
 
 afterEach(() => {
+  forgetTests();
   vi.unstubAllGlobals();
   clearLlmChecks();
 });
@@ -394,7 +404,7 @@ describe("LlmConnection: a named model connection (H13-6c)", () => {
     expect(within(dialog).getByRole("button", { name: "Test connection" })).toBeEnabled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(puts.at(-1)).toMatchObject({ by: "dana", connection: 7 }));
-    expect(await screen.findByText("LLM connection: runs on model connection Lab server (llama3.1)")).toBeInTheDocument();
+    expect(await screen.findByText(/^LLM connection: runs on model connection Lab server \(llama3.1\)/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Change…" }));
     const again = screen.getByRole("dialog");
@@ -420,14 +430,17 @@ describe("LlmConnection: a named model connection (H13-6c)", () => {
 });
 
 describe("LlmConnection: the status bar while a connection is named (H13-6c)", () => {
-  it("names the connection with no verdict on the review's runtime and no Test button", async () => {
-    const { checks } = stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer({ active: false, reason: "no key" }));
+  it("tests the owner's named connection, not the review's runtime, and says why it is not connected (#1066)", async () => {
+    const { checks, connectionChecks } = stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer({ active: false, reason: "no key" }), SERVER, {
+      connectionCheck: () => answer({ active: false, reason: "the provider refused the key (HTTP 401)", model_listed: null }),
+    });
     render(<LlmConnection slug="demo" person="dana" role="owner" />);
     const bar = await screen.findByRole("region", { name: "LLM connection" });
-    expect(await within(bar).findByText("LLM connection: runs on model connection Lab server (llama3.1)")).toBeInTheDocument();
-    expect(bar).toHaveTextContent("Not tested here: this page tests a provider and model, not a model connection.");
-    expect(bar).not.toHaveTextContent(/Active|Not connected|Checking|no key/);
-    expect(within(bar).queryByRole("button", { name: "Test" })).not.toBeInTheDocument();
+    expect(await within(bar).findByText("LLM connection: runs on model connection Lab server (llama3.1) · Not connected")).toBeInTheDocument();
+    expect(bar).toHaveTextContent("Not connected: the provider refused the key (HTTP 401)");
+    expect(bar).toHaveClass("off");
+    expect(within(bar).getByRole("button", { name: "Test" })).toBeEnabled();
+    expect(connectionChecks).toEqual([7]);
     expect(checks).toEqual([]); // the review's runtime and model are not tested
   });
 
@@ -455,15 +468,17 @@ describe("LlmPill", () => {
     expect(onOpen).toHaveBeenCalled();
   });
 
-  it("says a named model connection runs, and tests no provider and model (#615)", async () => {
+  it("tests the person's own named connection, green when it answers, and no provider and model (#615, #1066)", async () => {
     const checks = vi.fn(() => answer({ runtime: "local", model: "llama3.1", model_listed: true }));
-    stub({ ...DEFAULT_CONFIG, runtime: "local", model: "llama3.1", connection: 7 }, checks);
+    const { connectionChecks } = stub({ ...DEFAULT_CONFIG, runtime: "local", model: "llama3.1", connection: 7 }, checks, SERVER, {
+      connectionCheck: () => answer({ model: "llama3.1", model_listed: true }),
+    });
     const onOpen = vi.fn();
     render(<LlmPill slug="demo" onOpen={onOpen} />);
-    const pill = await screen.findByRole("button", { name: "LLM connection: runs on a model connection" });
-    expect(pill).toHaveTextContent("LLM · model connection");
-    expect(pill).not.toHaveTextContent("llama3.1");
-    expect(pill.className).toBe("llm-pill");  // no verdict colour
+    const pill = await screen.findByRole("button", { name: "LLM connection: Connected, llama3.1" });
+    expect(pill).toHaveTextContent("LLM · llama3.1");
+    expect(pill).toHaveClass("on");
+    expect(connectionChecks).toEqual([7]);
     expect(checks).not.toHaveBeenCalled();
     await userEvent.click(pill);
     expect(onOpen).toHaveBeenCalled();
@@ -506,9 +521,9 @@ describe("LlmConnection on a server without models of its own (#990)", () => {
   });
 
   it("says whose key a run bills once a connection is chosen, and never advises None", async () => {
-    stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer(), OWN_ONLY);
+    stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer(), OWN_ONLY, { connectionCheck: () => answer() });
     render(<LlmConnection slug="demo" person="dana" role="owner" />);
-    expect(await screen.findByText("Runs bill the key of this connection: the provider charges its owner.")).toBeInTheDocument();
+    expect(await screen.findByText("Runs bill the key of this connection: the provider charges you.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Change…" }));
     const dialog = await screen.findByRole("dialog", { name: "LLM connection" });
     expect(await within(dialog).findByRole("option", { name: "Lab server · llama3.1 (yours)" })).toBeInTheDocument();
@@ -575,7 +590,7 @@ describe("LlmConnection: adding and testing a model connection in the dialog (#1
     await within(dialog).findByRole("option", { name: "Lab server · llama3.1 (yours)" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Test connection" }));
     expect(await within(dialog).findByText(/Not connected: cannot reach https:\/\/models.example.org/)).toBeInTheDocument();
-    expect(connectionChecks).toEqual([7]);
+    expect(connectionChecks).toEqual([7, 7]); // the bar's own test (#1066), then the dialog's
   });
 
   it("goes back to the choice when adding is cancelled, and offers Add again", async () => {
@@ -602,5 +617,22 @@ describe("LlmConnection: focus after the inline form (#1044 R1-5)", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Add a connection…" }));
     await userEvent.click(within(within(dialog).getByRole("form")).getByRole("button", { name: "Cancel" }));
     expect(within(dialog).getByRole("combobox", { name: "Model connection" })).toHaveFocus();
+  });
+});
+
+describe("LlmConnection: the chosen connection's model, as in Model connections (#1066)", () => {
+  it("changes the chosen connection's model in the review's dialog and tests it", async () => {
+    const { added, connectionChecks } = stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer(), OWN_ONLY, {
+      connectionCheck: () => answer({ model: "qwen2.5", model_listed: true }),
+    });
+    render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change…" }));
+    const dialog = await screen.findByRole("dialog", { name: "LLM connection" });
+    const pick = await within(dialog).findByRole("combobox", { name: "Model for Lab server" });
+    await userEvent.selectOptions(pick, "qwen2.5");
+    await waitFor(() => expect(added).toEqual([expect.objectContaining({ model: "qwen2.5" })]));
+    expect(added[0]).not.toHaveProperty("api_key");
+    expect(await within(dialog).findByRole("option", { name: "Lab server · qwen2.5 (yours)" })).toBeInTheDocument();
+    await waitFor(() => expect(connectionChecks).toEqual([7, 7])); // the bar's, then the new model's
   });
 });

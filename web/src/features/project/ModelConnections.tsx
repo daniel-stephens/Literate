@@ -189,17 +189,41 @@ function keepTest(id: number, tested: Tested) {
 }
 
 /** Ask the provider for its models with the connection's own key; spends no tokens. */
-async function runTest(id: number) {
+async function runTest(id: number): Promise<Tested> {
   const ticket = (testTickets[id] ?? 0) + 1;
   testTickets[id] = ticket;
   const mine = () => testTickets[id] === ticket; // a newer test (after an edit) wins
   keepTest(id, { checking: true });
+  let done: Tested;
   try {
-    const check = await api.checkConnection(id);
-    if (mine()) keepTest(id, { checking: false, check });
+    done = { checking: false, check: await api.checkConnection(id) };
   } catch (err) {
-    if (mine()) keepTest(id, { checking: false, error: message(err) });
+    done = { checking: false, error: message(err) };
   }
+  if (mine()) keepTest(id, done);
+  return done;
+}
+
+/** Test a saved connection of the caller's; its answer goes to every view of it (#1066). */
+export const testConnection = runTest;
+
+/** The last test of connection ``id``, started once if there is none and ``testable`` (the caller
+ * owns it: only its owner may test it). The same answer shows wherever the connection is (#1066). */
+export function useConnectionTest(id: number | null, testable: boolean): Tested | undefined {
+  const tests = useSyncExternalStore(subscribeTests, readTests);
+  useEffect(() => {
+    if (id !== null && testable && !lastTests[id]) void runTest(id);
+  }, [id, testable]);
+  return id === null ? undefined : tests[id];
+}
+
+/** A test's colour and word for a status dot: green, amber or red (#1066). */
+export function testTone(tested: Tested | undefined): { tone: string; word: string } {
+  if (!tested || tested.checking) return { tone: "checking", word: "Testing…" };
+  if (tested.error || !tested.check) return { tone: "off", word: "Test failed" };
+  if (!tested.check.active) return { tone: "off", word: "Not connected" };
+  if (tested.check.model_listed === false || tested.check.tools === false) return { tone: "warn", word: "Connected, with a warning" };
+  return { tone: "on", word: "Connected" };
 }
 
 /** Forget the tests kept between openings of the dialog (for tests). */
@@ -210,7 +234,7 @@ export function forgetTests() {
 
 /** A saved connection's model as a list of the ones its key can use: choosing one saves it
  * (#1061). Without a list (no key, or the provider would not list them) the model is text. */
-function RowModel({ connection: c, onSaved }: { connection: ModelConnection; onSaved: (stored: ModelConnection) => void }) {
+export function RowModel({ connection: c, onSaved }: { connection: ModelConnection; onSaved: (stored: ModelConnection) => void }) {
   const [models, setModels] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   // the model chosen and the saved one it replaces: shown until the saved model changes (R1-5)
@@ -285,7 +309,7 @@ function RowModel({ connection: c, onSaved }: { connection: ModelConnection; onS
 }
 
 /** A connection's last test: under way, its answer, or why it could not be asked. */
-interface Tested {
+export interface Tested {
   checking: boolean;
   check?: LlmCheck;
   error?: string;
