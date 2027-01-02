@@ -5,7 +5,7 @@
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { api, ApiError, type LlmCheck, type ModelConnection, type ModelConnectionIn, type ModelList, type ModelListIn } from "../../api";
+import { api, ApiError, currentSession, type LlmCheck, type ModelConnection, type ModelConnectionIn, type ModelList, type ModelListIn } from "../../api";
 import Dialog from "../../components/Dialog";
 import { useLoad } from "../../data/useLoad";
 
@@ -172,6 +172,8 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
 /** The last test of each connection while the page is open (#1061), outside any dialog, so an
  * answer that arrives after the dialog closed is still shown when it opens again. */
 let lastTests: Record<number, Tested> = {};
+let testsSession = currentSession(); // the account the kept tests belong to
+const NO_TESTS: Record<number, Tested> = {};
 const testTickets: Record<number, number> = {}; // only a connection's newest test is shown
 const testListeners = new Set<() => void>();
 
@@ -183,10 +185,14 @@ function subscribeTests(listener: () => void) {
 }
 
 function readTests() {
-  return lastTests;
+  return testsSession === currentSession() ? lastTests : NO_TESTS; // another account's are not shown
 }
 
 function keepTest(id: number, tested: Tested) {
+  if (testsSession !== currentSession()) {
+    testsSession = currentSession();
+    lastTests = {};
+  }
   lastTests = { ...lastTests, [id]: tested };
   testListeners.forEach((listener) => listener());
 }
@@ -196,6 +202,7 @@ async function runTest(id: number): Promise<Tested> {
   const ticket = (testTickets[id] ?? 0) + 1;
   testTickets[id] = ticket;
   const mine = () => testTickets[id] === ticket; // a newer test (after an edit) wins
+  const session = currentSession();
   keepTest(id, { checking: true });
   let done: Tested;
   try {
@@ -203,7 +210,7 @@ async function runTest(id: number): Promise<Tested> {
   } catch (err) {
     done = { checking: false, error: message(err) };
   }
-  if (mine()) keepTest(id, done);
+  if (mine() && session === currentSession()) keepTest(id, done); // not into the next account's
   return done;
 }
 
@@ -214,13 +221,40 @@ interface Rows {
   rows: ModelConnection[] | null;
   error: string | null;
 }
-let rowsState: Rows = { rows: null, error: null };
-let rowsReading = false;
+const NO_ROWS: Rows = { rows: null, error: null };
+let rowsState: Rows = NO_ROWS;
+let rowsSession = currentSession(); // the account the list belongs to (R2-1)
+let readingIn: number | null = null; // the session a read under way was started in
 const rowListeners = new Set<() => void>();
 
 function setRows(next: Rows) {
   rowsState = next;
+  rowsSession = currentSession();
   rowListeners.forEach((listener) => listener());
+}
+
+/** The list, if it is this account's; another account's is never shown. */
+function readRows(): Rows {
+  return rowsSession === currentSession() ? rowsState : NO_ROWS;
+}
+
+/** Read the caller's connections once, unless a read for this account is under way. */
+function loadRows() {
+  const session = currentSession();
+  if (readingIn === session) return;
+  readingIn = session;
+  api.connections().then(
+    (found) => {
+      if (session !== currentSession()) return; // an answer for an earlier account
+      readingIn = null;
+      keepConnections(Array.isArray(found) ? found : []);
+    },
+    (err: Error) => {
+      if (session !== currentSession()) return;
+      readingIn = null;
+      setRows({ rows: readRows().rows, error: err.message });
+    },
+  );
 }
 
 function subscribeRows(listener: () => void) {
@@ -235,35 +269,30 @@ export function keepConnections(rows: ModelConnection[]) {
   setRows({ rows, error: null });
 }
 
-/** Put one connection just made or changed in the shared list. */
+/** Put one connection just made or changed in the shared list; with the list not read yet (or
+ * its read failed), read it whole instead of taking one for all (R2-2). */
 export function keepConnection(row: ModelConnection) {
-  setRows({ rows: [...(rowsState.rows ?? []).filter((c) => c.id !== row.id), row], error: null });
+  const now = readRows().rows;
+  if (now === null) {
+    loadRows();
+    return;
+  }
+  setRows({ rows: [...now.filter((c) => c.id !== row.id), row], error: null });
 }
 
 /** The caller's own connections, read once if ``enabled`` and not read yet. */
 export function useSharedConnections(enabled: boolean): Rows {
-  const state = useSyncExternalStore(subscribeRows, () => rowsState);
+  const state = useSyncExternalStore(subscribeRows, readRows);
   useEffect(() => {
-    if (!enabled || rowsState.rows !== null || rowsReading) return;
-    rowsReading = true;
-    api.connections().then(
-      (found) => {
-        rowsReading = false;
-        keepConnections(Array.isArray(found) ? found : []);
-      },
-      (err: Error) => {
-        rowsReading = false;
-        setRows({ rows: rowsState.rows, error: err.message });
-      },
-    );
+    if (enabled && readRows().rows === null && readRows().error === null) loadRows();
   }, [enabled]);
   return state;
 }
 
 /** Forget the shared list (for tests). */
 export function forgetConnections() {
-  rowsState = { rows: null, error: null };
-  rowsReading = false;
+  rowsState = NO_ROWS;
+  readingIn = null;
 }
 
 /** Test a saved connection of the caller's; its answer goes to every view of it (#1066). */
@@ -274,7 +303,7 @@ export const testConnection = runTest;
 export function useConnectionTest(id: number | null, testable: boolean): Tested | undefined {
   const tests = useSyncExternalStore(subscribeTests, readTests);
   useEffect(() => {
-    if (id !== null && testable && !lastTests[id]) void runTest(id);
+    if (id !== null && testable && !readTests()[id]) void runTest(id);
   }, [id, testable]);
   return id === null ? undefined : tests[id];
 }

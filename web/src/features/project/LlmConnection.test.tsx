@@ -3,10 +3,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LlmConnection, { LlmPill } from "./LlmConnection";
-import { keepConnection } from "./ModelConnections";
-import type { LlmCheck, ModelConnection, ReviewConfig, ServerConfig } from "../../api";
+import { forgetConnections, forgetTests, keepConnection } from "./ModelConnections";
+import { api, type LlmCheck, type ModelConnection, type ReviewConfig, type ServerConfig } from "../../api";
 import { clearLlmChecks } from "./llmStatus";
-import { forgetConnections, forgetTests } from "./ModelConnections";
 
 const SERVER: ServerConfig = {
   runtimes: [
@@ -716,3 +715,28 @@ describe("LlmConnection: one view of the connections across the page (#1067 revi
     expect(bar).toHaveClass("warn");
   });
 });
+
+describe("LlmConnection: the connections belong to the account logged in (#1067 review R2-1)", () => {
+  it("reads the list again for the next account and shows none of the first one's", async () => {
+    stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer(), OWN_ONLY, { connectionCheck: () => answer() });
+    const first = render(<LlmConnection slug="demo" person="dana" role="owner" />);
+    expect(await screen.findByText(/Lab server \(llama3.1\) · Connected/)).toBeInTheDocument();
+    first.unmount();
+    // Sam logs in from the same tab: Sam has no connections, and connection 7 is Dana's
+    stub({ ...DEFAULT_CONFIG, connection: 7 }, () => answer(), OWN_ONLY, { mine: [], connectionCheck: () => answer() });
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    const reads: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === "/api/auth/login") return new Response(JSON.stringify({ username: "sam", admin: false }), { status: 200 });
+      if (String(url) === "/api/connections" && (init?.method ?? "GET") === "GET") reads.push("read");
+      return base(url as string, init);
+    });
+    await api.login("sam", "not-a-real-password");
+    render(<LlmConnection slug="demo" person="sam" role="owner" />);
+    const bar = await screen.findByRole("region", { name: "LLM connection" });
+    expect(await within(bar).findByText(/Only its owner can test it/)).toBeInTheDocument();
+    expect(bar).not.toHaveTextContent("Lab server");
+    expect(reads).toEqual(["read"]);
+  });
+});
+

@@ -84,7 +84,7 @@ export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void })
   const models = useServerModelsAnswer();
   const ownOnly = models.serverModels === false; // the server runs no model of its own (#990)
   const named = config?.connection ?? null;
-  const { mine } = useMyConnections(named !== null);
+  const { mine, loaded, error: mineError } = useMyConnections(named !== null);
   const own = named !== null && mine.some((c) => c.id === named); // only its owner may test it
   const tested = useConnectionTest(named, own);
   // runs use the named connection, so the review's own provider and model are not tested (#615);
@@ -100,7 +100,13 @@ export function LlmPill({ slug, onOpen }: { slug: string; onOpen?: () => void })
   }
   if (named !== null) {
     const chosen = mine.find((c) => c.id === named);
-    const { tone, word, why } = own ? testTone(tested) : { tone: "", word: "not tested: an owner's connection", why: null };
+    const { tone, word, why } = own
+      ? testTone(tested)
+      : mineError
+        ? { tone: "", word: "your connections cannot be read", why: mineError }
+        : !loaded
+          ? { tone: "", word: "reading your connections", why: null }
+          : { tone: "", word: "not tested: an owner's connection", why: null };
     return (
       <button
         type="button"

@@ -1062,6 +1062,12 @@ const loggedOutListeners = new Set<() => void>();
  * put the log-in form over the new session). */
 let sessionEpoch = 0;
 
+/** The session now: it changes at every log-in, so what is kept for one account (the person's
+ * connections and their tests, #1066) is not shown to the next one in the same tab. */
+export function currentSession(): number {
+  return sessionEpoch;
+}
+
 /** Tell the listeners about a 401 to a request sent in session `sentIn`, unless it is an old one. */
 function loggedOut(sentIn: number) {
   if (sentIn !== sessionEpoch) return;
