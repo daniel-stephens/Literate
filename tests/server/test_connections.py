@@ -546,3 +546,98 @@ def test_data_use_names_the_host_of_each_tasks_connection(client: ApiClient) -> 
     ben = client.as_user("ben", "demo")
     seen = ben.get("data-use", params={"project": "demo"}).json()["providers"]
     assert "api.lab.example.org" in [p["host"] for p in seen if p["connection"]]
+
+
+def _catalogue(seen: list[httpx2.Request], status: int = 200) -> httpx2.MockTransport:
+    """An OpenAI-like provider listing chat models and some that cannot chat."""
+    ids = ["gpt-4.1", "gpt-4.1-mini", "text-embedding-3-small", "tts-1", "whisper-1", "dall-e-3"]
+    ids += ["omni-moderation-latest", "gpt-4o-realtime-preview", "gpt-4o-transcribe"]
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return httpx2.Response(status, json={"data": [{"id": i} for i in ids]})
+
+    return httpx2.MockTransport(handle)
+
+
+def test_a_typed_key_lists_the_models_it_can_chat_with_and_is_never_answered(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1054: OpenAI's list without embeddings, speech, images or moderation; nothing saved."""
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _catalogue(seen))
+    answer = client.post("connections/models", json={"kind": "openai", "api_key": KEY})
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == {"active": True, "reason": None, "models": ["gpt-4.1", "gpt-4.1-mini"]}
+    assert KEY not in answer.text
+    assert seen[0].headers["Authorization"] == f"Bearer {KEY}"
+    assert client.get("connections").json() == []  # listing saves nothing
+
+
+def test_the_saved_key_of_ones_own_connection_lists_its_models(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    claude = {"name": "Lab Claude", "kind": "anthropic", "model": "gpt-4.1", "api_key": KEY}
+    made = _create(client, claude)
+    body = {"kind": "anthropic", "connection_id": made["id"]}
+    answer = client.post("connections/models", json=body)
+    assert answer.json()["models"] == ["gpt-4.1", "llama3.1"]  # not filtered: not OpenAI
+    assert seen[0].headers["x-api-key"] == KEY and KEY not in answer.text
+    assert client.as_user("ben").post("connections/models", json=body).status_code == 404
+    assert len(seen) == 1  # another person's connection never reached the provider
+
+
+def test_listing_models_refuses_a_blocked_address_no_key_and_says_a_refusal(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    blocked = {"kind": "openai-compatible", "base_url": "https://sneaky.example.org/v1"}
+    refused = client.post("connections/models", json=blocked)
+    assert refused.status_code == 422 and "link-local" in refused.json()["detail"]
+    no_key = client.post("connections/models", json={"kind": "openai"})
+    assert no_key.status_code == 422 and "needs an API key" in no_key.json()["detail"]
+    no_url = client.post("connections/models", json={"kind": "openai-compatible"})
+    assert no_url.status_code == 422
+    assert seen == []
+    local = {"kind": "openai-compatible", "base_url": "http://localhost:11434/v1"}
+    assert client.post("connections/models", json=local).json()["models"] == [
+        "gpt-4.1",
+        "llama3.1",
+    ]
+    assert not any(r.url.path.endswith("/api/show") for r in seen)  # no tools question here
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _catalogue([], status=401))
+    result = client.post("connections/models", json={"kind": "openai", "api_key": KEY}).json()
+    assert result["active"] is False and "refused the key" in result["reason"]
+    assert result["models"] == []
+
+
+def test_a_saved_key_goes_only_to_its_own_provider(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1055 R1-6: an OpenAI connection's key is never sent to Anthropic or a typed address."""
+    seen: list[httpx2.Request] = []
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", _provider(seen))
+    made = _create(client, OPENAI)
+    for kind in ("anthropic", "openai-compatible"):
+        body = {"kind": kind, "connection_id": made["id"], "base_url": "http://localhost:11434/v1"}
+        refused = client.post("connections/models", json=body)
+        assert refused.status_code == 422 and "its own provider" in refused.json()["detail"]
+    assert seen == []
+
+
+def test_openai_chat_models_are_kept_before_the_list_is_cut(
+    client: ApiClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1055 R1-5: 300 fine-tuned embeddings sort first; the chat models still come back."""
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        ids = [f"ft:text-embedding-3-small:lab:{n:03d}" for n in range(300)]
+        ids += ["gpt-4.1", "gpt-3.5-turbo-instruct"]
+        return httpx2.Response(200, json={"data": [{"id": i} for i in ids]})
+
+    monkeypatch.setattr(connection_routes, "CHECK_TRANSPORT", httpx2.MockTransport(handle))
+    answer = client.post("connections/models", json={"kind": "openai", "api_key": KEY}).json()
+    assert answer["models"] == ["gpt-4.1"]  # instruct models cannot chat either

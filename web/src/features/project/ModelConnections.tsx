@@ -3,9 +3,9 @@
 // field is write-only: the server answers only whether a key is set and, for a long key, its last
 // four characters, and the field is emptied after each save. A refusal is shown in the server's words.
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
-import { useCallback, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { api, ApiError, type LlmCheck, type ModelConnection, type ModelConnectionIn } from "../../api";
+import { api, ApiError, type LlmCheck, type ModelConnection, type ModelConnectionIn, type ModelList, type ModelListIn } from "../../api";
 import Dialog from "../../components/Dialog";
 import { useLoad } from "../../data/useLoad";
 
@@ -207,6 +207,8 @@ function price(text: string): number | null {
   return text.trim() === "" ? null : Number(text);
 }
 
+const TYPE_ANOTHER = "\u0000type";
+
 /** The form that adds or edits a connection; ``onDone`` gets the connection as saved. Also used in
  * the review's LLM connection dialog, to add one where it is chosen (#1043). */
 export function ConnectionForm({
@@ -232,6 +234,93 @@ export function ConnectionForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const compatible = kind === "openai-compatible";
+  // the models the key can use (#1054): null until asked; ``typing`` keeps a free-text name
+  const [models, setModels] = useState<string[] | null>(null);
+  // a saved connection lists its models at once, a local one with no key too (#1055 R1-2)
+  const opensListing = saved !== null && (saved.has_key || saved.kind === "openai-compatible");
+  const [listing, setListing] = useState<string | null>(opensListing ? `Asking ${KIND_NAMES[kind]} for the models this key can use…` : null);
+  const [typing, setTyping] = useState(false);
+  const asked = useRef(0);
+  const askedKey = useRef<string | null>(null);
+  // what the person has typed in Model, and what it was when the provider was asked (#1055 R1-1)
+  const modelNow = useRef(model);
+  const modelAtAsk = useRef(model);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const selectRef = useRef<HTMLSelectElement>(null);
+  const focusNext = useRef<"input" | "select" | null>(null);
+
+  function typeModel(value: string) {
+    modelNow.current = value;
+    setModel(value);
+  }
+
+  // a control swapped for another keeps the person's place: focus moves to the new one
+  useEffect(() => {
+    const target = focusNext.current === "select" ? selectRef.current : focusNext.current === "input" ? inputRef.current : null;
+    if (target) {
+      focusNext.current = null;
+      target.focus();
+    }
+  });
+
+  /** Show the provider's answer, unless a newer question was asked meanwhile. */
+  const show = useCallback((ticket: number, answer: ModelList | Error) => {
+    if (ticket !== asked.current) return;
+    if (answer instanceof Error) {
+      setModels(null);
+      setListing(`Could not list the models: ${message(answer)}`);
+      return;
+    }
+    if (answer.active && answer.models.length && document.activeElement === inputRef.current && inputRef.current !== null) {
+      // the person is in the Model box: typing since the question keeps the box, else the list takes focus
+      if (modelNow.current !== modelAtAsk.current) setTyping(true);
+      else focusNext.current = "select";
+    }
+    setModels(answer.active ? answer.models : null);
+    setListing(answer.active ? (answer.models.length ? null : "The provider lists no models: type one.") : `Could not list the models: ${answer.reason}`);
+  }, []);
+
+  function ask(body: ModelListIn) {
+    const ticket = (asked.current += 1);
+    modelAtAsk.current = modelNow.current;
+    api.listModels(body).then(
+      (answer) => show(ticket, answer),
+      (err: unknown) => show(ticket, err instanceof Error ? err : new Error(String(err))),
+    );
+  }
+
+  const savedKey = saved !== null && saved.kind === kind && !dropKey && (saved.has_key || kind === "openai-compatible");
+
+  function loadModels(typedKey: string) {
+    askedKey.current = typedKey;
+    setListing(`Asking ${KIND_NAMES[kind]} for the models this key can use…`);
+    ask({ kind, base_url: compatible ? baseUrl : null, api_key: typedKey || null, connection_id: !typedKey && savedKey ? saved.id : null });
+  }
+
+  // an edited connection lists its models at once; "Asking…" is the initial state
+  useEffect(() => {
+    if (!opensListing || saved === null) return;
+    ask({ kind: saved.kind, base_url: saved.base_url, connection_id: saved.id });
+    // only when the form opens on a saved connection
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** The list no longer holds for what was changed: drop it and any answer on its way (R1-3). */
+  function forget() {
+    asked.current += 1;
+    askedKey.current = null;
+    setModels(null);
+    setListing(null);
+    setTyping(false);
+  }
+
+  function changeKind(next: ModelConnection["kind"]) {
+    forget(); // an answer for the old provider is dropped
+    setKind(next);
+  }
+
+  const canList = compatible ? baseUrl.trim() !== "" : key.trim() !== "" || savedKey;
+  const picking = models !== null && models.length > 0 && !typing;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -267,7 +356,7 @@ export function ConnectionForm({
       </label>
       <label>
         <span>Provider</span>
-        <select value={kind} onChange={(e) => setKind(e.target.value as ModelConnection["kind"])}>
+        <select value={kind} onChange={(e) => changeKind(e.target.value as ModelConnection["kind"])}>
           {(Object.keys(KIND_NAMES) as ModelConnection["kind"][]).map((k) => (
             <option key={k} value={k}>
               {KIND_NAMES[k]}
@@ -275,16 +364,15 @@ export function ConnectionForm({
           ))}
         </select>
       </label>
-      <label>
-        <span>Model</span>
-        <input value={model} onChange={(e) => setModel(e.target.value)} maxLength={100} required />
-      </label>
       {compatible && (
         <label>
           <span>Server address</span>
           <input
             value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
+            onChange={(e) => {
+              setBaseUrl(e.target.value);
+              forget();
+            }}
             placeholder="https://models.example.org/v1"
             maxLength={300}
           />
@@ -296,9 +384,16 @@ export function ConnectionForm({
           type="password"
           autoComplete="off"
           value={key}
-          onChange={(e) => setKey(e.target.value)}
+          onChange={(e) => {
+            setKey(e.target.value);
+            forget();
+          }}
           maxLength={500}
           placeholder={saved?.has_key ? `Saved (${keyLabel(saved)}): leave empty to keep it` : ""}
+          onBlur={() => {
+            // once per key, and only when the provider can be asked (R1-4)
+            if (key.trim() && canList && askedKey.current !== key.trim()) loadModels(key.trim());
+          }}
         />
       </label>
       {saved?.has_key && compatible && (
@@ -306,6 +401,69 @@ export function ConnectionForm({
           <input type="checkbox" checked={dropKey} disabled={key !== ""} onChange={(e) => setDropKey(e.target.checked)} /> Remove the
           saved key
         </label>
+      )}
+      <div className="connection-model">
+        {picking ? (
+          <label>
+            <span>Model</span>
+            <select
+              value={model}
+              required
+              ref={selectRef}
+              onChange={(e) => {
+                if (e.target.value === TYPE_ANOTHER) {
+                  setTyping(true);
+                  focusNext.current = "input";
+                } else typeModel(e.target.value);
+              }}
+            >
+              {!model && (
+                <option value="" disabled>
+                  Choose a model
+                </option>
+              )}
+              {model && !models.includes(model) && <option value={model}>{model} (not in the provider's list)</option>}
+              {models.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+              <option value={TYPE_ANOTHER}>Type another model…</option>
+            </select>
+          </label>
+        ) : (
+          <label>
+            <span>Model</span>
+            <input ref={inputRef} value={model} onChange={(e) => typeModel(e.target.value)} maxLength={100} required />
+          </label>
+        )}
+        <button
+          type="button"
+          className="secondary small"
+          disabled={!canList}
+          // keeps focus in the key box, so leaving it does not ask a second time (R1-4)
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => loadModels(key.trim())}
+        >
+          {models === null ? "Show the models" : "Refresh the list"}
+        </button>
+        {typing && models?.length ? (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setTyping(false);
+              focusNext.current = "select";
+            }}
+          >
+            Pick from the list
+          </button>
+        ) : null}
+      </div>
+      {listing && (
+        <p className="hint" role="status">
+          {listing}
+        </p>
       )}
       <fieldset className="connection-prices">
         <legend>Prices, USD per million tokens (both, or neither)</legend>
