@@ -55,8 +55,13 @@ def allowed_actions(checkpoint: str, status: str) -> list[str]:
     """The actions the chat may propose now: they must be ones the person's command would accept.
 
     ``run`` only for the current checkpoint, when it has an agent and is not awaiting review or
-    approved; ``send_back`` only while the current checkpoint awaits review. Never approve.
+    approved; ``send_back`` only while the current checkpoint awaits review. At the project
+    settings, which awaits review before scoping, only ``start_scoping``: sending the settings
+    back does nothing useful (#1084). Never approve on the person's behalf: each action is done
+    by the person's own click or command.
     """
+    if checkpoint == "project" and status == "awaiting_review":
+        return ["start_scoping"]
     actions = []
     if checkpoint in RUNNABLE and status not in NOT_RUNNABLE_STATUSES:
         actions.append("run")
@@ -81,6 +86,19 @@ def chat_output_schema(checkpoint: str, status: str) -> dict[str, Any]:
                     "kind": {"type": "string", "enum": ["run"]},
                     "checkpoint": {"type": "string", "enum": [checkpoint]},
                     "request": {"type": "string", "maxLength": MAX_ACTION_TEXT},
+                },
+                "required": ["kind", "checkpoint"],
+                "additionalProperties": False,
+            }
+        )
+    if "start_scoping" in allowed:
+        shapes.append(
+            {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["start_scoping"]},
+                    "checkpoint": {"type": "string", "enum": [checkpoint]},
+                    "brief": {"type": "string", "maxLength": MAX_ACTION_TEXT},
                 },
                 "required": ["kind", "checkpoint"],
                 "additionalProperties": False,
@@ -125,11 +143,15 @@ screening. When asked about searching, explain this. Never say
 that searching or the databases are switched off, disabled or taken out.
 
 If the message asks for a stage action and it is possible now (see "Actions possible now" below),
-propose it in "action" and say in your reply that the person can run the command shown to them:
+propose it in "action" and say in your reply that the person can do it with the button shown
+under your reply (never ask them to run a command):
 - {"kind": "run", "checkpoint": <current>, "request": ...}: draft the current checkpoint, with the
   request passed to its agent ("add a question on cost").
 - {"kind": "send_back", "checkpoint": <current>, "note": ...}: return the draft awaiting review to
   its agent with the note; this is how to ask for changes to a draft awaiting review.
+- {"kind": "start_scoping", "checkpoint": "project", "brief": ...}: at the project settings, start
+  scoping; the brief (what the person wants the review to cover, in their terms) becomes their
+  first message to the scoping agent, which then asks what it needs and drafts the protocol.
 If the action is not possible now, say why instead. Only the person approves; never propose
 approving. Otherwise leave "action" null.
 Submit your answer with submit_output."""
@@ -140,10 +162,10 @@ class ChatAction(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    kind: Literal["run", "send_back"]
+    kind: Literal["run", "send_back", "start_scoping"]
     checkpoint: str
     text: str = ""
-    """The request (``run``) or the note (``send_back``)."""
+    """The request (``run``), the note (``send_back``) or the brief (``start_scoping``)."""
     command: str
     """The ``literate`` command that does it."""
 
@@ -283,6 +305,14 @@ def _action(flow: ProjectFlow, raw: dict[str, Any] | None) -> ChatAction | None:
         if text.strip():
             command += f" --request={shlex.quote(text)}"  # "=" so a leading "-" is not an option
         return ChatAction(kind="run", checkpoint=checkpoint, text=text, command=command)
+    if raw["kind"] == "start_scoping":
+        # in the web app the brief is the first interview message; the CLI has no interview, so
+        # its command drafts scoping straight from the brief
+        brief = raw.get("brief", "")
+        command = f"literate approve {slug} project"
+        if brief.strip():
+            command += f" && literate run {slug} scoping --request={shlex.quote(brief)}"
+        return ChatAction(kind="start_scoping", checkpoint=checkpoint, text=brief, command=command)
     note = raw["note"]
     command = f"literate send-back {slug} {checkpoint} --note={shlex.quote(note)}"
     return ChatAction(kind="send_back", checkpoint=checkpoint, text=note, command=command)

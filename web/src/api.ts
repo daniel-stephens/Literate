@@ -381,9 +381,10 @@ export interface ChatMessage {
 }
 
 export interface ProposedAction {
-  kind: "run" | "send_back";
+  kind: "run" | "send_back" | "start_scoping";
   checkpoint: string;
   text: string;
+  /** The CLI command that does it; the web app acts with a button instead (#1084). */
   command: string;
 }
 
