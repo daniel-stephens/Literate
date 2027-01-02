@@ -5,7 +5,7 @@
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { api, ApiError, type LlmCheck, type ModelConnection, type ModelConnectionIn, type ModelList, type ModelListIn } from "../../api";
+import { api, ApiError, currentSession, type LlmCheck, type ModelConnection, type ModelConnectionIn, type ModelList, type ModelListIn } from "../../api";
 import Dialog from "../../components/Dialog";
 import { useLoad } from "../../data/useLoad";
 
@@ -53,6 +53,9 @@ function message(err: unknown): string {
 function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   const connections = useLoad("connections", () => api.connections());
   const list = connections.data;
+  useEffect(() => {
+    if (list) keepConnections(list); // the review's bar and pill show the same names and models (#1066)
+  }, [list]);
   const load = connections.reload;
   const [failed, setFailed] = useState<string | null>(null); // a connection that could not be deleted
   const error = failed ?? connections.error;
@@ -169,6 +172,8 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
 /** The last test of each connection while the page is open (#1061), outside any dialog, so an
  * answer that arrives after the dialog closed is still shown when it opens again. */
 let lastTests: Record<number, Tested> = {};
+let testsSession = currentSession(); // the account the kept tests belong to
+const NO_TESTS: Record<number, Tested> = {};
 const testTickets: Record<number, number> = {}; // only a connection's newest test is shown
 const testListeners = new Set<() => void>();
 
@@ -180,26 +185,153 @@ function subscribeTests(listener: () => void) {
 }
 
 function readTests() {
-  return lastTests;
+  return testsSession === currentSession() ? lastTests : NO_TESTS; // another account's are not shown
 }
 
 function keepTest(id: number, tested: Tested) {
+  if (testsSession !== currentSession()) {
+    testsSession = currentSession();
+    lastTests = {};
+  }
   lastTests = { ...lastTests, [id]: tested };
   testListeners.forEach((listener) => listener());
 }
 
 /** Ask the provider for its models with the connection's own key; spends no tokens. */
-async function runTest(id: number) {
+async function runTest(id: number): Promise<Tested> {
   const ticket = (testTickets[id] ?? 0) + 1;
   testTickets[id] = ticket;
   const mine = () => testTickets[id] === ticket; // a newer test (after an edit) wins
+  const session = currentSession();
   keepTest(id, { checking: true });
+  let done: Tested;
   try {
-    const check = await api.checkConnection(id);
-    if (mine()) keepTest(id, { checking: false, check });
+    done = { checking: false, check: await api.checkConnection(id) };
   } catch (err) {
-    if (mine()) keepTest(id, { checking: false, error: message(err) });
+    done = { checking: false, error: message(err) };
   }
+  if (mine() && session === currentSession()) keepTest(id, done); // not into the next account's
+  return done;
+}
+
+/** The caller's own connections, shared by every view of them on the page (the header's dialog,
+ * the review's bar, dialog and pill), so a connection added or a model changed in one shows in
+ * all (#1066). ``rows`` is null until read. */
+interface Rows {
+  rows: ModelConnection[] | null;
+  error: string | null;
+}
+const NO_ROWS: Rows = { rows: null, error: null };
+let rowsState: Rows = NO_ROWS;
+let rowsSession = currentSession(); // the account the list belongs to (R2-1)
+let readingIn: number | null = null; // the session a read under way was started in
+let readAgain = false; // a connection was added during that read: read once more after it (R3-2)
+const rowListeners = new Set<() => void>();
+
+function setRows(next: Rows) {
+  rowsState = next;
+  rowsSession = currentSession();
+  rowListeners.forEach((listener) => listener());
+}
+
+/** The list, if it is this account's; another account's is never shown. */
+function readRows(): Rows {
+  return rowsSession === currentSession() ? rowsState : NO_ROWS;
+}
+
+/** Read the caller's connections once, unless a read for this account is under way; with
+ * ``added``, a read under way is followed by one more, as its answer may predate the add. */
+function loadRows(added = false) {
+  const session = currentSession();
+  if (readingIn === session) {
+    if (added) readAgain = true;
+    return;
+  }
+  readingIn = session;
+  readAgain = false;
+  const after = () => {
+    readingIn = null;
+    if (readAgain) loadRows();
+  };
+  api.connections().then(
+    (found) => {
+      if (session !== currentSession()) return; // an answer for an earlier session
+      keepConnections(Array.isArray(found) ? found : []);
+      after();
+    },
+    (err: Error) => {
+      if (session !== currentSession()) return;
+      setRows({ rows: readRows().rows, error: err.message });
+      after();
+    },
+  );
+}
+
+function subscribeRows(listener: () => void) {
+  rowListeners.add(listener);
+  return () => {
+    rowListeners.delete(listener);
+  };
+}
+
+/** Put the caller's connections, as just read, in the shared list. */
+export function keepConnections(rows: ModelConnection[]) {
+  setRows({ rows, error: null });
+}
+
+/** Put one connection just made or changed in the shared list; with the list not read yet (or
+ * its read failed), read it whole instead of taking one for all (R2-2). */
+export function keepConnection(row: ModelConnection) {
+  const now = readRows().rows;
+  if (now === null) {
+    loadRows(true);
+    return;
+  }
+  setRows({ rows: [...now.filter((c) => c.id !== row.id), row], error: null });
+}
+
+/** The caller's own connections, read once if ``enabled`` and not read yet. */
+export function useSharedConnections(enabled: boolean): Rows {
+  const state = useSyncExternalStore(subscribeRows, readRows);
+  // a new session (a log-in again, a changed password) empties the list: read it again (R3-1)
+  const session = currentSession();
+  const unread = state.rows === null && state.error === null;
+  useEffect(() => {
+    if (enabled && unread) loadRows();
+  }, [enabled, unread, session]);
+  return state;
+}
+
+/** Forget the shared list (for tests). */
+export function forgetConnections() {
+  rowsState = NO_ROWS;
+  readingIn = null;
+  readAgain = false;
+}
+
+/** Test a saved connection of the caller's; its answer goes to every view of it (#1066). */
+export const testConnection = runTest;
+
+/** The last test of connection ``id``, started once if there is none and ``testable`` (the caller
+ * owns it: only its owner may test it). The same answer shows wherever the connection is (#1066). */
+export function useConnectionTest(id: number | null, testable: boolean): Tested | undefined {
+  const tests = useSyncExternalStore(subscribeTests, readTests);
+  const session = currentSession(); // a new session forgets the tests: test again (R3-1)
+  useEffect(() => {
+    if (id !== null && testable && !readTests()[id]) void runTest(id);
+  }, [id, testable, session]);
+  return id === null ? undefined : tests[id];
+}
+
+/** A test's colour, word and, when it is not green, why: for a status dot (#1066). */
+export function testTone(tested: Tested | undefined): { tone: string; word: string; why: string | null } {
+  if (!tested || tested.checking) return { tone: "checking", word: "Testing…", why: null };
+  if (tested.error || !tested.check) return { tone: "off", word: "Test failed", why: `The test could not run: ${tested.error ?? "no answer"}` };
+  const check = tested.check;
+  if (!check.active) return { tone: "off", word: "Not connected", why: `Not connected: ${check.reason ?? "no answer"}` };
+  if (check.model_listed === false) return { tone: "warn", word: "Connected, model not found", why: `The provider does not list ${check.model}` };
+  if (check.tools === false) return { tone: "warn", word: "Connected, model cannot call tools", why: `${check.model} cannot call tools, which every Literate agent needs` };
+  return { tone: "on", word: "Connected", why: null };
 }
 
 /** Forget the tests kept between openings of the dialog (for tests). */
@@ -210,7 +342,7 @@ export function forgetTests() {
 
 /** A saved connection's model as a list of the ones its key can use: choosing one saves it
  * (#1061). Without a list (no key, or the provider would not list them) the model is text. */
-function RowModel({ connection: c, onSaved }: { connection: ModelConnection; onSaved: (stored: ModelConnection) => void }) {
+export function RowModel({ connection: c, onSaved }: { connection: ModelConnection; onSaved: (stored: ModelConnection) => void }) {
   const [models, setModels] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   // the model chosen and the saved one it replaces: shown until the saved model changes (R1-5)
@@ -285,7 +417,7 @@ function RowModel({ connection: c, onSaved }: { connection: ModelConnection; onS
 }
 
 /** A connection's last test: under way, its answer, or why it could not be asked. */
-interface Tested {
+export interface Tested {
   checking: boolean;
   check?: LlmCheck;
   error?: string;

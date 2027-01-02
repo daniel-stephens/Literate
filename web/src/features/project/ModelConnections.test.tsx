@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
 import type { LlmCheck, ModelConnection } from "../../api";
-import ModelConnectionsButton, { forgetTests } from "./ModelConnections";
+import ModelConnectionsButton, { forgetConnections, forgetTests } from "./ModelConnections";
 import type { Session } from "../../SignIn";
 
 const KEY = "sk-own-key-not-real-7f3a9c2e1b";
@@ -98,6 +98,7 @@ beforeEach(() => {
   hold = null;
   catalogue = { active: true, reason: null, models: ["gpt-4.1", "gpt-4.1-mini"] };
   forgetTests();
+  forgetConnections();
 });
 
 afterEach(() => {
