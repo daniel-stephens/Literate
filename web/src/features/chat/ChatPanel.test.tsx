@@ -641,10 +641,31 @@ describe("ChatPanel", () => {
     expect(screen.getByLabelText("Message")).toHaveValue("");
     const working = await screen.findByTestId("running");
     expect(working.querySelector(".chat-spinner")).not.toBeNull();
-    act(() => FakeEventSource.emit("tool.call", JSON.stringify({ kind: "tool.call", data: { tool: "list_papers" } })));
+    act(() => FakeEventSource.emit("tool.call", JSON.stringify({ kind: "tool.call", data: { tool: "list_papers", ok: true } })));
     expect(await screen.findByText("Looked through the papers")).toBeInTheDocument();
+    // a refused call (a paper kept from the agent) is not a step it took (R1-2)
+    act(() => FakeEventSource.emit("tool.call", JSON.stringify({ kind: "tool.call", data: { tool: "read_paper_pages", ok: false } })));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("Read pages of a paper")).toBeNull();
     release();
     await waitFor(() => expect(screen.queryByTestId("running")).toBeNull());
+  });
+
+  it("gives the text back and drops the unsent message when the chat agent refuses (#1068 R1-4)", async () => {
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "POST" && String(url).endsWith("/chat")) {
+        return new Response(JSON.stringify({ detail: "a run is under way" }), { status: 409 }); // nothing recorded
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "Count the papers{Enter}");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message")).toHaveValue("Count the papers");
+    await waitFor(() => expect(screen.queryByText("Count the papers", { selector: ".message *" })).toBeNull());
   });
 
   it("sends on Enter and keeps Shift+Enter for a new line", async () => {

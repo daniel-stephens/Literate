@@ -195,21 +195,22 @@ export default function ChatPanel({
       });
   }, [slug, revision, placeLoads, historyLoads]);
 
-  // agent.run is the last thing a chat turn records, so the reply is there when it arrives;
-  // "open" covers anything recorded before the stream started
-  // once per burst of events (H14-3c): a run records several at once
   // each tool the agent uses while a reply or a run is awaited, as it records it (#1068)
   useProjectEvents(slug, (kind, data) => {
     if (kind !== "tool.call" || (!sending && jobId === null)) return;
     try {
-      const record = JSON.parse(data ?? "{}") as { data?: { tool?: unknown } };
+      const record = JSON.parse(data ?? "{}") as { data?: { tool?: unknown; ok?: unknown } };
       const tool = record.data?.tool;
-      if (typeof tool === "string") setSteps((now) => [...now, stepLabel(tool)]);
+      // a refused or failed call did nothing: it is not a step taken (a withheld paper, rule 5)
+      if (typeof tool === "string" && record.data?.ok !== false) setSteps((now) => [...now, stepLabel(tool)]);
     } catch {
       // a record the stream could not give whole: no step to show
     }
   });
 
+  // agent.run is the last thing a chat turn records, so the reply is there when it arrives;
+  // "open" covers anything recorded before the stream started
+  // once per burst of events (H14-3c): a run records several at once
   useProjectBursts(slug, (kinds) => {
     if (kinds.some((kind) => kind === "agent.run" || kind === "open" || kind === "job.queued" || kind.startsWith("stage."))) setRevision((n) => n + 1);
   });
@@ -278,7 +279,7 @@ export default function ChatPanel({
     if (showing && list.current && !empty) list.current.scrollTop = list.current.scrollHeight;
     // the list is drawn only once the review's stage is known, which may come after the
     // messages: scroll then too, or a reloaded page opens the chat at its first message (#858)
-  }, [showing, messages.length, jobId, askToConfirm, drawn, folded]);
+  }, [showing, messages.length, jobId, askToConfirm, drawn, folded, steps.length, sending]);
 
   // the person's own documents, shown and attached where scoping happens
   useEffect(() => {
@@ -487,6 +488,7 @@ export default function ChatPanel({
     if (blocked || runHeld !== null) return;
     const message = text.trim();
     setSending(true);
+    setSteps([]); // a new wait starts with no steps (R1-1)
     setProposed(null);
     clearError();
     try {
@@ -505,6 +507,7 @@ export default function ChatPanel({
     if (blocked || runHeld !== null) return;
     const message = text.trim();
     setSending(true);
+    setSteps([]); // a new wait starts with no steps (R1-1)
     setProposed(null);
     clearError();
     try {
