@@ -87,9 +87,10 @@ function Content({ name, text }: { name: string; text: string }) {
   }
 }
 
-function Markdown({ blocks }: { blocks: Block[] }) {
+/** Markdown blocks as React elements (never raw HTML); also the chat's agent replies (#1086). */
+export function Markdown({ blocks, className = "file-md" }: { blocks: Block[]; className?: string }) {
   return (
-    <div className="file-md">
+    <div className={className}>
       {blocks.map((block, i) => (
         <BlockView key={i} block={block} />
       ))}

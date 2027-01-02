@@ -1117,4 +1117,22 @@ describe("the paper on screen (H5-12)", () => {
     await openChat();
     expect(screen.queryByText("About the paper on screen:")).toBeNull();
   });
+
+  it("shows the agent's Markdown formatted, HTML as text, and the person's words as typed (#1086)", async () => {
+    history = [
+      message("user", "**my** words"),
+      message("agent", "## Options\n\n- **Narrow**: one domain\n- *Broad*: all agents\n\n<script>alert(1)</script>"),
+    ];
+    stub(() => [500, {}]);
+    const { container } = render(<ChatPanel slug="demo" />);
+    await openChat();
+    const bold = await screen.findByText("Narrow");
+    expect(bold.tagName).toBe("STRONG");
+    expect(screen.getByRole("heading", { name: "Options" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem").some((li) => li.textContent === "Broad: all agents")).toBe(true);
+    expect(screen.getByText("<script>alert(1)</script>")).toBeInTheDocument();
+    expect(container.querySelector(".chat-md-body script")).toBeNull();
+    expect(screen.getByText("**my** words")).toBeInTheDocument(); // the person's message as typed
+  });
 });
+
