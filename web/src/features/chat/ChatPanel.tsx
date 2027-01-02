@@ -14,7 +14,8 @@ import { useLoadOrder } from "../../data/useLoadOrder";
 import { api, ApiError, type Attachment, type ChatMessage, type ProposedAction, type RunningJob, type Status } from "../../api";
 import { runningNote } from "../../runningJob";
 import { useJob } from "../../useJob";
-import { useProjectBursts } from "../../events";
+import { useProjectBursts, useProjectEvents } from "../../events";
+import Working, { stepLabel } from "./Working";
 
 const POLL_MS = 1000;
 /** The person's yes to a restatement, and how a note about an edited answer begins: neither is an
@@ -92,6 +93,7 @@ export default function ChatPanel({
   const [seen, setSeen] = useState(0); // messages already read while the panel was shown
   // the agent restated the last answer and holds its next question for the person's yes (H9-1d)
   const [pending, setPending] = useState(false);
+  const [steps, setSteps] = useState<string[]>([]); // what the agent did for the reply awaited (#1067)
   const [confirming, setConfirming] = useState(false);
   const [loaded, setLoaded] = useState(false); // the chat's history has been read once
   const askedToOpen = useRef(false); // the interview's opening was asked for
@@ -196,6 +198,18 @@ export default function ChatPanel({
   // agent.run is the last thing a chat turn records, so the reply is there when it arrives;
   // "open" covers anything recorded before the stream started
   // once per burst of events (H14-3c): a run records several at once
+  // each tool the agent uses while a reply or a run is awaited, as it records it (#1067)
+  useProjectEvents(slug, (kind, data) => {
+    if (kind !== "tool.call" || (!sending && jobId === null)) return;
+    try {
+      const record = JSON.parse(data ?? "{}") as { data?: { tool?: unknown } };
+      const tool = record.data?.tool;
+      if (typeof tool === "string") setSteps((now) => [...now, stepLabel(tool)]);
+    } catch {
+      // a record the stream could not give whole: no step to show
+    }
+  });
+
   useProjectBursts(slug, (kinds) => {
     if (kinds.some((kind) => kind === "agent.run" || kind === "open" || kind === "job.queued" || kind.startsWith("stage."))) setRevision((n) => n + 1);
   });
@@ -356,6 +370,7 @@ export default function ChatPanel({
     const wording = rewording.trim();
     if (blocked || runHeld !== null || wording === "") return;
     setSending(true);
+    setSteps([]);
     clearError();
     try {
       const reply = await api.talk(slug, wording, { time, by: person.trim() });
@@ -416,6 +431,7 @@ export default function ChatPanel({
     if (blocked || runHeld !== null || text.trim() === "") return;
     const message = text;
     setSending(true);
+    setSteps([]);
     setProposed(null);
     clearError();
     try {
@@ -446,8 +462,11 @@ export default function ChatPanel({
         setRevising(true);
         setJobId((await api.revise(slug, person.trim(), message)).job_id);
       } else {
-        const reply = await api.chat(slug, message, paper?.withheld ? undefined : paper?.id);
+        // shown at once, as the interview does; a refusal reloads the chat and gives the text back
+        const stage = at?.checkpoint ?? "project";
+        setMessages((current) => [...current, { role: "user", text: message, stage, time: "" }]);
         setText("");
+        const reply = await api.chat(slug, message, paper?.withheld ? undefined : paper?.id);
         setProposed(reply.proposed);
         setError(reply.ok ? null : `The chat agent could not answer: ${reply.reason}`);
         setRevision((n) => n + 1);
@@ -698,24 +717,19 @@ export default function ChatPanel({
             <span className="hint">Yes shows the agent&apos;s next question. Not quite: say what is wrong in the box below.</span>
           </li>
         )}
-        {(jobId !== null || (sending && scoping)) && (
-          <li className="message agent typing">
-            <span className="who">Literate</span>
-            <p data-testid="running">
-              <span className="dots" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-              </span>
-              {jobId === null
-                ? "Thinking…"
+        {(jobId !== null || sending) && (
+          <Working
+            steps={steps}
+            label={
+              jobId === null
+                ? undefined
                 : exploring
                   ? "Exploring directions…"
                   : revising
                     ? "Revising the draft…"
-                    : "Drafting the protocol…"}
-            </p>
-          </li>
+                    : "Drafting the protocol…"
+            }
+          />
         )}
       </ol>
       {proposed && place?.checkpoint !== "scoping" && (

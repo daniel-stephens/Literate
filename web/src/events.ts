@@ -112,6 +112,7 @@ function startBursts(slug: string): Bursts {
     mine.held = setTimeout(tell, Math.max(0, mine.until - Date.now()));
   };
   const unsubscribe = subscribe(slug, (kind) => {
+    if (STEPS.includes(kind)) return; // an agent's step changes nothing a reader shows (#1067)
     for (const kinds of mine.readers.values()) kinds.push(kind);
     clear(mine.quiet);
     mine.quiet = setTimeout(over, BURST_QUIET_MS);
@@ -207,7 +208,7 @@ function open(slug: string, hub: Hub) {
     alive(slug, hub);
     tell(event.type, (event as MessageEvent).data as string | undefined);
   };
-  for (const kind of WATCHED) source.addEventListener(kind, named);
+  for (const kind of [...WATCHED, ...STEPS]) source.addEventListener(kind, named);
   source.addEventListener("ping", () => alive(slug, hub));
   alive(slug, hub);
 }
@@ -239,6 +240,10 @@ function close(hub: Hub) {
   hub.stale = null;
   hub.retry = null;
 }
+
+/** The steps an agent records while it works, told to `useProjectEvents` listeners (the chat
+ * shows them, #1067) but never a reason to re-read: they are not in a burst. */
+export const STEPS = ["tool.call"];
 
 // SSE delivers named events only to listeners for that name.
 export const WATCHED = [

@@ -625,6 +625,28 @@ describe("ChatPanel", () => {
     reviewConfig = { runtime: null, model: null, databases: null };
   });
 
+  it("shows the message at once, then a turning ring with the agent's steps until the reply (#1067)", async () => {
+    stub(() => [200, { ok: true, reply: "Here it is.", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 }]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "POST" && String(url).endsWith("/chat")) await held;
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "How many papers?{Enter}");
+    expect(await screen.findByText("How many papers?")).toBeInTheDocument(); // before the reply
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    const working = await screen.findByTestId("running");
+    expect(working.querySelector(".chat-spinner")).not.toBeNull();
+    act(() => FakeEventSource.emit("tool.call", JSON.stringify({ kind: "tool.call", data: { tool: "list_papers" } })));
+    expect(await screen.findByText("Looked through the papers")).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(screen.queryByTestId("running")).toBeNull());
+  });
+
   it("sends on Enter and keeps Shift+Enter for a new line", async () => {
     stub(() => [200, { ok: true, reply: "ok", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 }]);
     render(<ChatPanel slug="demo" />);

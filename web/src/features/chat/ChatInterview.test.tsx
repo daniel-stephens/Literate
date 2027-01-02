@@ -170,7 +170,7 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     render(<ChatPanel slug="demo" person="dana" />);
     expect(await screen.findByRole("button", { name: "Yes, that's right" })).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "Message" }), "No, a NIST report.{Enter}");
-    expect(await screen.findByTestId("running")).toHaveTextContent("Thinking…");
+    expect(await screen.findByTestId("running")).toHaveTextContent("Reading your message…");
     expect(screen.queryByRole("button", { name: "Yes, that's right" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Not quite" })).not.toBeInTheDocument();
     answer();
