@@ -630,6 +630,16 @@ def search_strategy_md(strategy: SearchStrategy) -> str:
         f"| Duplicates removed | {ident.duplicates_removed} |",
         f"| Left after duplicates were removed | {ident.records_after_duplicates_removed} |",
         f"| Added by citation searching | {ident.records_from_citation_searching} |",
+        *(
+            [
+                "| Retrieved on the databases' own sites (recorded) | "
+                f"{sum(r.records for r in ident.recorded)} |",
+                "| Excluded before upload (screened on the database site) | "
+                f"{ident.excluded_before_upload} |",
+            ]
+            if ident.recorded
+            else []
+        ),
         "",
         "The same counts as `prisma.json`.",
         "",

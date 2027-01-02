@@ -203,7 +203,11 @@ drops the agent's queries on the unpicked databases and keeps every query a pers
 with a recorded result); a save may add a query on any listed database without changing the picks.
 The person runs each query on the database's own site, records the records it retrieved under it,
 and uploads the papers they found; the search-strategy appendix, the methods section and both PRISMA
-checklists report the recorded searches (#1047).
+checklists report the recorded searches (#1047). In the flow diagram (#1056), each recorded
+search's count is a record identified from that database, the uploads are the papers they found (in
+PRISMA 2020, the databases column), and the records not uploaded are "Excluded before upload
+(screened on the database site)": the recorded total less the uploads, never below 0. A search
+also imported is counted by its import.
 
 **Quote check:** normalise whitespace, hyphenation and ligatures, then exact match on the cited page, then
 fuzzy match (ratio ≥ 0.9) on the cited page ±1. Result: `exact`, `fuzzy`, `wrong_page`, `not_found`.

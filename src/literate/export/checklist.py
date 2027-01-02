@@ -23,7 +23,7 @@ from literate.core.answers import final_answers
 from literate.core.calibration import CalibrationReport, calibration_report
 from literate.core.dual import screeners_text
 from literate.core.holdout import KAPPA_THRESHOLD, Check, checks
-from literate.core.prisma import Prisma, prisma
+from literate.core.prisma import Prisma, prisma, recorded_sentence
 from literate.core.protocol import Protocol, protocol_from_yaml
 from literate.core.review_types import ReviewSettings
 from literate.core.store_api import Store
@@ -460,6 +460,7 @@ def _selection_results(f: _Facts) -> _Filled:
     ident, screen, inc = f.counts.identification, f.counts.screening, f.counts.inclusion
     found = (
         ident.records_from_databases
+        + sum(r.records for r in ident.recorded)
         + ident.records_from_uploads
         + ident.records_from_citation_searching
     )
@@ -471,6 +472,8 @@ def _selection_results(f: _Facts) -> _Filled:
         f"{ident.records_from_citation_searching}; duplicates removed: "
         f"{ident.duplicates_removed}. Screened: {screen.screened}; excluded: {screen.excluded}"
     )
+    if ident.recorded:  # searches run on the databases' own sites (#1056)
+        text = f"{recorded_sentence(ident)} {text}"
     if screen.excluded_by_criterion:
         reasons = ", ".join(f"{c} {n}" for c, n in screen.excluded_by_criterion.items())
         text += f" ({reasons})"

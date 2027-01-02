@@ -43,7 +43,7 @@ from literate.core.holdout import accept_check
 from literate.core.machine import StageMachine, TransitionError
 from literate.core.model_changes import model_change_facts, model_change_lines, model_changes
 from literate.core.paths import InvalidNameError, projects_root, validate_filename
-from literate.core.prisma import Prisma2020
+from literate.core.prisma import Prisma2020, recorded_sentence
 from literate.core.protocol import ProtocolError, parse_question_list
 from literate.core.reporting import ReportingError, record_reporting, reporting_details
 from literate.core.review_config import load_config, resolve_agent, review_budget, runtime_options
@@ -875,7 +875,8 @@ def cmd_export(args: argparse.Namespace, out: Output) -> int:
         f"identified: {ident.records_from_databases} from databases, "
         f"{ident.records_from_uploads} uploaded, {ident.records_from_citation_searching} from "
         f"citation searching; {ident.duplicates_removed} duplicates removed\n"
-        f"screened: {screen.screened}; excluded: {screen.excluded}; unsure: {screen.unsure}\n"
+        + (f"{recorded_sentence(ident)}\n" if ident.recorded else "")
+        + f"screened: {screen.screened}; excluded: {screen.excluded}; unsure: {screen.unsure}\n"
         f"included: {inc.included} ({inc.not_retrieved} not retrieved, {inc.with_answers} with "
         f"answers)",
     )
@@ -895,7 +896,13 @@ def _prisma_2020_line(counts: Prisma2020) -> str:
         f"{counts.records_from_registers} from registers, {counts.records_uploaded} uploaded, "
         f"{counts.records_from_citation_searching} from citation searching; "
         f"{counts.duplicates_removed} duplicates removed\n"
-        f"records screened: {sum(c.records_screened for c in cols)}; "
+        + (
+            f"recorded on the databases' own sites: {counts.records_from_recorded_searches}; "
+            f"excluded before upload: {counts.excluded_before_upload}\n"
+            if counts.records_from_recorded_searches
+            else ""
+        )
+        + f"records screened: {sum(c.records_screened for c in cols)}; "
         f"excluded: {sum(c.records_excluded for c in cols)}\n"
         f"reports sought: {sum(c.reports_sought for c in cols)}; "
         f"not retrieved: {sum(c.reports_not_retrieved for c in cols)}; "

@@ -28,7 +28,7 @@ from literate.core.answers import final_answers
 from literate.core.decisions import final_decisions, included_papers
 from literate.core.gates import approval_check
 from literate.core.models import PaperRecord
-from literate.core.prisma import reported_identification
+from literate.core.prisma import recorded_sentence, reported_identification
 from literate.core.protocol import MAX_RESEARCH_QUESTIONS, Protocol
 from literate.core.store_api import Store
 from literate.export.citations import citation_keys
@@ -371,6 +371,7 @@ def report_with_checks(
             f"from citation searching; {counts.duplicates_removed} duplicates removed, "
             f"{counts.records_after_duplicates_removed} records after duplicates removed. "
             f"Papers screened: {screened}. Papers included: {included}."
+            + (f" {recorded_sentence(counts)}" if counts.recorded else "")
         ),
         *methods,
         "",
