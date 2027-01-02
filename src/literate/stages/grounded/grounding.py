@@ -59,18 +59,34 @@ _LANGUAGE_NAMES = (
     r"(?:english|spanish|french|german|portuguese|chinese|mandarin|japanese|korean|arabic|russian|"
     r"italian|dutch|hindi|turkish|polish|swedish)"
 )
-_OTHER_DIMENSION = (
-    rf"(?:and\s+)?(?:(?:only\s+)?(?:in\s+)?{_LANGUAGE_NAMES}(?:\s+only)?(?:\s+(?:papers|studies))?|"
-    r"(?:any|all|every|no limits? (?:on|for))\s+[a-z]+(?:\s+[a-z]+)?)"
-)
-_HARMLESS_TAIL = re.compile(
-    r"\s*(?:(?:is|are) (?:fine|ok|okay)|at all|in the world|worldwide)?\s*"
-    rf"(?:$|[.;!?]|,\s*{_OTHER_DIMENSION}\s*(?:$|[.;!?,]))"
-)
-"""What may follow a no-limit phrase: the end of the clause, "is fine", "at all", "in the world",
-or a comma before another dimension ("any country, in English", "no limit on dates, any
-language"). Everything else ("in Europe", ", since 2015", ", just not China") is refused: a limit
-may be stated there, and the person is asked again rather than given no limit."""
+_LEAD = r"\s*(?:(?:is|are) (?:fine|ok|okay)|at all|in the world|worldwide)?\s*"
+
+
+def _other_dimension(dimension: str) -> str:
+    """A phrase about a different dimension than ``dimension``: a language ("in English", "English
+    only") unless languages are asked about, or a no-limit phrase on another dimension's word."""
+    words = "|".join(w for d, w in _DIMENSION_WORDS.items() if d != dimension)
+    free = (
+        rf"(?:(?:any|all|every)\s+(?:{words})|"
+        rf"no\s+(?:limits?|restrictions?)\s+(?:on|for)\s+(?:the\s+)?(?:{words}))"
+    )
+    parts = [free]
+    if dimension != "languages":
+        parts.append(
+            rf"(?:only\s+)?(?:in\s+)?{_LANGUAGE_NAMES}(?:\s+only)?(?:\s+(?:papers|studies))?"
+        )
+    return rf"(?:and\s+)?(?:{'|'.join(parts)})"
+
+
+def _harmless_tail(rest: str, dimension: str) -> bool:
+    """What follows a no-limit phrase is harmless: optionally "is fine", "at all" or "in the
+    world", then zero or more ", <another dimension>" parts, then the end of the sentence (a
+    question is not an answer). Anything else ("in Europe", ", English only" for languages, a
+    second comma before "but not China") may state a limit, so the person is asked again."""
+    other = _other_dimension(dimension)
+    return bool(re.fullmatch(rf"{_LEAD}(?:,\s*{other}\s*)*(?:[.;!]\s*.*)?", rest, re.S))
+
+
 _BARE_NO_LIMIT = re.compile(
     r"^\W*(any|all|anything|everything|no limits?|no restrictions?|unrestricted|"
     r"(?:it )?doesn'?t matter|does not matter|no preference)\W*$"
@@ -217,8 +233,9 @@ def last_years(quote: str) -> int | None:
 def says_no_limit(quote: str, dimension: Dimension) -> bool:
     """Whether ``quote`` says there is no limit on ``dimension``: a bare "any" or "no limit" as the
     whole answer, or a no-limit word that applies to it ("any country", "no limit on dates",
-    "languages: any"). A negation earlier in the clause ("we can't read all languages") and a limit
-    after the phrase ("any country, in Europe") mean it does not count."""
+    "languages: any"). A negation earlier in the sentence ("we can't read all languages"), a
+    question, or anything after the phrase but other dimensions ("any country, in Europe", "any
+    country, in English, but not China") mean it does not count."""
     q = normalise(quote)
     if _BARE_NO_LIMIT.match(q):
         return True
@@ -231,10 +248,15 @@ def says_no_limit(quote: str, dimension: Dimension) -> bool:
     )
     for pattern in free:
         for m in re.finditer(pattern, q):
-            clause = re.split(r"[.;!?,]", q[: m.start()])[-1]
-            if NEGATION.search(clause):  # "we can't read all languages", "not any year"
+            sentence = re.split(r"[.;!?]", q[: m.start()])[-1]
+            before = re.sub(rf"\bno\s+{limit}\s+(?:on|for)\b", " ", sentence)
+            if NEGATION.search(before):  # "we can't, realistically, read all languages"
                 continue
-            if _HARMLESS_TAIL.match(q[m.end() :]):
+            tail = q[m.end() :]
+            end = re.search(r"[.;!?]", tail)
+            if end and end.group() == "?":  # "should we include all languages?"
+                continue
+            if _harmless_tail(tail, dimension):
                 return True
     return False
 
