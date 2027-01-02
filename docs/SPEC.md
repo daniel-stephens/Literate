@@ -698,6 +698,26 @@ depend on each other may be built in parallel.
   not redraw the page.
 - H14-4 A pass over wording, empty states, errors and keyboard use.
 
+**H15 — Grounded scoping interview** (owner's plan, 2027-01-01: the agent never invents a default;
+code, not a prompt, decides what is confirmed). Lives in `src/literate/stages/grounded/`; the current
+interview stays the default until H15-6 passes.
+- H15-1a The interview state (ten slots, each with status, source and the person's words) and the
+  deterministic quote checks; saved as the `scoping_state` document.
+- H15-1b The updater, the only code that changes a slot's status: pasted papers masked, protected
+  values kept only when their quote holds them, "you pick" never consent, "yes" confirms only what was
+  shown.
+- H15-2 The extractor (a quoted proposal per message) and the router (skip rules, one next action,
+  vague words, lettered options for a delegated slot).
+- H15-3 The interviewer with an output guard, the controller, and the chat behind
+  `LITERATE_SCOPING_INTERVIEW=grounded`.
+- H15-4 Drafting and the code-checked gates: scope against resources, vague words, sub-questions
+  matched to outcomes; flags and their resolution.
+- H15-5 The seed-paper and contradiction gates; the state saved as a `Protocol` with the person's
+  words behind each protected value; approval.
+- H15-6 The persona eval, with personas built from published reviews.
+- H15-7 The live state on the Scoping page, with direct edits.
+- H15-8 Amending the protocol after piloting 25 abstracts.
+
 **Release gates before researchers get access** (not backlog items; the Lead records each in
 `docs/PROGRESS.md`): one researcher runs a real review on staging from a short test script and what
 they hit is fixed; the web UI is checked against Section 508 and WCAG 2.1 AA (keyboard, contrast, screen
