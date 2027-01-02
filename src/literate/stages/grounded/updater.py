@@ -179,7 +179,7 @@ class _Turn:
 
     def said(self, q: Quoted, slot: str) -> bool:
         """The quote is the person's own and does not hand the choice over."""
-        if q.source != "user" or not g.contains(self.own, q.quote):
+        if q.source != "user" or not g.contains(self.own, q.quote) or not _at(self.own, q.quote):
             self.dropped.append(f"{slot}: {q.value!r} is not in the person's own words")
             return False
         if g.delegates(self.own, q.quote):
@@ -214,14 +214,31 @@ def _edit(items: list[str], change: ListChange, values: list[str]) -> list[str]:
     return items + [v for v in values if g.normalise(v) not in {g.normalise(i) for i in items}]
 
 
-def _list_part(t: _Turn, name: str, items: list[str], change: ListChange | None) -> list[str]:
-    """Apply a protected list change, keeping only items whose words are in their own quote."""
+_NEGATED_BEFORE = re.compile(r"\b(no|not|without|excluding|except|never|nor|non)[\s-]*$")
+
+
+def _negated(t: _Turn, q: Quoted, name: str) -> bool:
+    """An item the person ruled out ("No US studies"): a negation stands just before its quote."""
+    m = _at(t.own, q.quote)
+    if m and _NEGATED_BEFORE.search(g.normalise(t.own)[: m.start()]):
+        t.dropped.append(f"{name}: {q.value!r} is ruled out in {q.quote!r}, not included")
+        return True
+    return False
+
+
+def _list_part(
+    t: _Turn, name: str, items: list[str], change: ListChange | None, negative: bool = False
+) -> list[str]:
+    """Apply a protected list change, keeping only items whose words are in their own quote. On
+    a list of things to include (``negative`` false) an added item the person negated is refused."""
     if change is None:
         return items
     kept = [
         q
         for q in change.items
-        if t.said(q, name) and t.grounded(q, name, g.words_in_quote(str(q.value), q.quote))
+        if t.said(q, name)
+        and t.grounded(q, name, g.words_in_quote(str(q.value), q.quote))
+        and (negative or change.mode == "remove" or not _negated(t, q, name))
     ]
     if not kept:
         return items
@@ -230,10 +247,14 @@ def _list_part(t: _Turn, name: str, items: list[str], change: ListChange | None)
 
 
 def _flag(t: _Turn, name: str, q: Quoted | None, dimension: g.Dimension) -> bool:
-    """A "no limit" answer, taken only when the quote says so."""
+    """A "no limit" answer, taken only when the person's sentence says so from the quote on, so a
+    short quote ("Any country") cannot hide a limit after it ("except China")."""
     if q is None or not bool(q.value) or not t.said(q, name):
         return False
-    if t.grounded(q, name, g.says_no_limit(q.quote, dimension)):
+    m = _at(t.own, q.quote)
+    rest = g.normalise(t.own)[m.start() :] if m else ""
+    rest = re.split(r"(?<=[.;!?])\s", rest, maxsplit=1)[0]  # the sentence, from the quote on
+    if t.grounded(q, name, bool(m) and g.says_no_limit(rest, dimension)):
         t.quotes.append(q.quote)
         return True
     return False
@@ -264,7 +285,7 @@ def _dates(t: _Turn, p: DatesProposal) -> None:
             t.dropped.append(f"date_range: {s.start_year} to {s.end_year} runs backwards")
             s.start_year, s.end_year = _int(before["start_year"]), _int(before["end_year"])
             s.unrestricted = bool(before["unrestricted"])
-            t.quotes = [q for q in t.quotes if q not in kept.values()]
+            t.quotes = []  # the message contradicts itself: nothing from it is confirmed
     if t.quotes:
         t.confirm("date_range", before, t.quotes)
 
@@ -277,7 +298,7 @@ def _evidence(t: _Turn, p: EvidenceProposal) -> None:
     include = _list_part(t, "evidence_types", s.include, p.include)
     if include != s.include:  # only a kept include item narrows it again
         s.include, s.unrestricted = include, s.unrestricted and not include
-    s.exclude = _list_part(t, "evidence_types", s.exclude, p.exclude)
+    s.exclude = _list_part(t, "evidence_types", s.exclude, p.exclude, negative=True)
     if t.quotes:
         t.confirm("evidence_types", before, t.quotes)
 
@@ -423,6 +444,23 @@ def _readback(t: _Turn, reply: Reply | None, shown: dict[str, dict[str, object]]
             setattr(t.s, name, type(slot)())
 
 
+def _at(own: str, quote: str) -> re.Match[str] | None:
+    """Where ``quote`` starts in ``own`` as a whole word ("2 weeks" is not inside "12 weeks")."""
+    q = g.normalise(quote).strip(" .,;:!?\"'")
+    if not q:
+        return None
+    return re.search(rf"(?<![a-z0-9]){re.escape(q)}", g.normalise(own))
+
+
+def _clause(own: str, m: re.Match[str]) -> tuple[str, bool]:
+    """The clause of ``own`` around match ``m`` and whether it ends in a question mark."""
+    text = g.normalise(own)
+    start = max((b.end() for b in re.finditer(r"[.;!?]\s*", text[: m.start()])), default=0)
+    stop = re.search(r"[.;!?]", text[m.start() :])
+    end = m.start() + stop.start() if stop else len(text)
+    return text[start:end].strip(" ,"), text[end : end + 1] == "?"
+
+
 _FILLER = re.compile(
     r"\b(please|option|i'?ll take|i choose|i pick|let'?s go with|go with|the|ok|okay|thanks|"
     r"answer|choice)\b"
@@ -446,26 +484,23 @@ def _option(t: _Turn, choice: OptionChoice | None, offered: list[str]) -> None:
     if choice.slot not in offered or letter not in options:
         t.dropped.append(f"{choice.slot}: option {choice.letter!r} was not offered")
         return
-    quote = g.normalise(choice.quote).strip(" .,;:!?\"'")
-    in_own = bool(quote) and re.search(
-        rf"(?<![a-z0-9]){re.escape(quote)}(?![a-z0-9])", g.normalise(t.own)
-    )
-    if not in_own:
+    m = _at(t.own, choice.quote)
+    if m is None or not re.match(r"(?![a-z0-9])", g.normalise(t.own)[m.end() :]):
         t.dropped.append(f"{choice.slot}: option {choice.letter!r} is not in the person's words")
         return
     if g.delegates(t.own, choice.quote):  # "you pick" is never a choice, even beside a letter
         t.dropped.append(f"{choice.slot}: option {choice.letter!r} was handed to the agent")
         t.delegate(choice.slot)
         return
-    own = g.normalise(t.own)
-    sentence = g.sentence_of(t.own, choice.quote)
-    end = own.find(sentence) + len(sentence)
-    asks = "?" in sentence or own[end : end + 1] == "?"
-    if asks or g.NEGATION.search(sentence):  # "not b", "what does b mean?"
-        t.dropped.append(f"{choice.slot}: {choice.quote!r} does not choose an option")
+    clause, asks = _clause(t.own, m)  # the person's clause, not the extractor's short quote
+    text = g.normalise(options[letter][0])
+    by_words = g.words_in_quote(options[letter][0], clause)
+    rest = clause.replace(text, " ") if by_words else clause  # "No limit on years" is option (a)
+    if asks or g.NEGATION.search(rest):  # "not b", "what does b mean?"
+        t.dropped.append(f"{choice.slot}: {clause!r} does not choose an option")
         return
-    if not (_bare_letter(quote) == letter or g.words_in_quote(options[letter][0], choice.quote)):
-        t.dropped.append(f"{choice.slot}: the words {choice.quote!r} do not choose ({letter})")
+    if not (_bare_letter(clause) == letter or by_words):
+        t.dropped.append(f"{choice.slot}: the words {clause!r} do not choose ({letter})")
         return
     values = dict(options[letter][1])
     if not values:

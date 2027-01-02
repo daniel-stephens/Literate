@@ -569,3 +569,63 @@ def test_backwards_years_clear_the_older_year_or_restore_all_fields() -> None:
     )
     s = run("the last 10 years", unquoted, state)
     assert (s.date_range.start_year, s.date_range.end_year) == (2017, None)
+
+
+# -- review of #1081, round 3 ---------------------------------------------------------------------
+
+
+def _pick(message: str, letter: str, quote: str) -> str:
+    choice = OptionChoice(slot="date_range", letter=letter, quote=quote)
+    return run(message, Proposal(option_choice=choice), _offered("date_range")).date_range.status
+
+
+def test_the_persons_clause_decides_a_letter_not_the_short_quote() -> None:
+    assert _pick("Only a few years", "a", "a") == "empty"
+    assert _pick("Maybe. Not b.", "b", "b") == "empty"
+    assert _pick("Maybe. What does b mean?", "b", "b") == "empty"
+    assert _pick("b please", "b", "b") == "confirmed"
+
+
+def test_an_option_in_its_own_words_counts_even_with_a_no_in_them() -> None:
+    assert _pick("No limit on years", "a", "No limit on years") == "confirmed"
+
+
+def test_a_short_no_limit_quote_cannot_hide_a_limit_after_it() -> None:
+    def places(message: str, **fields: Quoted) -> InterviewState:
+        return run(message, Proposal(geography_language=PlacesProposal(**fields)))
+
+    s = places("Any country except China.", any_region=q(True, "Any country"))
+    assert not s.geography_language.any_region
+    s = places("Any country, in English.", any_language=q(True, "Any"))
+    assert not s.geography_language.any_language
+    s = places("Any country, in English.", any_region=q(True, "Any country"))
+    assert s.geography_language.any_region
+
+
+def test_a_quote_cannot_start_inside_a_number() -> None:
+    p = Proposal(resources=ResourcesProposal(deadline_weeks=q(2, "2 weeks")))
+    assert run("We have 12 weeks", p).resources.deadline_weeks is None
+
+
+def test_a_negated_item_is_not_included() -> None:
+    p = Proposal(
+        geography_language=PlacesProposal(regions=ListChange(items=[q("US", "US studies")]))
+    )
+    assert run("No US studies", p).geography_language.regions == []
+    excl = Proposal(
+        evidence_types=EvidenceProposal(
+            exclude=ListChange(items=[q("case reports", "no case reports")])
+        )
+    )
+    assert run("no case reports", excl).evidence_types.exclude == ["case reports"]
+
+
+def test_a_self_contradicting_date_message_confirms_nothing() -> None:
+    p = Proposal(
+        date_range=DatesProposal(
+            unrestricted=q(True, "any year"),
+            start_year=q(2020, "2020 to 2010"),
+            end_year=q(2010, "2020 to 2010"),
+        )
+    )
+    assert run("any year, 2020 to 2010", p).date_range.status == "empty"
