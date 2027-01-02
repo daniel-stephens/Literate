@@ -298,3 +298,26 @@ def test_an_option_replaces_the_whole_slot() -> None:
 def test_delegation_of_an_unknown_slot_is_ignored() -> None:
     p = Proposal(delegated=[Delegation(slot="colour", quote="you pick")])
     assert run("Colour? you pick.", p).delegated == []
+
+
+def test_an_unlocated_paper_blocks_protected_values_from_the_message() -> None:
+    msg = "Here: Abstract: studies from 2000-2010. Since 2015 for mine."
+    p = Proposal(
+        seed_papers=[PastedPaper(opening="not in the message", closing="nor this")],
+        date_range=DatesProposal(start_year=q(2015, "Since 2015")),
+        subject_context=q("nurses", "mine"),
+    )
+    update = apply(later(), p, msg, today=TODAY)
+    assert update.state.date_range.status == "empty"
+    assert any("could not be located" in d for d in update.dropped)
+
+
+def test_any_country_is_not_any_language() -> None:
+    p = Proposal(
+        geography_language=PlacesProposal(
+            any_region=q(True, "any country, in English"),
+            any_language=q(True, "any country, in English"),
+        )
+    )
+    s = run("Any country, in English.", p)
+    assert s.geography_language.any_region and not s.geography_language.any_language

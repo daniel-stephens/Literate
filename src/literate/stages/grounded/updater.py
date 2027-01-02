@@ -212,11 +212,11 @@ def _list_part(t: _Turn, name: str, items: list[str], change: ListChange | None)
     return _edit(items, change, [str(q.value) for q in kept])
 
 
-def _flag(t: _Turn, name: str, q: Quoted | None) -> bool:
+def _flag(t: _Turn, name: str, q: Quoted | None, dimension: g.Dimension) -> bool:
     """A "no limit" answer, taken only when the quote says so."""
     if q is None or not bool(q.value) or not t.said(q, name):
         return False
-    if t.grounded(q, name, g.says_no_limit(q.quote)):
+    if t.grounded(q, name, g.says_no_limit(q.quote, dimension)):
         t.quotes.append(q.quote)
         return True
     return False
@@ -225,7 +225,7 @@ def _flag(t: _Turn, name: str, q: Quoted | None) -> bool:
 def _dates(t: _Turn, p: DatesProposal) -> None:
     s = t.s.date_range
     before, t.quotes = s.value_fields(), []
-    if _flag(t, "date_range", p.unrestricted):
+    if _flag(t, "date_range", p.unrestricted, "years"):
         s.unrestricted, s.start_year, s.end_year = True, None, None
     for field, q in (("start_year", p.start_year), ("end_year", p.end_year)):
         if q is None or not t.said(q, "date_range"):
@@ -243,7 +243,7 @@ def _dates(t: _Turn, p: DatesProposal) -> None:
 def _evidence(t: _Turn, p: EvidenceProposal) -> None:
     s = t.s.evidence_types
     before, t.quotes = s.value_fields(), []
-    if _flag(t, "evidence_types", p.unrestricted):
+    if _flag(t, "evidence_types", p.unrestricted, "evidence"):
         s.unrestricted = True
     s.include = _list_part(t, "evidence_types", s.include, p.include)
     s.exclude = _list_part(t, "evidence_types", s.exclude, p.exclude)
@@ -256,9 +256,9 @@ def _evidence(t: _Turn, p: EvidenceProposal) -> None:
 def _places(t: _Turn, p: PlacesProposal) -> None:
     s = t.s.geography_language
     before, t.quotes = s.value_fields(), []
-    if _flag(t, "geography_language", p.any_region):
+    if _flag(t, "geography_language", p.any_region, "places"):
         s.any_region, s.regions = True, []
-    if _flag(t, "geography_language", p.any_language):
+    if _flag(t, "geography_language", p.any_language, "languages"):
         s.any_language, s.languages = True, []
     regions = _list_part(t, "geography_language", s.regions, p.regions)
     languages = _list_part(t, "geography_language", s.languages, p.languages)
@@ -388,8 +388,19 @@ def apply(state: InterviewState, proposal: Proposal, message: str, *, today: dat
     new = state.model_copy(deep=True)
     new.turn += 1
     first = new.turn == 1
-    own, papers = g.mask_papers(message, ((p.opening, p.closing) for p in proposal.seed_papers))
-    t = _Turn(new, own, papers, today)
+    masked = g.mask_papers(message, ((p.opening, p.closing) for p in proposal.seed_papers))
+    t = _Turn(new, masked.own, masked.papers, today)
+    own = masked.own
+    if masked.unmatched:  # paper text may still be in "own": no protected value from this message
+        t.dropped.append("a pasted paper could not be located; protected values were not taken")
+        proposal = proposal.model_copy(
+            update={
+                "date_range": None,
+                "evidence_types": None,
+                "geography_language": None,
+                "resources": None,
+            }
+        )
     if first and proposal.entry_mode:
         new.entry_mode = proposal.entry_mode
     new.seed_papers.extend(
