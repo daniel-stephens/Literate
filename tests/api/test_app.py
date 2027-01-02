@@ -235,6 +235,7 @@ def test_no_route_lets_an_agent_advance() -> None:
         ("POST", "/projects/{slug}/gaps/run"),
         ("POST", "/projects/{slug}/gaps/decide"),
         ("POST", "/projects/{slug}/chat"),  # proposes only (H1-4b)
+        ("POST", "/projects/{slug}/chat/stream"),  # the same turn, its reply streamed (#1088)
         ("POST", "/projects/{slug}/checkpoints/{checkpoint}/run"),  # drafts, submits (H5-1b)
         ("POST", "/projects/{slug}/go-back"),  # a person's move back; never forward (H2-15a)
         # a person's records; none moves a stage (H5-1c)

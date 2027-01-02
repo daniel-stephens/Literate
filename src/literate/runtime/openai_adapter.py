@@ -16,8 +16,10 @@ import json
 import os
 import time
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any, Protocol
 
+import httpx2
 import openai
 
 from literate.runtime.base import (
@@ -43,6 +45,7 @@ from literate.runtime.base import (
     uncorrected,
 )
 from literate.runtime.cost import BudgetExceededError, CostTracker
+from literate.runtime.listen import Listener, current_listener, partial_field
 
 API_KEY_ENV = "OPENAI_API_KEY"
 MODEL_ENV = "LITERATE_OPENAI_MODEL"
@@ -317,14 +320,92 @@ class OpenAIRuntime:
             openai.APIError: A non-retryable error, or a retryable one after the last retry.
         """
         attempt = 0
+        listener = current_listener()
         while True:
             try:
+                if listener is not None:  # someone reads the reply as it is written (#1088)
+                    return self._streamed(params, listener)
                 return self._client.chat.completions.create(**params)
             except openai.APIError as exc:
                 if attempt >= self._max_retries or not _is_retryable(exc):
                     raise
                 self._sleep(self._backoff * (2**attempt))
                 attempt += 1
+
+    def _streamed(self, params: dict[str, Any], listener: Listener) -> Any:
+        """Make the call streamed, tell ``listener`` the ``submit_output`` field as it grows, and
+        return the chunks put together in the shape of a non-streamed response (#1088).
+
+        A server that refuses the streamed request (400 or 422: some OpenAI-compatible servers do
+        not take ``stream_options``) gets the call unstreamed, as before. A stream that breaks, or
+        ends without a ``finish_reason``, raises a connection error, which is retried; the retry's
+        text starts again from the beginning, and the listener hears it from there.
+
+        Raises:
+            openai.APIError: The call failed, as the unstreamed call would.
+        """
+        try:
+            stream = self._client.chat.completions.create(
+                **params, stream=True, stream_options={"include_usage": True}
+            )
+        except (openai.BadRequestError, openai.UnprocessableEntityError):
+            return self._client.chat.completions.create(**params)
+        try:
+            return self._gather(stream, listener)
+        except openai.APIError:
+            raise
+        except Exception as exc:  # a transport error while reading the chunks
+            raise _broken(f"the stream broke: {type(exc).__name__}: {exc}") from exc
+
+    def _gather(self, stream: Any, listener: Listener) -> Any:
+        """The chunks of ``stream`` put together; see :meth:`_streamed`."""
+        content: list[str] = []
+        calls: dict[int, dict[str, str]] = {}
+        finish: str | None = None
+        model: str | None = None
+        usage: Any = None
+        heard: str | None = None
+        for chunk in stream:
+            model = getattr(chunk, "model", None) or model
+            usage = getattr(chunk, "usage", None) or usage
+            for choice in getattr(chunk, "choices", None) or []:
+                finish = getattr(choice, "finish_reason", None) or finish
+                delta = choice.delta
+                if getattr(delta, "content", None):
+                    content.append(delta.content)
+                for part in getattr(delta, "tool_calls", None) or []:
+                    call = calls.setdefault(part.index, {"id": "", "name": "", "arguments": ""})
+                    if getattr(part, "id", None):
+                        call["id"] = part.id
+                    function = getattr(part, "function", None)
+                    if function is not None:
+                        call["name"] += getattr(function, "name", None) or ""
+                        call["arguments"] += getattr(function, "arguments", None) or ""
+                    if call["name"] == SUBMIT_TOOL:
+                        text = partial_field(call["arguments"], listener.field)
+                        if text is not None and text != heard:
+                            heard = text
+                            listener.hear(text)
+        tool_calls = [
+            SimpleNamespace(
+                id=c["id"],
+                type="function",
+                function=SimpleNamespace(name=c["name"], arguments=c["arguments"]),
+            )
+            for _, c in sorted(calls.items())
+        ]
+        if finish is None:  # cut off: not a whole answer, and its usage was never sent
+            raise _broken("the stream ended before the answer was complete")
+        message = SimpleNamespace(content="".join(content) or None, tool_calls=tool_calls or None)
+        choices = [SimpleNamespace(message=message, finish_reason=finish)]
+        return SimpleNamespace(model=model, usage=usage, choices=choices)
+
+
+def _broken(message: str) -> openai.APIConnectionError:
+    """A broken stream, as the connection error the retries already cover (#1088)."""
+    return openai.APIConnectionError(
+        message=message, request=httpx2.Request("POST", "https://api.invalid/chat/completions")
+    )
 
 
 def _is_retryable(exc: openai.APIError) -> bool:

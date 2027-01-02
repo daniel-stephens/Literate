@@ -1128,6 +1128,59 @@ async function send<T>(method: string, path: string, body?: unknown, file?: Blob
   return data as T;
 }
 
+/** One chat turn with the reply streamed (#1088): `onText` gets the reply so far as it grows; the
+ * answer is what `api.chat` gives. A refusal throws `ApiError` with its status, as `call` does. */
+async function chatStream(
+  slug: string,
+  body: { text: string; paper?: string },
+  onText: (soFar: string) => void,
+): Promise<ChatReply> {
+  const sentIn = sessionEpoch;
+  let response: Response;
+  try {
+    response = await fetch(`/api/projects/${encodeURIComponent(slug)}/chat/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, OFFLINE);
+  }
+  if (!response.ok || response.body === null) {
+    const data: unknown = await response.json().catch(() => null);
+    if (response.status === NOT_LOGGED_IN) loggedOut(sentIn);
+    if (data === null && response.status >= 500) throw new ApiError(response.status, OFFLINE);
+    throw new ApiError(response.status, detail(data) ?? `POST chat: HTTP ${response.status}`);
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffered = "";
+  let soFar = "";
+  let ended = false;
+  while (!ended) {
+    let chunk: ReadableStreamReadResult<string>;
+    try {
+      chunk = await reader.read();
+    } catch {
+      throw new ApiError(0, OFFLINE); // the connection dropped mid-reply
+    }
+    ended = chunk.done;
+    buffered += chunk.done ? "\n" : chunk.value; // the last line may come without its newline
+    let end: number;
+    while ((end = buffered.indexOf("\n")) >= 0) {
+      const line = buffered.slice(0, end).trim();
+      buffered = buffered.slice(end + 1);
+      if (!line) continue;
+      const item = JSON.parse(line) as { text?: string; reset?: string; done?: ChatReply; error?: string; status?: number };
+      if (item.done !== undefined) return item.done;
+      if (item.error !== undefined) throw new ApiError(item.status ?? 500, item.error);
+      if (item.reset !== undefined) soFar = item.reset;
+      else if (item.text !== undefined) soFar += item.text;
+      onText(soFar);
+    }
+  }
+  throw new ApiError(0, OFFLINE); // the stream ended without an answer
+}
+
 function detail(data: unknown): string | null {
   if (data && typeof data === "object" && "detail" in data) {
     const value = (data as { detail: unknown }).detail;
@@ -1426,6 +1479,9 @@ export const api = {
   /** `paper` is the id of the paper on the person's screen, when one is (H5-12). */
   chat: (slug: string, text: string, paper?: string) =>
     call<ChatReply>("POST", `/projects/${enc(slug)}/chat`, paper === undefined ? { text } : { text, paper }),
+  /** `chat`, with the reply streamed to `onText` as it is written (#1088). */
+  chatStream: (slug: string, text: string, paper: string | undefined, onText: (soFar: string) => void) =>
+    chatStream(slug, paper === undefined ? { text } : { text, paper }, onText),
   eventsUrl: (slug: string) => `/api/projects/${enc(slug)}/events`,
   editProtocol: (slug: string, by: string, text: string) =>
     call<{ protocol_version: number; status: Status }>(

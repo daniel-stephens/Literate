@@ -39,6 +39,7 @@ from literate.runtime.base import (
     uncorrected,
 )
 from literate.runtime.cost import BudgetExceededError, CostTracker
+from literate.runtime.listen import current_listener
 
 DEFAULT_MODEL = "fake-1"
 
@@ -205,6 +206,7 @@ class FakeRuntime:
                     messages.append(Message(role="tool", tool_result=result))
                     trace.append(TraceEntry(turn=turn_number, call=call, result=result))
                     continue
+                _tell_listener(turn.output)
                 return finish("completed", output=turn.output, turns=turn_number)
             return finish(
                 "error", error="the fake turn had no tool calls, output or error", turns=turn_number
@@ -227,3 +229,15 @@ def _safe_call(tools: ToolExecutor, call: ToolCall) -> ToolResult:
         return tools.call(call)
     except Exception as exc:  # the agent must see the failure; the process must not die
         return ToolResult(call_id=call.id, name=call.name, error=f"{type(exc).__name__}: {exc}")
+
+
+def _tell_listener(output: Any) -> None:
+    """Give a listener the accepted output's field in two steps, as a streaming runtime would, so
+    the streaming path is testable without a network (#1088)."""
+    listener = current_listener()
+    if listener is None or not isinstance(output, dict):
+        return
+    text = output.get(listener.field)
+    if isinstance(text, str) and text:
+        listener.hear(text[: len(text) // 2])
+        listener.hear(text)

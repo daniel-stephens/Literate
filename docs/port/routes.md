@@ -10,7 +10,8 @@ under `/api` with the same path, body, status codes and `{"detail": …}` errors
   project); `read`: takes the lock without refusing (a read that may repair `project.yaml`);
   `no`: no lock. Routes that start a background job are `write`: they check and queue under the lock.
 - **stream:** `SSE`: server-sent events (`events`, which H10-5 moves onto Postgres); `file`: the body
-  is a stored file streamed back; `no`: a JSON (or small download) response.
+  is a stored file streamed back; `NDJSON`: JSON lines as they happen (the chat's streamed reply,
+  #1088); `no`: a JSON (or small download) response.
 
 `tests/api/test_route_table.py` fails when a route of the Django server is missing from this table,
 is listed twice, or the table names a route, handler or group that does not exist. The groups and
@@ -91,6 +92,7 @@ API tests run on Django only (`tests/api/backends.py`).
 | GET | `/projects/{slug}/searches/{run_id}` | `gather.get_search_run` | H10-4c | no | no |
 | GET | `/projects/{slug}/jobs/{job_id}` | `projects.job_status` | H10-4a | no | no |
 | POST | `/projects/{slug}/chat` | `scoping.chat` | H10-4b | write | no |
+| POST | `/projects/{slug}/chat/stream` | `scoping.chat_stream` | H10-4b | write | NDJSON |
 | GET | `/projects/{slug}/chat` | `scoping.chat_history` | H10-4b | no | no |
 | GET | `/projects/{slug}/events` | `projects.events` | H10-4a | no | SSE |
 | GET | `/projects/{slug}/appraisal` | `appraisal.appraisal_view` | H10-4f | read | no |

@@ -591,6 +591,15 @@ failed run appends a `system` chat message with the reason. `literate chat <slug
 reply and any proposed command (exit 1 when the turn failed); `literate chat <slug>` prints the
 recent chat.
 
+The web chat sends a turn to `POST /projects/{slug}/chat/stream` (#1088): NDJSON lines of
+`{"text": ...}` as the reply grows (`{"reset": ...}` if the runtime starts it again), then
+`{"done": <the /chat answer>}`, or `{"error", "status"}` for a refusal, nothing recorded. The route
+runs `chat_turn` inside `runtime.listen.listening`, a context variable, so `AgentTask` and its
+`prompt_hash` are unchanged; the OpenAI runtime (and the local one) streams its calls while a
+listener is set and reads the `reply` field out of the partial `submit_output` arguments with
+`partial_field`. Other runtimes answer whole and the stream carries only the final line. Caddy
+passes the route through unbuffered (`deploy/caddy/Caddyfile`).
+
 Both agents start through `stages.base.run_agent`, which turns an exception from the runtime into an
 `error` result carrying the spend recorded during the run, and `stages.base.record_agent_run`, which
 writes the `agent.run` event.
