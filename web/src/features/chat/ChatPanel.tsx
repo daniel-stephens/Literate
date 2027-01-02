@@ -444,6 +444,7 @@ export default function ChatPanel({
     event?.preventDefault();
     if (blocked || runHeld !== null || text.trim() === "") return;
     const message = text;
+    let heard = false; // part of the reply arrived: the server has the turn and records it (#1088)
     setSending(true);
     setSteps([]);
     setProposed(null);
@@ -480,7 +481,10 @@ export default function ChatPanel({
         const stage = at?.checkpoint ?? "project";
         setMessages((current) => [...current, { role: "user", text: message, stage, time: "" }]);
         setText("");
-        const reply = await api.chatStream(slug, message, paper?.withheld ? undefined : paper?.id, setStreamed);
+        const reply = await api.chatStream(slug, message, paper?.withheld ? undefined : paper?.id, (soFar) => {
+          heard = true;
+          setStreamed(soFar);
+        });
         setProposed(reply.proposed);
         // the finished reply stays on screen until the chat, read again, brings the recorded one
         const said = reply.ok ? reply.reply : null;
@@ -490,11 +494,17 @@ export default function ChatPanel({
         setRevision((n) => n + 1);
       }
     } catch (err) {
-      // nothing was recorded: give the text back and show the chat as the server has it
       setRevising(false);
-      setText(message);
       setRevision((n) => n + 1);
-      refused(err);
+      if (heard) {
+        // the connection dropped mid-reply: the server finishes and records the turn, so sending
+        // the message again would pay for and record it twice (R1-7)
+        setError("The connection dropped while the reply was coming. It is still recorded: it shows here once it is done.");
+      } else {
+        // nothing was recorded: give the text back and show the chat as the server has it
+        setText(message);
+        refused(err);
+      }
     } finally {
       setSending(false);
       setStreamed(""); // the recorded reply, read again, takes its place

@@ -97,6 +97,182 @@ def _task() -> AgentTask:
     )
 
 
+class Turn:
+    """One model turn: tool calls ``(name, arguments)``, given streamed or whole."""
+
+    def __init__(self, *calls: tuple[str, dict[str, Any]], tokens: tuple[int, int] = (100, 20)):
+        self.calls = [(f"call_{i}", name, json.dumps(args)) for i, (name, args) in enumerate(calls)]
+        self.tokens = tokens
+
+    def whole(self) -> SimpleNamespace:
+        tool_calls = [
+            SimpleNamespace(id=i, type="function", function=SimpleNamespace(name=n, arguments=a))
+            for i, n, a in self.calls
+        ]
+        message = SimpleNamespace(content=None, tool_calls=tool_calls)
+        usage = SimpleNamespace(prompt_tokens=self.tokens[0], completion_tokens=self.tokens[1])
+        choice = SimpleNamespace(message=message, finish_reason="tool_calls")
+        return SimpleNamespace(model="gpt-test", usage=usage, choices=[choice])
+
+    def chunks(self, *, cut: bool = False, finish: bool = True) -> list[SimpleNamespace]:
+        out: list[SimpleNamespace] = []
+        for index, (call_id, name, args) in enumerate(self.calls):
+            head = SimpleNamespace(
+                index=index, id=call_id, function=SimpleNamespace(name=name, arguments="")
+            )
+            out.append(_delta([head]))
+            for k in range(0, len(args), 5):
+                part = SimpleNamespace(
+                    index=index,
+                    id=None,
+                    function=SimpleNamespace(name=None, arguments=args[k : k + 5]),
+                )
+                out.append(_delta([part]))
+        if cut:
+            return out[: len(out) // 2]
+        if finish:
+            out.append(
+                SimpleNamespace(
+                    model="gpt-test",
+                    usage=None,
+                    choices=[
+                        SimpleNamespace(
+                            delta=SimpleNamespace(content=None, tool_calls=None),
+                            finish_reason="tool_calls",
+                        )
+                    ],
+                )
+            )
+        usage = SimpleNamespace(prompt_tokens=self.tokens[0], completion_tokens=self.tokens[1])
+        out.append(SimpleNamespace(model="gpt-test", usage=usage, choices=[]))
+        return out
+
+
+def _delta(parts: list[SimpleNamespace]) -> SimpleNamespace:
+    delta = SimpleNamespace(content=None, tool_calls=parts)
+    return SimpleNamespace(
+        model="gpt-test", usage=None, choices=[SimpleNamespace(delta=delta, finish_reason=None)]
+    )
+
+
+class Client:
+    """A scripted client: each entry answers one call. An entry is a ``Turn`` (given streamed or
+    whole, as asked), an exception to raise at the call, or ``("break", Turn)`` for a stream that
+    raises part-way, or ``("short", Turn)`` for one that stops without a finish."""
+
+    def __init__(self, script: list[Any]) -> None:
+        self.script = list(script)
+        self.requests: list[dict[str, Any]] = []
+        self.chat = self
+
+    @property
+    def completions(self) -> Client:
+        return self
+
+    def create(self, **params: Any) -> Any:
+        self.requests.append(params)
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        if isinstance(item, tuple):
+            how, turn = item
+            chunks = turn.chunks(cut=True) if how == "break" else turn.chunks(finish=False)
+
+            def stream() -> Any:
+                yield from chunks
+                if how == "break":
+                    raise ConnectionResetError("peer reset")
+
+            return stream()
+        return iter(item.chunks()) if params.get("stream") else item.whole()
+
+
+class Tools:
+    def call(self, call: Any) -> Any:
+        from literate.runtime.base import ToolResult
+
+        return ToolResult(call_id=call.id, name=call.name, output={"text": "The brief."})
+
+
+def _runtime(tmp_path: Path, script: list[Any]) -> tuple[OpenAIRuntime, Client, CostTracker]:
+    store = ProjectStore.create(tmp_path, "demo", "Demo", "scoping")
+    tracker = CostTracker(store, budget_usd=5.0)
+    client = Client(script)
+    return (
+        OpenAIRuntime(tracker, client=client, model="gpt-4o-mini", sleep=lambda s: None),
+        client,
+        tracker,
+    )
+
+
+READ = ("read_brief", {})
+SUBMIT = (SUBMIT_TOOL, {"reply": "Hello there, in full."})
+
+
+def _tools_task() -> AgentTask:
+    from literate.runtime.base import ToolSpec
+
+    spec = ToolSpec(name="read_brief", description="Read", parameters={"type": "object"})
+    return _task().model_copy(update={"tools": [spec], "max_turns": 4})
+
+
+def test_streamed_and_unstreamed_runs_give_the_same_result(tmp_path: Path) -> None:
+    """#1088 R1-6: output, usage and cost match, with a read tool call before the submission."""
+    script = lambda: [Turn(READ, tokens=(50, 5)), Turn(SUBMIT)]  # noqa: E731
+    plain, _, _ = _runtime(tmp_path / "a", script())
+    whole = plain.run(_tools_task(), Tools())  # type: ignore[arg-type]
+    streamed, client, _ = _runtime(tmp_path / "b", script())
+    heard: list[str] = []
+    with listening(heard.append):
+        live = streamed.run(_tools_task(), Tools())  # type: ignore[arg-type]
+    assert live.stop_reason == whole.stop_reason == "completed"
+    assert live.output == whole.output and live.usage == whole.usage
+    assert live.cost_usd == pytest.approx(whole.cost_usd) and live.cost_usd > 0
+    assert [t.call.name for t in live.trace] == [t.call.name for t in whole.trace] == ["read_brief"]
+    assert heard[-1] == "Hello there, in full." and all(r.get("stream") for r in client.requests)
+
+
+@pytest.mark.parametrize("how", ["break", "short"])
+def test_a_broken_or_cut_stream_is_retried_and_heard_again_from_the_start(
+    tmp_path: Path, how: str
+) -> None:
+    runtime, client, _ = _runtime(tmp_path, [(how, Turn(SUBMIT)), Turn(SUBMIT)])
+    heard: list[str] = []
+    with listening(heard.append):
+        result = runtime.run(_task(), Tools())  # type: ignore[arg-type]
+    assert result.stop_reason == "completed" and result.output == SUBMIT[1]
+    assert len(client.requests) == 2
+    # the broken try was heard in part; the retry is heard again from its start, to the end
+    assert heard[0] != heard[-1] and heard[-1] == "Hello there, in full."
+    assert all(SUBMIT[1]["reply"].startswith(h) for h in heard)
+
+
+def test_a_corrected_submission_is_heard_from_its_start(tmp_path: Path) -> None:
+    strict = {**SCHEMA, "additionalProperties": False}
+    bad = (SUBMIT_TOOL, {"reply": "A long first try that is wrong", "extra": 1})
+    runtime, _, _ = _runtime(tmp_path, [Turn(bad), Turn((SUBMIT_TOOL, {"reply": "Fixed"}))])
+    heard: list[str] = []
+    with listening(heard.append):
+        result = runtime.run(_task().model_copy(update={"output_schema": strict}), Tools())  # type: ignore[arg-type]
+    assert result.stop_reason == "completed" and result.output == {"reply": "Fixed"}
+    assert "A long first try that is wrong" in heard and heard[-1] == "Fixed"
+
+
+def test_a_server_that_refuses_streaming_gets_the_call_unstreamed(tmp_path: Path) -> None:
+    import httpx2
+    import openai
+
+    request = httpx2.Request("POST", "https://x.invalid")
+    refused = openai.BadRequestError(
+        "stream_options not supported", response=httpx2.Response(400, request=request), body=None
+    )
+    runtime, client, _ = _runtime(tmp_path, [refused, Turn(SUBMIT)])
+    with listening(lambda text: None):
+        result = runtime.run(_task(), Tools())  # type: ignore[arg-type]
+    assert result.stop_reason == "completed"
+    assert client.requests[0].get("stream") is True and "stream" not in client.requests[1]
+
+
 def test_openai_streams_the_reply_to_the_listener_and_returns_the_same_result(
     tmp_path: Path,
 ) -> None:

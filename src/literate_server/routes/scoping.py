@@ -52,7 +52,8 @@ def _refusal_status(exc: BaseException) -> int | None:
 
 
 def _line(data: dict[str, Any]) -> bytes:
-    return (json.dumps(data, ensure_ascii=False) + "\n").encode()
+    # ASCII escapes: a lone surrogate from a half-streamed emoji cannot break the line (#1088 R1-5)
+    return (json.dumps(data) + "\n").encode()
 
 
 async def chat_lines(ctx: ApiContext, slug: str, body: ChatIn) -> AsyncIterator[bytes]:

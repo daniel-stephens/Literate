@@ -70,5 +70,13 @@ def test_each_row_names_its_handler_group_and_stream() -> None:
         assert group in GROUPS and lock in {"write", "read", "no"}, path
         source = inspect.getsource(handler)
         streams_file = any(s in source for s in ("open_file", "open_report", "FileStream("))
-        expected = "SSE" if "event_stream" in source else "file" if streams_file else "no"
+        expected = (
+            "SSE"
+            if "event_stream" in source
+            else "NDJSON"
+            if "chat_lines" in source  # the chat's streamed reply (#1088)
+            else "file"
+            if streams_file
+            else "no"
+        )
         assert stream == expected, path

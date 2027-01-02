@@ -1269,4 +1269,56 @@ describe("the paper on screen (H5-12)", () => {
     act(() => FakeEventSource.emit("stage.approve", JSON.stringify({ kind: "stage.approve", data: {} })));
     await waitFor(() => expect(screen.queryByTestId("proposed")).not.toBeInTheDocument());
   });
+
+  it("a reset line replaces the text so far instead of adding to it (#1088 R1-2)", async () => {
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    let finish: () => void = () => {};
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "POST" && String(url).endsWith("/chat/stream")) {
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(JSON.stringify({ text: "A wrong start" }) + "\n" + JSON.stringify({ reset: "Right" }) + "\n"));
+            finish = () => {
+              controller.enqueue(encoder.encode(JSON.stringify({ done: { ok: true, reply: "Right", proposed: null, stop_reason: "completed", reason: null, cost_usd: 0 } })));
+              controller.close();
+            };
+          },
+        });
+        return new Response(body, { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    const { container } = render(<ChatPanel slug="demo" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "go{Enter}");
+    await waitFor(() => expect(container.querySelector(".message.streaming")).toHaveTextContent(/^LiterateRight$/));
+    act(() => finish());
+    await waitFor(() => expect(container.querySelector(".message.streaming")).toBeNull());
+  });
+
+  it("does not give the text back when the connection drops after the reply began (#1088 R1-7)", async () => {
+    stub(() => [200, {}]);
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "POST" && String(url).endsWith("/chat/stream")) {
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(JSON.stringify({ text: "Half a re" }) + "\n"));
+            setTimeout(() => controller.error(new TypeError("network error")), 10);
+          },
+        });
+        return new Response(body, { status: 200 });
+      }
+      return base(url as string, init);
+    });
+    render(<ChatPanel slug="demo" />);
+    await openChat();
+    await userEvent.type(screen.getByLabelText("Message"), "Count them{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The connection dropped while the reply was coming.");
+    expect(screen.getByLabelText("Message")).toHaveValue(""); // not sent twice
+  });
 });
+

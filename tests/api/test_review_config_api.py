@@ -182,3 +182,28 @@ def test_chat_stream_refusal_is_a_line_with_its_status_and_nothing_is_written(
     assert client.get("/projects/demo/chat").json()["messages"] == []
     assert factory.asked == []
     assert client.post("/projects/ghost/chat/stream", json={"text": "hi"}).status_code == 404
+
+
+def test_chat_stream_sends_a_reset_when_the_reply_starts_again(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1088 R1-2: a reply that starts again (a retry, a correction) comes as a reset line."""
+    from literate.api import scoping
+    from literate.runtime.listen import current_listener
+
+    def turn(ctx: Any, slug: str, body: Any) -> dict[str, Any]:
+        listener = current_listener()
+        assert listener is not None
+        for text in ("A wrong", "A wrong start", "Right", "Right 😀"):
+            listener.hear(text)
+        return {"ok": True, "reply": "Right 😀", "proposed": None}
+
+    monkeypatch.setattr(scoping, "chat", turn)
+    lines = _lines(client.post("/projects/demo/chat/stream", json={"text": "hi"}).text)
+    assert lines == [
+        {"text": "A wrong"},
+        {"text": " start"},
+        {"reset": "Right"},
+        {"text": " 😀"},
+        {"done": {"ok": True, "reply": "Right 😀", "proposed": None}},
+    ]
