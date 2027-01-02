@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CanWrite, OWN_MODEL_NEEDED, RunHeld } from "../../access";
 import ChatPanel from "./ChatPanel";
 import type { ChatMessage } from "../../api";
+import { FakeEventSource } from "../../setupTests";
 
 function message(role: ChatMessage["role"], text: string, more: Partial<ChatMessage> = {}): ChatMessage {
   return { role, text, stage: "scoping", time: "2026-12-25T00:00:00Z", ...more };
@@ -170,7 +171,7 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     render(<ChatPanel slug="demo" person="dana" />);
     expect(await screen.findByRole("button", { name: "Yes, that's right" })).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "Message" }), "No, a NIST report.{Enter}");
-    expect(await screen.findByTestId("running")).toHaveTextContent("Thinking…");
+    expect(await screen.findByTestId("running")).toHaveTextContent("Reading your message…");
     expect(screen.queryByRole("button", { name: "Yes, that's right" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Not quite" })).not.toBeInTheDocument();
     answer();
@@ -187,6 +188,24 @@ describe("the scoping interview in the chat (H9-1d5)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Draft the protocol" }));
     expect(await screen.findByTestId("running")).toHaveTextContent("Drafting the protocol…");
     expect(screen.queryByRole("button", { name: "Yes, that's right" })).not.toBeInTheDocument();
+  });
+
+  it("starts a draft's wait with no steps from the reply before it (#1068 R1-1)", async () => {
+    let answer = () => {};
+    server.hold = new Promise<void>((resolve) => (answer = resolve));
+    server.history = [message("user", "For NIST."), message("agent", "A NIST report. Is that right?")];
+    server.pending = true;
+    render(<ChatPanel slug="demo" person="dana" />);
+    await screen.findByRole("button", { name: "Yes, that's right" });
+    await userEvent.type(screen.getByRole("textbox", { name: "Message" }), "Yes, for NIST.{Enter}");
+    await screen.findByTestId("running");
+    act(() => FakeEventSource.emit("tool.call", JSON.stringify({ kind: "tool.call", data: { tool: "read_brief", ok: true } })));
+    expect(await screen.findByText("Read the brief")).toBeInTheDocument();
+    answer();
+    await waitFor(() => expect(screen.queryByTestId("running")).toBeNull());
+    await userEvent.click(await screen.findByRole("button", { name: "Draft the protocol" }));
+    expect(await screen.findByTestId("running")).toHaveTextContent("Drafting the protocol…");
+    expect(screen.queryByText("Read the brief")).toBeNull();
   });
 
   it("says why the interview could not be opened, but not for a server without the route", async () => {
