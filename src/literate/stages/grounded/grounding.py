@@ -55,14 +55,22 @@ _DIMENSION_WORDS: dict[str, str] = {
     "places": r"(?:countr(?:y|ies)|regions?|places?|locations?|geograph(?:y|ies))",
     "languages": r"(?:languages?)",
 }
+_LANGUAGE_NAMES = (
+    r"(?:english|spanish|french|german|portuguese|chinese|mandarin|japanese|korean|arabic|russian|"
+    r"italian|dutch|hindi|turkish|polish|swedish)"
+)
+_OTHER_DIMENSION = (
+    rf"(?:and\s+)?(?:(?:only\s+)?(?:in\s+)?{_LANGUAGE_NAMES}(?:\s+only)?(?:\s+(?:papers|studies))?|"
+    r"(?:any|all|every|no limits? (?:on|for))\s+[a-z]+(?:\s+[a-z]+)?)"
+)
 _HARMLESS_TAIL = re.compile(
     r"\s*(?:(?:is|are) (?:fine|ok|okay)|at all|in the world|worldwide)?\s*"
-    r"(?:$|[.;!?]|,(?!\s*(?:except|but|excluding|apart from|not|as long as|other than|only|"
-    r"unless)\b))"
+    rf"(?:$|[.;!?]|,\s*{_OTHER_DIMENSION}\s*(?:$|[.;!?,]))"
 )
 """What may follow a no-limit phrase: the end of the clause, "is fine", "at all", "in the world",
-or a comma that goes on to something else ("any country, in English"). Anything else, such as
-"in Europe", "since 2015", "excluding China" or ", except German", states a limit after all."""
+or a comma before another dimension ("any country, in English", "no limit on dates, any
+language"). Everything else ("in Europe", ", since 2015", ", just not China") is refused: a limit
+may be stated there, and the person is asked again rather than given no limit."""
 _BARE_NO_LIMIT = re.compile(
     r"^\W*(any|all|anything|everything|no limits?|no restrictions?|unrestricted|"
     r"(?:it )?doesn'?t matter|does not matter|no preference)\W*$"
@@ -84,8 +92,8 @@ NEGATION = re.compile(
     r"(\b(no|not|nope|wrong|incorrect|none|never|neither|nor|cannot|change)\b|n't\b)"
 )
 _YES = re.compile(
-    r"^\W*(yes|yeah|yep|yup|correct|right|exactly|that'?s (?:right|correct|it)|looks (?:good|right)"
-    r"|confirmed|ok|okay|sure|approved?)\b"
+    r"^\W*(yes|yeah|yep|yup|correct(?=\s*(?:$|[.,;!]))|right|exactly"
+    r"|that'?s (?:right|correct|it)|looks (?:good|right)|confirmed|ok|okay|sure|approved?)\b"
 )
 
 
@@ -209,10 +217,9 @@ def last_years(quote: str) -> int | None:
 def says_no_limit(quote: str, dimension: Dimension) -> bool:
     """Whether ``quote`` says there is no limit on ``dimension``: a bare "any" or "no limit" as the
     whole answer, or a no-limit word that applies to it ("any country", "no limit on dates",
-    "languages: any"). A negated form ("not all years") never counts."""
+    "languages: any"). A negation earlier in the clause ("we can't read all languages") and a limit
+    after the phrase ("any country, in Europe") mean it does not count."""
     q = normalise(quote)
-    if re.search(r"\bnot (?:any|all|every)\b", q):
-        return False
     if _BARE_NO_LIMIT.match(q):
         return True
     d = _DIMENSION_WORDS[dimension]
@@ -224,6 +231,9 @@ def says_no_limit(quote: str, dimension: Dimension) -> bool:
     )
     for pattern in free:
         for m in re.finditer(pattern, q):
+            clause = re.split(r"[.;!?,]", q[: m.start()])[-1]
+            if NEGATION.search(clause):  # "we can't read all languages", "not any year"
+                continue
             if _HARMLESS_TAIL.match(q[m.end() :]):
                 return True
     return False
@@ -233,7 +243,7 @@ def screeners_in(quote: str) -> int | None:
     """The number of screeners ``quote`` states ("just me" is 1; "me and two others" is none)."""
     q = normalise(quote)
     people = r"(?:people|persons?|screeners?|reviewers?|of us|researchers?|staff|analysts?)"
-    if _WITH_OTHERS.search(q) or re.search(rf"{_NUM}\s*(?:or|to|-|and)\s*{_NUM}\s+", q):
+    if _WITH_OTHERS.search(q) or re.search(rf"{_NUM}\s*(?:or|to|-|and)\s*{_NUM}(?:\s|$|\W)", q):
         return None  # others named, a denied "just me", or a range ("two or three reviewers")
     m = re.search(rf"{_NUM}\s+{people}\b", q)
     if m:
@@ -246,15 +256,17 @@ def screeners_in(quote: str) -> int | None:
 
 def weeks_in(quote: str) -> float | None:
     """A duration in ``quote`` in weeks ("2 weeks", "a month", "10 days"); ``None`` for a
-    fraction ("half a year") or a range ("3 to 4 weeks") rather than a wrong number."""
+    fraction ("half a year"), a range ("3 to 4 weeks") or several durations rather than a wrong
+    number."""
     q = normalise(quote)
     if re.search(r"\b(half|quarter)\b|\d/\d", q):
         return None
     if re.search(rf"{_NUM}\s*(?:or|to|-|and)\s*{_NUM}\s*(day|week|month|year)s?\b", q):
         return None  # a range: which end holds is the person's to say
-    m = re.search(rf"{_NUM}\s*(day|week|month|year)s?\b", q)
-    if not m:
-        return None
+    found = list(re.finditer(rf"{_NUM}\s*(day|week|month|year)s?\b", q))
+    if len(found) != 1:
+        return None  # none, or several ("1 month and 2 weeks"): asked again, not summed
+    m = found[0]
     per = {"day": 1 / 7, "week": 1.0, "month": 52 / 12, "year": 52.0}[m.group(2)]
     return round(_number(m.group(1)) * per, 2)
 
