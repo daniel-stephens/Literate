@@ -3,7 +3,7 @@
 // field is write-only: the server answers only whether a key is set and, for a long key, its last
 // four characters, and the field is emptied after each save. A refusal is shown in the server's words.
 // Keyboard: focus moves into the dialog, Escape closes it, and focus goes back to the button.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError, type LlmCheck, type ModelConnection, type ModelConnectionIn, type ModelList, type ModelListIn } from "../../api";
 import Dialog from "../../components/Dialog";
@@ -59,22 +59,8 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
   const [editing, setEditing] = useState<ModelConnection | "new" | null>(null);
   const [deleting, setDeleting] = useState<ModelConnection | null>(null);
   const [busy, setBusy] = useState(false);
-  const [tests, setTests] = useState<Record<number, Tested>>({}); // each connection's last test (#1043)
-  const tickets = useRef<Record<number, number>>({}); // only a connection's newest test is shown
-
-  /** Ask the provider for its models with the connection's own key; spends no tokens. */
-  async function test(id: number) {
-    const ticket = (tickets.current[id] ?? 0) + 1;
-    tickets.current[id] = ticket;
-    const mine = () => tickets.current[id] === ticket; // a newer test (after an edit) wins
-    setTests((now) => ({ ...now, [id]: { checking: true } }));
-    try {
-      const check = await api.checkConnection(id);
-      if (mine()) setTests((now) => ({ ...now, [id]: { checking: false, check } }));
-    } catch (err) {
-      if (mine()) setTests((now) => ({ ...now, [id]: { checking: false, error: message(err) } }));
-    }
-  }
+  const tests = useSyncExternalStore(subscribeTests, readTests); // each connection's last test (#1043, #1061)
+  const test = runTest;
 
   async function remove(c: ModelConnection) {
     setBusy(true);
@@ -122,8 +108,14 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
               {list.map((c) => (
                 <li key={c.id}>
                   <div>
-                    <strong>{c.name}</strong>: {KIND_NAMES[c.kind]} at <code>{c.host}</code>, model {c.model}; {keyLabel(c)};{" "}
-                    {priceLabel(c)}
+                    <strong>{c.name}</strong>: {KIND_NAMES[c.kind]} at <code>{c.host}</code>; {keyLabel(c)}; {priceLabel(c)}
+                    <RowModel
+                      connection={c}
+                      onSaved={(stored) => {
+                        load();
+                        void test(stored.id); // the new model: is it there
+                      }}
+                    />
                     <TestResult tested={tests[c.id]} />
                   </div>
                   {deleting?.id === c.id ? (
@@ -171,6 +163,124 @@ function ConnectionsDialog({ onClose }: { onClose: () => void }) {
         </>
       )}
     </Dialog>
+  );
+}
+
+/** The last test of each connection while the page is open (#1061), outside any dialog, so an
+ * answer that arrives after the dialog closed is still shown when it opens again. */
+let lastTests: Record<number, Tested> = {};
+const testTickets: Record<number, number> = {}; // only a connection's newest test is shown
+const testListeners = new Set<() => void>();
+
+function subscribeTests(listener: () => void) {
+  testListeners.add(listener);
+  return () => {
+    testListeners.delete(listener);
+  };
+}
+
+function readTests() {
+  return lastTests;
+}
+
+function keepTest(id: number, tested: Tested) {
+  lastTests = { ...lastTests, [id]: tested };
+  testListeners.forEach((listener) => listener());
+}
+
+/** Ask the provider for its models with the connection's own key; spends no tokens. */
+async function runTest(id: number) {
+  const ticket = (testTickets[id] ?? 0) + 1;
+  testTickets[id] = ticket;
+  const mine = () => testTickets[id] === ticket; // a newer test (after an edit) wins
+  keepTest(id, { checking: true });
+  try {
+    const check = await api.checkConnection(id);
+    if (mine()) keepTest(id, { checking: false, check });
+  } catch (err) {
+    if (mine()) keepTest(id, { checking: false, error: message(err) });
+  }
+}
+
+/** Forget the tests kept between openings of the dialog (for tests). */
+export function forgetTests() {
+  lastTests = {};
+  for (const id of Object.keys(testTickets)) delete testTickets[Number(id)];
+}
+
+/** A saved connection's model as a list of the ones its key can use: choosing one saves it
+ * (#1061). Without a list (no key, or the provider would not list them) the model is text. */
+function RowModel({ connection: c, onSaved }: { connection: ModelConnection; onSaved: (stored: ModelConnection) => void }) {
+  const [models, setModels] = useState<string[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  // the model chosen and the saved one it replaces: shown until the saved model changes (R1-5)
+  const [chosen, setChosen] = useState<{ model: string; from: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const shown = chosen && chosen.from === c.model ? chosen.model : c.model;
+  const listable = c.has_key || c.kind === "openai-compatible";
+  useEffect(() => {
+    if (!listable) return;
+    let live = true;
+    api
+      .listModels({ kind: c.kind, base_url: c.base_url, connection_id: c.id })
+      .then((answer) => {
+        if (live && answer.active && answer.models.length > 0) setModels(answer.models);
+      })
+      .catch(() => {}); // the model stays as text; Edit still takes any name
+    return () => {
+      live = false;
+    };
+  }, [listable, c.kind, c.base_url, c.id]);
+
+  async function choose(model: string) {
+    setChosen({ model, from: c.model });
+    setSaving(true);
+    setError(null);
+    try {
+      const body: ModelConnectionIn = {
+        name: c.name,
+        kind: c.kind,
+        model,
+        base_url: c.base_url,
+        price_in: c.price_in,
+        price_out: c.price_out,
+      }; // no api_key: the saved key is kept
+      onSaved(await api.updateConnection(c.id, body));
+    } catch (err) {
+      setChosen(null); // not saved: back to the saved model
+      setError(message(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!models)
+    return (
+      <div className="row-model">
+        Model <strong>{c.model}</strong>
+      </div>
+    );
+  const options = models.includes(shown) ? models : [shown, ...models];
+  return (
+    <div className="row-model">
+      <label>
+        Model{" "}
+        <select aria-label={`Model for ${c.name}`} value={shown} disabled={saving} onChange={(e) => void choose(e.target.value)}>
+          {options.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </label>
+      {saving && <span className="hint"> Saving…</span>}
+      {error && (
+        <span className="error" role="alert">
+          {" "}
+          {error}
+        </span>
+      )}
+    </div>
   );
 }
 

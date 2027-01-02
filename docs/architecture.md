@@ -1053,7 +1053,11 @@ The web's "Model connections" button (`web/src/features/project/ModelConnections
 the header of every page for a logged-in person, opens a dialog over these routes: the list
 (provider, host, model, "key ending abcd" or "key saved", prices), add, edit and delete (after a
 second click), and Test (`POST /connections/{id}/check`), which also runs after each add or save,
-the newest answer shown (#1043). The review's LLM connection dialog reuses its `ConnectionForm` to add
+the newest answer shown (#1043). Each row also has a Model select (`RowModel`, #1061), filled from
+`POST /connections/models` with the connection's id; choosing one sends the whole connection again
+with only the model changed and no key, then tests it. Without a list it shows the model as text.
+The answers are kept in a module store for the page's life (`useSyncExternalStore`), so a test
+still answering when the dialog closes is shown when it opens again. The review's LLM connection dialog reuses its `ConnectionForm` to add
 a connection where it is chosen, and tests the chosen one the same way. The key field is a password field, empty on edit (empty keeps the saved key; a
 checkbox removes the key of an OpenAI-compatible one) and cleared after each try; a refusal is shown
 in the server's words.

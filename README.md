@@ -374,7 +374,9 @@ and **Test connection** asks its provider for its models with that key, at no co
 for each. In the connection form, once the provider and key are given, **Model** becomes a dropdown
 of the models that key can use, asked of the provider at no cost. For OpenAI, models that cannot
 chat are left out. Editing a saved connection lists its models at once, so changing the model is
-one pick, and **Type another model…** still takes any name. The model server must be reachable from Literate's server: `localhost` is the server itself,
+one pick, and **Type another model…** still takes any name. In the dialog's list, each connection's
+row has its own **Model** dropdown: choosing one saves it, keeping the key, and tests it. A test's
+answer is a green, amber or red badge that stays while the page is open. The model server must be reachable from Literate's server: `localhost` is the server itself,
 not your computer.
 
 The Gather page is the upload step: add your PDFs and approve the library (the search and
